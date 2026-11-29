@@ -106,7 +106,8 @@ Derived values, the same everywhere:
    Android a returning network retries a failed pull and the waiting request at once. A waiting
    reply that only moves positions, without changing the queue, a status, a measured duration, a
    zero position, or In progress membership or order, is saved at once but shown 60 s after the
-   last such reply, so lists do not redraw every 30 s while another device plays.
+   last such reply or at the next regular pull, so lists do not redraw every 30 s while another
+   device plays.
 7. Before playback of an episode starts, and before resuming or seeking an episode that has been
    paused for more than 30 s (from the app, the notification, the lock screen, a headset,
    Bluetooth or Android Auto), the client asks `GET /api/episodes/{id}/state` with a 2 s limit and
@@ -164,7 +165,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/search` | `q` (at least two characters after trimming whitespace) | 200 `{"episode_ids": [episode IDs]}` for subscribed podcasts, up to 100. Uses the same matching rules as podcast search, but leaves out episodes with every term in the title, because the app matches titles itself. Sorts by publication date, newest first, with undated episodes last and higher IDs first when dates tie. 400 for a missing or short query. |
 | `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]`: at most 25 podcasts from the configured directory in its order; `image_url` is nullable; `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when the directory fails, times out or answers with something unusable. A result is subscribed with `POST /api/podcasts`. |
 | `GET /api/episodes/{id}` | – | 200 Episode plus `"description"` (plain text, links written as URLs) |
-| `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every reply to a valid wait carries `Preference-Applied: wait=N`. |
+| `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
 | `GET /api/episodes/{id}/state` | – | 200 `{"state": EpisodeState or null}` |
 | `POST /api/refresh` | – | 202, starts fetching all subscribed feeds now |

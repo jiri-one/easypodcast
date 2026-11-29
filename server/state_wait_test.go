@@ -156,6 +156,13 @@ func TestStateWait(t *testing.T) {
 	})
 	t.Run("shutdown", func(t *testing.T) {
 		done := startWait(t, t.Context(), tag, "wait=50")
+		for range s.db.Config().MaxConns {
+			conn, err := s.db.Acquire(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Release()
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		if err := server.Config.Shutdown(ctx); err != nil {

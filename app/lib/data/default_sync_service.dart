@@ -191,8 +191,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _networkSub ??= _networkUp?.listen((_) {
       if (!isLoggedIn) return;
-      _request(pull: _pullWanted, force: true);
-      _live.force();
+      // A pull still failing on the old network must retry at once, too.
+      _catalogue.force();
+      _request(force: true);
+      _stopLive();
       _updateLive();
     });
     if (!isLoggedIn) {
@@ -533,7 +535,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       return null;
     }
     if (!isCurrent()) return null;
-    if (fetched == null) return null;
+    if (fetched == null) {
+      if (!live) _library.flushPositionUpdates();
+      return null;
+    }
     final snapshot = fetched.value;
     _checkClock(snapshot.serverTime);
     final playing = _library.playingEpisodeId;
@@ -567,7 +572,6 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   Future<void> _pollLive(int session, Completer<void> request) async {
     bool isCurrent() => identical(_liveRequest, request) && _inSession(session);
-    final generation = _live.forceGeneration;
     try {
       final fetched = await _api.fetchState(
         ifNoneMatch: _liveEtag ?? _store.meta(MetaKey.stateEtag),
@@ -586,12 +590,12 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       if (!isCurrent()) return;
       if (error is ApiException && error.statusCode == 401) {
         handleUnauthorized();
-      } else if (generation == _live.forceGeneration) {
+      } else {
         _scheduleRetry(_live, _updateLive);
       }
     } finally {
       if (!request.isCompleted) request.complete();
-      if (isCurrent()) {
+      if (identical(_liveRequest, request)) {
         _liveRequest = null;
         _updateLive();
       }
@@ -638,7 +642,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   void _checkClock(DateTime serverTime) {
     final skew = _clock().difference(serverTime);
     final warning = skew.abs() > const Duration(minutes: 5) ? skew : null;
-    if (warning == _clockSkewWarning) return;
+    // Settings shows whole minutes; finer jitter must not redraw the screen.
+    if (warning?.inMinutes == _clockSkewWarning?.inMinutes) return;
     if (warning != null &&
         warning.isNegative != _clockSkewWarning?.isNegative) {
       debugPrint('EasyPodcast device time differs from server time by $skew.');

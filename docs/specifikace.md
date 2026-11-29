@@ -178,9 +178,10 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
    **Živé změny** (přepínač v Nastavení, na každém zařízení zvlášť, ve výchozím stavu zapnutý):
    dokud je aplikace v popředí, čeká na serveru až 50 s na změnu stavu a po každé odpovědi se
    zeptá znovu. Změna z jiného zařízení se tak ukáže zhruba do sekundy. Posun pozice, který nemění
-   složení ani pořadí seznamů, aplikace uloží hned, ale ukáže ho až minutu po posledním posunu, aby
-   se e-ink při poslechu na jiném zařízení nepřekresloval každých 30 s. Po návratu sítě aplikace
-   hned zopakuje nepovedené stažení stavu i čekání.
+   složení ani pořadí seznamů, aplikace uloží hned, ale ukáže ho až minutu po posledním posunu
+   nebo při nejbližším běžném stažení, aby se e-ink při poslechu na jiném zařízení nepřekresloval
+   každých 30 s. Po návratu sítě na Androidu aplikace hned zopakuje nepovedené stažení stavu
+   i čekání.
 7. **Žádná magická čísla:** pozice je vždy ≥ 0, přehráno a vyřazeno jsou samostatné stavy a nic
    se neodvozuje z délky ve feedu (AntennaPod #7080, Kasts). Po konci dílu, vyřazení nebo ručním
    označení už přehrávač pozici toho dílu neposílá, dokud se díl znovu nespustí, takže tyto stavy
@@ -302,6 +303,9 @@ položky s krátkými popisky, pátá už těžko (O7).
 | E3 | Android: fronta, Android Auto, poslední import z PinePods | projdou scénáře 2 a 5 a dva týdny poslechu proběhnou bez PinePods |
 | E4 | Linux (případně web) | projde scénář 6 a díl dohraný v autě (scénář 2) je přehraný i na PC |
 | E5 | vypnout PinePods a goPodder, smazat testovací buildy PinePods E-Ink, doplnit README m1s-hosting | nic starého neběží |
+
+Živé změny, původně plánované po E5 přes SSE, fungují přes čekající `GET /api/state` (oddíl 6,
+pravidlo 6).
 
 ## 11. Akceptační scénáře
 

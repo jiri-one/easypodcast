@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/core/sync.dart';
@@ -204,6 +205,98 @@ void main() {
     },
   );
 
+  testWidgets('a return to the foreground shows a remote position at once', (
+    tester,
+  ) async {
+    final phone = await open();
+    try {
+      final id = episodes.first;
+      server.push([sample(id, 120000)], null);
+      await phone.loginAndStart('phone');
+      foreground(phone);
+      await phone.sync.whenIdle();
+      background(phone);
+      var notifications = 0;
+      phone.library.addListener(() => notifications++);
+
+      server.push([sample(id, 900000)], null);
+      foreground(phone);
+      await tester.pump();
+      await phone.sync.whenIdle();
+      expect(phone.library.stateOf(id).positionMs, 900000);
+      expect(notifications, 1);
+    } finally {
+      await phone.close();
+    }
+  });
+
+  test(
+    'a live reply during a server identity reset keeps sync working',
+    () async {
+      final phone = await open();
+      final releaseDb = Completer<void>();
+      final releaseLive = Completer<void>();
+      try {
+        await phone.loginAndStart('phone');
+        final dbBusy = Completer<void>();
+        final blocked = phone.db.transaction((_) async {
+          dbBusy.complete();
+          await releaseDb.future;
+        });
+        await dbBusy.future;
+        phone.api.beforeLiveStateReply = () => releaseLive.future;
+        server.serverId = 'f85c6188-ba98-4c4b-9c44-8542d14927be';
+        server.push([sample(episodes.first, 120000)], null);
+        foreground(phone);
+        await settle();
+        releaseLive.complete();
+        await settle();
+        releaseDb.complete();
+        await blocked;
+        await settle();
+        // A stuck sync would make whenIdle() spin, so give it real time.
+        await settle(const Duration(milliseconds: 500));
+        expect(phone.store.meta(MetaKey.serverId), server.serverId);
+        expect(phone.library.episode(episodes.first), isNotNull);
+        expect(phone.library.stateOf(episodes.first).positionMs, 120000);
+        expect(phone.api.liveStateRequests.length, greaterThan(1));
+      } finally {
+        if (!releaseLive.isCompleted) releaseLive.complete();
+        if (!releaseDb.isCompleted) releaseDb.complete();
+        // close() would wait for a stuck sync forever.
+        phone.sync.dispose();
+        phone.library.dispose();
+        await phone.db.close();
+      }
+    },
+  );
+
+  test(
+    'network recovery retries a pull that fails afterwards at once',
+    () async {
+      settings.liveUpdates = false;
+      final network = StreamController<bool>.broadcast(sync: true);
+      final phone = await open(networkUp: network.stream);
+      try {
+        await phone.loginAndStart('phone');
+        final failing = Completer<void>();
+        phone.api.beforeStateReply = () => failing.future;
+        foreground(phone);
+        await settle();
+        final calls = phone.api.stateCalls;
+        network.add(true);
+        phone.api.beforeStateReply = null;
+        failing.completeError(OfflineException('old connection closed'));
+        await phone.sync.whenIdle();
+        expect(phone.api.stateCalls, calls + 1);
+        expect(phone.sync.retryScheduled, isFalse);
+      } finally {
+        await phone.close();
+        await network.close();
+      }
+    },
+  );
+
   testWidgets('an older server is probed once per foreground visit', (
     tester,
   ) async {
@@ -276,7 +369,7 @@ void main() {
       await phone.loginAndStart('phone');
       foreground(phone);
       await phone.sync.whenIdle();
-      deviceClock.advance(const Duration(minutes: 6));
+      deviceClock.advance(const Duration(minutes: 6, seconds: 30));
       final id = episodes.first;
       server.push([sample(id, 120000)], null);
       await tester.pump();
@@ -285,6 +378,12 @@ void main() {
         phone.sync.status.value.clockSkewWarning,
         deviceClock.now.difference(clock.now),
       );
+
+      final status = phone.sync.status.value;
+      server.push([sample(id, 125000)], null);
+      await tester.pump();
+      expect(phone.library.stateOf(id).positionMs, 125000);
+      expect(phone.sync.status.value, same(status));
     } finally {
       await phone.close();
     }
@@ -393,16 +492,18 @@ void main() {
       await tester.pump(const Duration(seconds: 60));
       expect(notifications, 7);
 
-      settings.liveUpdates = false;
       server.push([sample(fresh, 70000)], null);
+      await tester.pump();
+      expect(notifications, 7);
       await phone.sync.syncNow();
       expect(notifications, 8);
+
       server.push([sample(fresh, 75000)], null);
+      await tester.pump();
+      expect(notifications, 8);
       await phone.sync.freshStateBeforePlay(fresh);
       expect(notifications, 9);
 
-      settings.liveUpdates = true;
-      await tester.pump();
       server.push([sample(fresh, 80000)], null);
       await tester.pump();
       expect(notifications, 9);

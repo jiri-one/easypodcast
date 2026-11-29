@@ -417,9 +417,12 @@ func (a *api) state(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
 				return
+			case <-a.shutdown:
+				// Shutdown must not wait for a database connection.
+				respondNotModified(w, r, revision.etag())
+				return
 			case <-changed:
 			case <-time.After(time.Duration(wait) * time.Second):
-			case <-a.shutdown:
 			}
 			if revision, err = a.store.currentStateRevision(r.Context()); err != nil {
 				storeError(w, r, err)
