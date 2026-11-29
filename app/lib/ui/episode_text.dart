@@ -11,6 +11,9 @@ const metadataSeparator = ' · ';
 DateTime newEpisodesCutoff() =>
     DateTime.now().subtract(const Duration(days: 30));
 
+bool labelledNew(Episode episode, EpisodeState state) =>
+    state.isNew && episode.publishedAt?.isBefore(newEpisodesCutoff()) == false;
+
 String positionText(Duration position, {bool padMinutes = false}) {
   final minutes = position.inMinutes.remainder(60);
   final seconds = position.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -73,9 +76,7 @@ String episodeStatusText(
     showTotal: showTotal,
   ),
   _ => [
-    episode.publishedAt?.isBefore(newEpisodesCutoff()) == false
-        ? strings.stateNew
-        : strings.stateUnplayed,
+    labelledNew(episode, state) ? strings.stateNew : strings.stateUnplayed,
     if (showTotal && duration != null) minuteLength(strings, duration),
   ].join(metadataSeparator),
 };

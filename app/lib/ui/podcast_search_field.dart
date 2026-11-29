@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import 'eink_widgets.dart';
 import 'podcast_search.dart';
@@ -33,7 +34,16 @@ class EpisodeSearch extends ChangeNotifier {
       ? EinkError(strings.descriptionSearchFailed, inset: true)
       : null;
 
-  void change(String input, bool? played, EpisodeSearchRequest request) {
+  bool keeps(EpisodeState state) =>
+      _played == null || state.isPlayed == _played;
+
+  void change(EpisodeSearchRequest request) => _search(_played, request);
+
+  void filter(bool? played, EpisodeSearchRequest request) =>
+      _search(played, request);
+
+  void _search(bool? played, EpisodeSearchRequest request) {
+    final input = text.text;
     final words = podcastSearchWords(input);
     if (listEquals(words, _words) && played == _played) return;
     final askServer =
@@ -117,8 +127,7 @@ class PodcastSearchField extends StatelessWidget {
               child: TextField(
                 controller: search.text,
                 focusNode: search.focus,
-                onChanged: (input) =>
-                    search.change(input, search.played, request),
+                onChanged: (_) => search.change(request),
                 textInputAction: TextInputAction.search,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -144,8 +153,7 @@ class PodcastSearchField extends StatelessWidget {
                   EinkButton(
                     label,
                     selected: search.played == played,
-                    onPressed: () =>
-                        search.change(search.text.text, played, request),
+                    onPressed: () => search.filter(played, request),
                   ),
               ],
             ),

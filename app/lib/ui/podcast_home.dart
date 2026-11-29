@@ -245,16 +245,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   EpisodeMatches _globalEpisodes() {
     final library = widget.services.library;
-    final episodes = library.podcasts.expand(
-      (podcast) => library.episodesOf(podcast.id),
-    );
-    final played = _globalSearch.played;
     return matchLibraryEpisodes(
-      played == null
-          ? episodes
-          : episodes.where(
-              (episode) => library.stateOf(episode.id).isPlayed == played,
-            ),
+      library.podcasts
+          .expand((podcast) => library.episodesOf(podcast.id))
+          .where((episode) => _globalSearch.keeps(library.stateOf(episode.id))),
       _globalSearch.words,
       _globalSearch.matches,
       _searchTitles,
@@ -263,20 +257,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   EpisodeMatches _podcastEpisodes(int id) {
     final library = widget.services.library;
-    final episodes = library.episodesOf(id);
-    if (_searchPodcastId != id) {
-      return (episodes: episodes, titleMatches: episodes.length);
-    }
-    final played = _podcastSearch.played;
+    final searching = _searchPodcastId == id;
     return matchPodcastEpisodes(
-      played == null
-          ? episodes
-          : episodes
-                .where(
-                  (episode) => library.stateOf(episode.id).isPlayed == played,
-                )
-                .toList(),
-      _podcastSearch.words,
+      [
+        for (final episode in library.episodesOf(id))
+          if (!searching || _podcastSearch.keeps(library.stateOf(episode.id)))
+            episode,
+      ],
+      searching ? _podcastSearch.words : const [],
       _podcastSearch.matches,
     );
   }

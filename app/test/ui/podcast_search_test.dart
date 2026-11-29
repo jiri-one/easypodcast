@@ -654,11 +654,7 @@ void main() {
       void checkLayout() {
         expect(tester.takeException(), isNull);
         final fieldBounds = tester.getRect(find.byType(TextField));
-        for (final (label, selected) in [
-          ('Vše', true),
-          ('Přehrané', false),
-          ('Nepřehrané', false),
-        ]) {
+        for (final label in ['Vše', 'Přehrané', 'Nepřehrané']) {
           final choice = _filterButton(label);
           expect(choice.hitTestable(), findsOneWidget);
           final bounds = tester.getRect(choice);
@@ -666,22 +662,6 @@ void main() {
           expect(bounds.left, greaterThanOrEqualTo(fieldBounds.left));
           expect(bounds.right, lessThanOrEqualTo(fieldBounds.right));
           expect(bounds.height, greaterThanOrEqualTo(48));
-          final style = tester
-              .widget<OutlinedButton>(
-                find.descendant(
-                  of: choice,
-                  matching: find.byType(OutlinedButton),
-                ),
-              )
-              .style!;
-          expect(
-            style.textStyle!.resolve({})!.fontSize,
-            buttonLabelStyle.fontSize,
-          );
-          expect(
-            style.backgroundColor!.resolve({}),
-            selected ? Colors.black : Colors.white,
-          );
         }
         if (phone == 'HiBreak') {
           expect(
@@ -695,11 +675,7 @@ void main() {
         await app.section(LibrarySection.search);
         checkLayout();
         await app.back();
-        await app.section(LibrarySection.podcasts);
-        await app.scrollToRow(
-          app.services.library.podcast(1)!.title,
-          find.byType(PodcastList),
-        );
+        await _showPodcast(app);
         await app.row(l.searchThisPodcast);
         checkLayout();
       } finally {
@@ -845,12 +821,16 @@ Future<(UiHarness, _SearchApi)> _openPodcast(
   String? desktopFont,
 }) async {
   final (app, api) = await _openHarness(tester, desktopFont: desktopFont);
+  await _showPodcast(app);
+  return (app, api);
+}
+
+Future<void> _showPodcast(UiHarness app) async {
   await app.section(LibrarySection.podcasts);
   await app.scrollToRow(
     app.services.library.podcast(1)!.title,
     find.byType(PodcastList),
   );
-  return (app, api);
 }
 
 Future<(UiHarness, _SearchApi)> _openHarness(

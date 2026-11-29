@@ -323,7 +323,7 @@ class EpisodeList extends StatelessWidget {
               bold:
                   parts.isNotEmpty &&
                   ((playing && parts.first == status) ||
-                      (boldNew && parts.first == strings.stateNew)),
+                      (boldNew && labelledNew(episode, state))),
               remaining: hasRemainingTime && parts.firstOrNull == status,
               downloaded: downloaded,
               inverted: inverted,
