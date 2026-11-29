@@ -61,13 +61,16 @@ func backfillEpisodeSearch(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-func (s store) searchEpisodes(ctx context.Context, podcastID int64, words []string) ([]int64, error) {
+const storedEpisodeIsPlayed = `EXISTS (SELECT FROM episode_state WHERE episode_id = episodes.id AND status = 'played')`
+
+func (s store) searchEpisodes(ctx context.Context, podcastID int64, words []string, played *bool) ([]int64, error) {
 	if err := s.requirePodcast(ctx, podcastID); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, "SELECT id"+episodeListFrom+`
-		AND NOT EXISTS (SELECT FROM unnest($2::text[]) AS term(word) WHERE strpos(search_text, term.word) = 0)`+
-		episodeListOrder+" LIMIT 200", podcastID, words)
+		AND NOT EXISTS (SELECT FROM unnest($2::text[]) AS term(word) WHERE strpos(search_text, term.word) = 0)
+		AND ($3::boolean IS NULL OR $3 = `+storedEpisodeIsPlayed+")"+
+		episodeListOrder+" LIMIT 200", podcastID, words, played)
 	if err != nil {
 		return nil, err
 	}
@@ -75,11 +78,12 @@ func (s store) searchEpisodes(ctx context.Context, podcastID int64, words []stri
 }
 
 // The app matches titles itself, so title matches would only use up the limit.
-func (s store) searchAllEpisodes(ctx context.Context, words []string) ([]int64, error) {
+func (s store) searchAllEpisodes(ctx context.Context, words []string, played *bool) ([]int64, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, title FROM episodes
 		WHERE podcast_id IN (SELECT id FROM podcasts WHERE subscribed)
 		AND NOT EXISTS (SELECT FROM unnest($1::text[]) AS term(word) WHERE strpos(search_text, term.word) = 0)
-		ORDER BY published_at DESC NULLS LAST, id DESC`, words)
+		AND ($2::boolean IS NULL OR $2 = `+storedEpisodeIsPlayed+`)
+		ORDER BY published_at DESC NULLS LAST, id DESC`, words, played)
 	if err != nil {
 		return nil, err
 	}

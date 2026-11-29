@@ -341,12 +341,16 @@ class FakeApiClient implements HttpApiClient {
   Future<List<int>> searchPodcast(
     int podcastId,
     String query, {
+    bool? played,
     Duration? timeout,
   }) async => const [];
 
   @override
-  Future<List<int>> searchAll(String query, {Duration? timeout}) async =>
-      const [];
+  Future<List<int>> searchAll(
+    String query, {
+    bool? played,
+    Duration? timeout,
+  }) async => const [];
 
   @override
   Future<({Episode episode, String description})> episode(

@@ -265,19 +265,31 @@ class HttpApiClient implements ApiClient {
   Future<List<int>> searchPodcast(
     int podcastId,
     String query, {
+    bool? played,
     Duration? timeout,
-  }) => _searchEpisodes('/api/podcasts/$podcastId/search', query, timeout);
+  }) => _searchEpisodes(
+    '/api/podcasts/$podcastId/search',
+    query,
+    played,
+    timeout,
+  );
 
   @override
-  Future<List<int>> searchAll(String query, {Duration? timeout}) =>
-      _searchEpisodes('/api/search', query, timeout);
+  Future<List<int>> searchAll(
+    String query, {
+    bool? played,
+    Duration? timeout,
+  }) => _searchEpisodes('/api/search', query, played, timeout);
 
   Future<List<int>> _searchEpisodes(
     String path,
     String query,
+    bool? played,
     Duration? timeout,
   ) async {
-    final params = Uri(queryParameters: {'q': query}).query;
+    final params = Uri(
+      queryParameters: {'q': query, if (played != null) 'played': '$played'},
+    ).query;
     final response = await _send('GET', '$path?$params', timeout: timeout);
     return (_object(response)['episode_ids'] as List?)?.cast<int>() ?? const [];
   }

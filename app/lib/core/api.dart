@@ -142,10 +142,11 @@ abstract interface class ApiClient {
   Future<List<int>> searchPodcast(
     int podcastId,
     String query, {
+    bool? played,
     Duration? timeout,
   });
 
-  Future<List<int>> searchAll(String query, {Duration? timeout});
+  Future<List<int>> searchAll(String query, {bool? played, Duration? timeout});
 
   Future<({Episode episode, String description})> episode(
     int episodeId, {

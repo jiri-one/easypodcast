@@ -170,7 +170,7 @@ void main() {
       }
     });
 
-    test('search finds notes across subscribed podcasts', () async {
+    test('search finds and filters notes across subscribed podcasts', () async {
       await login();
       final first = (await subscribe('search-first')).first;
       final second = (await subscribe('search-second')).first;
@@ -183,6 +183,32 @@ void main() {
       wire.last.expectStatus(200);
       expect(wire.last.request.url.path, '/api/search');
       expect(wire.last.request.url.queryParameters, {'q': query});
+
+      await api.pushState(
+        episodes: [
+          EpisodeState(
+            episodeId: first.id,
+            positionMs: 0,
+            status: EpisodeStatus.played,
+            updatedAt: nowUtc(),
+          ),
+        ],
+      );
+      expect(await api.searchPodcast(first.podcastId, query, played: true), [
+        first.id,
+      ]);
+      expect(
+        await api.searchPodcast(first.podcastId, query, played: false),
+        isEmpty,
+      );
+      expect(
+        (await api.searchAll(query, played: true)).where(testIds.contains),
+        [first.id],
+      );
+      expect(
+        (await api.searchAll(query, played: false)).where(testIds.contains),
+        [second.id],
+      );
 
       await api.unsubscribe(second.podcastId);
       expect((await api.searchAll(query)).where(testIds.contains), [first.id]);

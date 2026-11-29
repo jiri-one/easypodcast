@@ -353,11 +353,21 @@ func (a *api) searchEpisodes(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		search = func(ctx context.Context, words []string) ([]int64, error) {
-			return a.store.searchEpisodes(ctx, id, words)
+		search = func(ctx context.Context, words []string, played *bool) ([]int64, error) {
+			return a.store.searchEpisodes(ctx, id, words, played)
 		}
 	}
-	query := strings.TrimSpace(normalizeSearchText(r.URL.Query().Get("q")))
+	params := r.URL.Query()
+	var played *bool
+	if values, present := params["played"]; present {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			apiError(w, http.StatusBadRequest, "played must be true or false")
+			return
+		}
+		value := values[0] == "true"
+		played = &value
+	}
+	query := strings.TrimSpace(normalizeSearchText(params.Get("q")))
 	if utf8.RuneCountInString(query) < 2 {
 		apiError(w, http.StatusBadRequest, "q must contain at least two characters")
 		return
@@ -366,7 +376,7 @@ func (a *api) searchEpisodes(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "q must be valid text")
 		return
 	}
-	ids, err := search(r.Context(), strings.Fields(query))
+	ids, err := search(r.Context(), strings.Fields(query), played)
 	if err != nil {
 		storeError(w, r, err)
 		return

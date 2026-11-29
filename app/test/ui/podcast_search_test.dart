@@ -240,6 +240,100 @@ void main() {
     }
   });
 
+  testWidgets('podcast search filters an empty query and resets on close', (
+    tester,
+  ) async {
+    final (app, api) = await _openPodcast(tester);
+    final library = app.services.library;
+    final l = app.strings;
+    final all = _episodeIds(tester);
+    final field = find.byType(TextField);
+    final unplayed = _filterButton(l.searchFilterUnplayed);
+    try {
+      await library.dismiss(103);
+      await app.row(l.searchThisPodcast);
+      expect(
+        tester.widget<EinkButton>(_filterButton(l.searchFilterAll)).selected,
+        isTrue,
+      );
+      await app.tap(unplayed);
+      final unplayedIds = all.where((id) => id != 107 && id != 108);
+      expect(_episodeIds(tester), unplayedIds);
+
+      await app.openEpisode(101);
+      await app.back();
+      expect(tester.widget<EinkButton>(unplayed).selected, isTrue);
+      expect(_episodeIds(tester), unplayedIds);
+
+      await library.markNew(107);
+      await library.markNew(108);
+      await app.tap(_filterButton(l.searchFilterPlayed));
+      expect(_episodeIds(tester), isEmpty);
+      expect(find.text(l.noMatchingEpisodes), findsOneWidget);
+      expect(find.text(l.podcastEmpty), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(api.requests, isEmpty);
+
+      await tester.enterText(field, 'v');
+      await app.tap(find.byTooltip(l.clearSearch));
+      expect(_episodeIds(tester), all);
+      await app.row(l.searchThisPodcast);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      expect(
+        tester.widget<EinkButton>(_filterButton(l.searchFilterAll)).selected,
+        isTrue,
+      );
+      expect(_episodeIds(tester), all);
+    } finally {
+      await app.finish();
+    }
+  });
+
+  testWidgets('changing the podcast filter ignores older description replies', (
+    tester,
+  ) async {
+    final (app, api) = await _openPodcast(tester);
+    final l = app.strings;
+    final field = find.byType(TextField);
+    try {
+      await app.services.library.dismiss(103);
+      await app.row(l.searchThisPodcast);
+      await tester.enterText(field, '  vlak  ');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_episodeIds(tester), [101, 107, 113, 119]);
+      final original = api.requests.single;
+      expect(original.played, isNull);
+
+      await app.tap(_filterButton(l.searchFilterPlayed));
+      expect(_episodeIds(tester), [107]);
+      expect(find.text(l.searchingDescriptions), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      final played = api.requests.last;
+      expect(api.requests, hasLength(2));
+      expect(played.played, isTrue);
+      expect(played.$2, 'vlak');
+      original.$3.complete([108]);
+      await tester.pumpAndSettle();
+      expect(_episodeIds(tester), [107]);
+      expect(find.text(l.searchingDescriptions), findsOneWidget);
+
+      played.$3.complete([108, 103]);
+      await tester.pumpAndSettle();
+      expect(_episodeIds(tester), [107, 108]);
+      await app.tap(_filterButton(l.searchFilterUnplayed));
+      expect(_episodeIds(tester), [101, 113, 119]);
+      await tester.pump(const Duration(milliseconds: 400));
+      final unplayed = api.requests.last;
+      expect(unplayed.played, isFalse);
+      expect(unplayed.$2, 'vlak');
+      unplayed.$3.complete([108, 103]);
+      await tester.pumpAndSettle();
+      expect(_episodeIds(tester), [101, 113, 119, 103]);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Escape in the search field closes only the search on Linux', (
     tester,
   ) async {
@@ -362,7 +456,7 @@ void main() {
   );
 
   testWidgets(
-    'global search asks the server when title matches fill their 100 places',
+    'global search filters titles before the cap and still searches descriptions',
     (tester) async {
       final (app, api) = await _openHarness(tester);
       final library = app.services.library;
@@ -373,20 +467,99 @@ void main() {
             (episode) =>
                 !podcastTitleMatches(episode.title, podcastSearchWords(query)),
           );
+      final oldPlayed = library.episodesOf(7).last;
       try {
+        await library.markPlayed(oldPlayed.id);
         await app.section(LibrarySection.search);
         await tester.enterText(find.byType(TextField), query);
         await tester.pump(const Duration(milliseconds: 400));
         final titled = _episodeIds(tester);
         expect(titled, hasLength(100));
+        expect(titled, isNot(contains(oldPlayed.id)));
         api.globalRequests.single.$2.complete([untitled.id]);
         await tester.pumpAndSettle();
         expect(_episodeIds(tester), [...titled, untitled.id]);
+
+        await app.tap(_filterButton(app.strings.searchFilterPlayed));
+        expect(_episodeIds(tester), contains(oldPlayed.id));
       } finally {
         await app.finish();
       }
     },
   );
+
+  testWidgets('global search filters episodes and keeps its own choice', (
+    tester,
+  ) async {
+    final (app, api) = await _openHarness(tester);
+    final l = app.strings;
+    final field = find.byType(TextField);
+    const query = 'posledni';
+    final podcast = app.services.library.podcast(1)!;
+    final all = _filterButton(l.searchFilterAll);
+    final played = _filterButton(l.searchFilterPlayed);
+    final unplayed = _filterButton(l.searchFilterUnplayed);
+    try {
+      await app.section(LibrarySection.search);
+      expect(tester.widget<EinkButton>(all).selected, isTrue);
+      await app.tap(unplayed);
+      expect(find.text(l.searchScope), findsOneWidget);
+      expect(_titledRow(l.searchApplePodcasts), findsOneWidget);
+      expect(find.byType(EpisodeList), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(api.globalRequests, isEmpty);
+
+      await tester.enterText(field, query);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_titledRow(podcast.title), findsOneWidget);
+      expect(_episodeIds(tester), containsAll([101, 203]));
+      expect(_episodeIds(tester), isNot(contains(107)));
+      final unplayedRequest = api.globalRequests.single;
+      expect(unplayedRequest.played, isFalse);
+      unplayedRequest.$2.complete([108, 303]);
+      await tester.pumpAndSettle();
+      expect(_episodeIds(tester), contains(303));
+      expect(_episodeIds(tester), isNot(contains(108)));
+
+      await app.tap(played);
+      expect(_titledRow(podcast.title), findsOneWidget);
+      expect(_episodeIds(tester), contains(107));
+      expect(_episodeIds(tester), isNot(contains(101)));
+      await tester.pump(const Duration(milliseconds: 400));
+      final playedRequest = api.globalRequests.last;
+      expect(playedRequest.played, isTrue);
+      expect(playedRequest.$1, query);
+      playedRequest.$2.complete([108, 303]);
+      await tester.pumpAndSettle();
+      final results = _episodeIds(tester);
+      expect(results, contains(108));
+      expect(results, isNot(contains(303)));
+
+      await app.tap(
+        _titledRow(app.episode(107)),
+        within: find.byType(EpisodeList),
+      );
+      await app.back();
+      expect(tester.widget<EinkButton>(played).selected, isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, query);
+      expect(_episodeIds(tester), results);
+
+      await app.tap(_titledRow(podcast.title));
+      await app.row(l.searchThisPodcast);
+      expect(tester.widget<EinkButton>(all).selected, isTrue);
+      await app.tap(unplayed);
+      await app.back();
+      await app.back();
+      expect(tester.widget<EinkButton>(played).selected, isTrue);
+
+      await app.tap(find.byTooltip(l.clearSearch));
+      await app.section(LibrarySection.search);
+      expect(tester.widget<EinkButton>(all).selected, isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    } finally {
+      await app.finish();
+    }
+  });
 
   testWidgets(
     'editing a scrolled global search shows the newest results first',
@@ -469,6 +642,71 @@ void main() {
     ('HiBreak', Size(392, 785), 1.8),
     ('Palma', Size(440, 879), 1.3),
   ]) {
+    testWidgets('search filter buttons fit both search fields on $phone', (
+      tester,
+    ) async {
+      final (app, _) = await _openHarness(
+        tester,
+        size: size,
+        textScale: textScale,
+      );
+      final l = app.strings;
+      void checkLayout() {
+        expect(tester.takeException(), isNull);
+        final fieldBounds = tester.getRect(find.byType(TextField));
+        for (final (label, selected) in [
+          ('Vše', true),
+          ('Přehrané', false),
+          ('Nepřehrané', false),
+        ]) {
+          final choice = _filterButton(label);
+          expect(choice.hitTestable(), findsOneWidget);
+          final bounds = tester.getRect(choice);
+          expect(bounds.top, greaterThanOrEqualTo(fieldBounds.bottom));
+          expect(bounds.left, greaterThanOrEqualTo(fieldBounds.left));
+          expect(bounds.right, lessThanOrEqualTo(fieldBounds.right));
+          expect(bounds.height, greaterThanOrEqualTo(48));
+          final style = tester
+              .widget<OutlinedButton>(
+                find.descendant(
+                  of: choice,
+                  matching: find.byType(OutlinedButton),
+                ),
+              )
+              .style!;
+          expect(
+            style.textStyle!.resolve({})!.fontSize,
+            buttonLabelStyle.fontSize,
+          );
+          expect(
+            style.backgroundColor!.resolve({}),
+            selected ? Colors.black : Colors.white,
+          );
+        }
+        if (phone == 'HiBreak') {
+          expect(
+            tester.getTopLeft(_filterButton(l.searchFilterUnplayed)).dy,
+            greaterThan(tester.getTopLeft(_filterButton(l.searchFilterAll)).dy),
+          );
+        }
+      }
+
+      try {
+        await app.section(LibrarySection.search);
+        checkLayout();
+        await app.back();
+        await app.section(LibrarySection.podcasts);
+        await app.scrollToRow(
+          app.services.library.podcast(1)!.title,
+          find.byType(PodcastList),
+        );
+        await app.row(l.searchThisPodcast);
+        checkLayout();
+      } finally {
+        await app.finish();
+      }
+    });
+
     testWidgets('an empty answer leaves the Apple Podcasts row in place on '
         '$phone', (tester) async {
       final (app, api) = await _openHarness(
@@ -490,6 +728,51 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(app.strings.noMatchingEpisodes), findsOneWidget);
         expect(tester.getTopLeft(apple).dy, top);
+      } finally {
+        await app.finish();
+      }
+    });
+  }
+
+  for (final global in [false, true]) {
+    final scope = global ? 'global search' : 'podcast search';
+    testWidgets('Linux keys follow the played filter in $scope', (
+      tester,
+    ) async {
+      final (app, api) = global
+          ? await _openHarness(tester, desktopFont: font)
+          : await _openPodcast(tester, desktopFont: font);
+      final l = app.strings;
+      try {
+        if (global) {
+          await app.section(LibrarySection.search);
+          await tester.enterText(find.byType(TextField), 'vlak');
+          await tester.pump();
+        } else {
+          await app.row(l.searchThisPodcast);
+        }
+        await app.tap(_filterButton(l.searchFilterPlayed));
+        if (global) {
+          await tester.pump(const Duration(milliseconds: 400));
+          api.globalRequests.single.$2.complete([108]);
+          await tester.pumpAndSettle();
+        }
+        expect(_episodeIds(tester), [107, 108]);
+        tester.widget<TextField>(find.byType(TextField)).focusNode!.unfocus();
+        await tester.pump();
+        for (final (key, id) in [
+          (LogicalKeyboardKey.arrowDown, 107),
+          (LogicalKeyboardKey.arrowDown, 108),
+          (LogicalKeyboardKey.arrowUp, 107),
+        ]) {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          expect(find.byType(EpisodePage), findsOneWidget, reason: '$key');
+          expect(
+            tester.widget<EpisodePage>(find.byType(EpisodePage)).episode.id,
+            id,
+          );
+        }
       } finally {
         await app.finish();
       }
@@ -600,6 +883,11 @@ Finder _titledRow(String title) => find.byWidgetPredicate(
   (widget) => widget is EinkRow && widget.title == title,
 );
 
+Finder _filterButton(String label) => find.descendant(
+  of: find.byType(PodcastSearchField),
+  matching: find.widgetWithText(EinkButton, label),
+);
+
 Future<void> _expectDescriptionHeadingAbove(UiHarness app, String title) =>
     _expectBelowResults(app, app.strings.foundInDescription, (heading) {
       expect(
@@ -639,8 +927,8 @@ List<int> _episodeIds(WidgetTester tester) => [
 class _SearchApi extends DemoApiClient {
   _SearchApi(super.library);
 
-  final requests = <(int, String, Completer<List<int>>)>[];
-  final globalRequests = <(String, Completer<List<int>>)>[];
+  final requests = <(int, String, Completer<List<int>>, {bool? played})>[];
+  final globalRequests = <(String, Completer<List<int>>, {bool? played})>[];
   final directoryQueries = <String>[];
 
   @override
@@ -656,17 +944,18 @@ class _SearchApi extends DemoApiClient {
   Future<List<int>> searchPodcast(
     int podcastId,
     String query, {
+    bool? played,
     Duration? timeout,
   }) {
     final result = Completer<List<int>>();
-    requests.add((podcastId, query, result));
+    requests.add((podcastId, query, result, played: played));
     return result.future;
   }
 
   @override
-  Future<List<int>> searchAll(String query, {Duration? timeout}) {
+  Future<List<int>> searchAll(String query, {bool? played, Duration? timeout}) {
     final result = Completer<List<int>>();
-    globalRequests.add((query, result));
+    globalRequests.add((query, result, played: played));
     return result.future;
   }
 }

@@ -163,7 +163,7 @@ func TestUpgradeInitialSchema(t *testing.T) {
 	if err != nil || !podcast.ShowInNewEpisodes {
 		t.Fatalf("legacy podcast is hidden from New episodes: %+v, %v", podcast, err)
 	}
-	ids, err := s.searchEpisodes(t.Context(), 1, []string{"tomas", "roud"})
+	ids, err := s.searchEpisodes(t.Context(), 1, []string{"tomas", "roud"}, nil)
 	if err != nil || !slices.Equal(ids, []int64{257, 1}) {
 		t.Fatalf("backfilled search: %v, %v", ids, err)
 	}

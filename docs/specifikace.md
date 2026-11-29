@@ -74,9 +74,11 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Hledat jde v jednom podcastu nebo přes nabídku „Hledat“ ve všech odběrech. Hledání ve všech
   odběrech ukáže podcasty podle názvu a až 100 dílů s hledanými slovy v názvu, od nejnovějšího.
   Názvy fungují i bez připojení. Až 100 dílů nalezených v popisu doplní server pod nadpis
-  „Nalezeno v popisu dílu“, takže je časté slovo v názvech nevytlačí.
-  Když popisy prohledat nejde, hledání to řekne. Prázdné hledání vysvětlí, co prohledává, a odkaz
-  „Hledat v Apple Podcasts“ předá zadaný text hledání nových podcastů.
+  „Nalezeno v popisu dílu“, takže je časté slovo v názvech nevytlačí. V obou hledáních volby
+  „Vše“ (výchozí), „Přehrané“ a „Nepřehrané“ filtrují díly před omezením počtu výsledků. Mezi
+  nepřehrané patří i rozposlouchané a vyřazené díly. V jednom podcastu funguje filtr i bez zadaného
+  textu. Když popisy prohledat nejde, hledání to řekne. Prázdné hledání ve všech odběrech vysvětlí,
+  co prohledává, a odkaz „Hledat v Apple Podcasts“ předá zadaný text hledání nových podcastů.
 - **Rozposlouchané:** díly, které nejsou přehrané ani vyřazené a mají pozici aspoň jednu minutu,
   naposledy poslouchané nahoře. Samostatný seznam, nezávislý na frontě. Minutový práh chrání seznam
   před omylem puštěnými díly. Všechna zařízení to odvozují stejně, jen ze stavu dílu.

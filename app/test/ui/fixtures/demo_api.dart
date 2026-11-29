@@ -98,22 +98,38 @@ class DemoApiClient implements ApiClient {
   Future<List<int>> searchPodcast(
     int podcastId,
     String query, {
+    bool? played,
     Duration? timeout,
-  }) => _search(_library.episodesOf(podcastId), query);
+  }) => _search(_library.episodesOf(podcastId), query, played);
 
   @override
-  Future<List<int>> searchAll(String query, {Duration? timeout}) => _search([
-    for (final podcast in _library.podcasts) ..._library.episodesOf(podcast.id),
-  ], query);
+  Future<List<int>> searchAll(
+    String query, {
+    bool? played,
+    Duration? timeout,
+  }) => _search(
+    [
+      for (final podcast in _library.podcasts)
+        ..._library.episodesOf(podcast.id),
+    ],
+    query,
+    played,
+  );
 
-  Future<List<int>> _search(List<Episode> episodes, String query) async {
+  Future<List<int>> _search(
+    List<Episode> episodes,
+    String query,
+    bool? played,
+  ) async {
     final words = podcastSearchWords(query);
     return [
       for (final episode in episodes)
-        if (podcastTitleMatches(
-          '${episode.title} ${await _library.description(episode.id)}',
-          words,
-        ))
+        if ((played == null ||
+                _library.stateOf(episode.id).isPlayed == played) &&
+            podcastTitleMatches(
+              '${episode.title} ${await _library.description(episode.id)}',
+              words,
+            ))
           episode.id,
     ];
   }

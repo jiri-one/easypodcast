@@ -245,19 +245,41 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   EpisodeMatches _globalEpisodes() {
     final library = widget.services.library;
+    final episodes = library.podcasts.expand(
+      (podcast) => library.episodesOf(podcast.id),
+    );
+    final played = _globalSearch.played;
     return matchLibraryEpisodes(
-      library.podcasts.expand((podcast) => library.episodesOf(podcast.id)),
+      played == null
+          ? episodes
+          : episodes.where(
+              (episode) => library.stateOf(episode.id).isPlayed == played,
+            ),
       _globalSearch.words,
       _globalSearch.matches,
       _searchTitles,
     );
   }
 
-  EpisodeMatches _podcastEpisodes(int id) => matchPodcastEpisodes(
-    widget.services.library.episodesOf(id),
-    _searchPodcastId == id ? _podcastSearch.words : const [],
-    _podcastSearch.matches,
-  );
+  EpisodeMatches _podcastEpisodes(int id) {
+    final library = widget.services.library;
+    final episodes = library.episodesOf(id);
+    if (_searchPodcastId != id) {
+      return (episodes: episodes, titleMatches: episodes.length);
+    }
+    final played = _podcastSearch.played;
+    return matchPodcastEpisodes(
+      played == null
+          ? episodes
+          : episodes
+                .where(
+                  (episode) => library.stateOf(episode.id).isPlayed == played,
+                )
+                .toList(),
+      _podcastSearch.words,
+      _podcastSearch.matches,
+    );
+  }
 
   List<Episode> _activeEpisodeList() {
     if (_settingsPage != null) return const [];
@@ -755,8 +777,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         PodcastSearchField(
           search: _globalSearch,
           hint: strings.searchHint,
-          onChanged: (input) =>
-              _globalSearch.change(input, widget.services.api.searchAll),
+          request: widget.services.api.searchAll,
           onClose: () => setState(_closeGlobalSearch),
         ),
         Expanded(
@@ -764,9 +785,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
               ? PageList(
                   children: [PageMessage(strings.searchScope), directory],
                 )
-              // A new query starts at the top; Back from a result keeps its place.
+              // A new query or filter starts at the top; Back from a result keeps
+              // its place.
               : EpisodeList(
-                  key: PageStorageKey(('search', words.join(' '))),
+                  key: PageStorageKey((
+                    'search',
+                    words.join(' '),
+                    _globalSearch.played,
+                  )),
                   kind: EpisodeListKind.search,
                   episodes: results.episodes,
                   descriptionMatchesFrom: results.titleMatches,
@@ -816,7 +842,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
           : null,
       desktop: desktop,
       selectedId: _selectedEpisodeId,
-      emptyMessage: searching && _podcastSearch.words.isNotEmpty
+      emptyMessage:
+          searching &&
+              (_podcastSearch.words.isNotEmpty || _podcastSearch.played != null)
           ? strings.noMatchingEpisodes
           : null,
       actions: [
@@ -824,10 +852,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
           PodcastSearchField(
             search: _podcastSearch,
             hint: strings.searchThisPodcastHint,
-            onChanged: (input) => _podcastSearch.change(
-              input,
-              (query) => widget.services.api.searchPodcast(id, query),
-            ),
+            request: (query, {played}) =>
+                widget.services.api.searchPodcast(id, query, played: played),
             onClose: () => setState(_closePodcastSearch),
           )
         else

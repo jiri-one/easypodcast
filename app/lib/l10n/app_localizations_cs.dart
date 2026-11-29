@@ -164,6 +164,15 @@ class AppLocalizationsCs extends AppLocalizations {
   String get searchHint => 'Podcast nebo díl';
 
   @override
+  String get searchFilterAll => 'Vše';
+
+  @override
+  String get searchFilterPlayed => 'Přehrané';
+
+  @override
+  String get searchFilterUnplayed => 'Nepřehrané';
+
+  @override
   String get searchScope =>
       'Prohledávám jen tvé odběry: názvy podcastů, názvy a popisy dílů.';
 

@@ -393,6 +393,24 @@ abstract class AppLocalizations {
   /// **'Podcast or episode'**
   String get searchHint;
 
+  /// No description provided for @searchFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get searchFilterAll;
+
+  /// No description provided for @searchFilterPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Played'**
+  String get searchFilterPlayed;
+
+  /// No description provided for @searchFilterUnplayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unplayed'**
+  String get searchFilterUnplayed;
+
   /// No description provided for @searchScope.
   ///
   /// In en, this message translates to:

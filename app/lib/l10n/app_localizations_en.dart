@@ -164,6 +164,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchHint => 'Podcast or episode';
 
   @override
+  String get searchFilterAll => 'All';
+
+  @override
+  String get searchFilterPlayed => 'Played';
+
+  @override
+  String get searchFilterUnplayed => 'Unplayed';
+
+  @override
   String get searchScope =>
       'Searches only your subscriptions: podcast and episode titles and episode descriptions.';
 

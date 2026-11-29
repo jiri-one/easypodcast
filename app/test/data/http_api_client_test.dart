@@ -176,22 +176,28 @@ void main() {
     expect(detail.description, 'Links stay as https://example.test');
   });
 
-  test('search encodes the query and returns episode ids', () async {
+  test('search encodes the query and optional played filter', () async {
     handler = (_) async => json({
       'episode_ids': [7, 2, 8],
     });
     const query = 'Tomáš & Roud + další # díl';
-    expect(await api.searchPodcast(3, query), [7, 2, 8]);
-    expect(await api.searchAll(query), [7, 2, 8]);
-    expect(requests.map((r) => r.url.path), [
-      '/api/podcasts/3/search',
-      '/api/search',
-    ]);
-    for (final request in requests) {
-      expect(request.method, 'GET');
-      expect(request.url.queryParameters, {'q': query});
-      expect(request.url.hasFragment, isFalse);
-      expect(request.headers['Authorization'], 'Bearer abc');
+    for (final played in [null, true, false]) {
+      requests.clear();
+      expect(await api.searchPodcast(3, query, played: played), [7, 2, 8]);
+      expect(await api.searchAll(query, played: played), [7, 2, 8]);
+      expect(requests.map((r) => r.url.path), [
+        '/api/podcasts/3/search',
+        '/api/search',
+      ]);
+      for (final request in requests) {
+        expect(request.method, 'GET');
+        expect(request.url.queryParameters, {
+          'q': query,
+          if (played != null) 'played': '$played',
+        });
+        expect(request.url.hasFragment, isFalse);
+        expect(request.headers['Authorization'], 'Bearer abc');
+      }
     }
   });
 

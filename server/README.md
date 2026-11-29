@@ -81,6 +81,11 @@ trimming whitespace returns 400. An unknown podcast returns 404.
 `GET /api/search?q=tomas+roud` applies the same rules to all subscribed podcasts and returns
 up to 100 episode IDs, newest first, with undated episodes last.
 
+Both endpoints accept an optional `played` parameter and apply it before their result limits.
+`played=true` selects episodes with stored status `played`. `played=false` selects all other
+episodes, including ones with no stored state, in progress, and dismissed. Omit `played` to
+search all states. An empty, repeated, or invalid value returns 400.
+
 `GET /api/state`, `POST /api/state`, and `GET /api/episodes/{id}/state` carry `duration_ms`
 as an integer or `null`. The duration comes from the player. A strictly newer state replaces
 the entire record, including its duration. Requests that omit the field supply `null`.

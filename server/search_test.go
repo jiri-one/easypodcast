@@ -53,14 +53,19 @@ func TestEpisodeSearch(t *testing.T) {
 		}
 		return res
 	}
-	search := func(path, query string, want []int64) {
+	search := func(path, query string, want []int64, played ...string) {
 		t.Helper()
-		res := get(path+"?q="+url.QueryEscape(query), token, http.StatusOK)
+		params := url.Values{"q": {query}}
+		if len(played) > 0 {
+			params["played"] = played
+		}
+		requestPath := path + "?" + params.Encode()
+		res := get(requestPath, token, http.StatusOK)
 		got := response[struct {
 			IDs []int64 `json:"episode_ids"`
 		}](t, res).IDs
 		if got == nil || !slices.Equal(got, want) {
-			t.Fatalf("search %q: got IDs %v, want %v", query, got, want)
+			t.Fatalf("search %q: got IDs %v, want %v", requestPath, got, want)
 		}
 	}
 	get(path+"?q=tech", "", http.StatusUnauthorized)
@@ -73,11 +78,11 @@ func TestEpisodeSearch(t *testing.T) {
 	if err != nil || len(items) != 203 {
 		t.Fatalf("episode list: got %d items, %v", len(items), err)
 	}
-	ordered := make([]int64, 200)
+	ordered := make([]int64, len(items))
 	for i := range ordered {
 		ordered[i] = items[i].ID
 	}
-	search(path, " TECh\tguYs ", ordered)
+	search(path, " TECh\tguYs ", ordered[:200])
 	search(path, "tomas roud", []int64{items[1].ID})
 	search(path, "ROUD interview Tomas\u0301", []int64{items[1].ID})
 	search(path, "tech roud missing", nil)
@@ -96,6 +101,23 @@ func TestEpisodeSearch(t *testing.T) {
 	search(global, "tech guys", ordered[1:101])
 	search(global, "interview", nil)
 	search(global, "tech roud missing", nil)
+
+	testExec(t, s.db, `INSERT INTO episode_state (episode_id, position_ms, status, updated_at)
+		VALUES ($1, 0, 'played', now()), ($2, 0, 'played', now()), ($3, 0, 'played', now()),
+			($4, 90000, '', now()), ($5, 0, 'dismissed', now())`,
+		ordered[0], ordered[1], ordered[202], ordered[2], ordered[3])
+	search(path, "tech guys", ordered[:200])
+	search(path, "tech guys", []int64{ordered[0], ordered[1], ordered[202]}, "true")
+	search(path, "tech guys", ordered[2:202], "false")
+	search(global, "tech guys", ordered[1:101])
+	search(global, "tech guys", []int64{ordered[1], ordered[202]}, "true")
+	search(global, "tech guys", ordered[2:102], "false")
+	for _, endpoint := range []string{path, global} {
+		for _, filter := range []string{"", "1", "TRUE", "yes", "true&played=false"} {
+			get(endpoint+"?q=tech&played="+filter, token, http.StatusBadRequest)
+		}
+	}
+
 	var undated, dated int64
 	for _, row := range []struct {
 		id        *int64
