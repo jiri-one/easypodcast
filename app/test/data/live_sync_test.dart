@@ -297,6 +297,31 @@ void main() {
     },
   );
 
+  test(
+    'network recovery retries a live wait that fails afterwards at once',
+    () async {
+      final network = StreamController<bool>.broadcast(sync: true);
+      final phone = await open(networkUp: network.stream);
+      try {
+        await phone.loginAndStart('phone');
+        server.push([sample(episodes.first, 120000)], null);
+        final failing = Completer<void>();
+        phone.api.beforeLiveStateReply = () => failing.future;
+        foreground(phone);
+        await settle();
+        final calls = phone.api.liveStateRequests.length;
+        network.add(true);
+        phone.api.beforeLiveStateReply = null;
+        failing.completeError(OfflineException('old connection closed'));
+        await settle();
+        expect(phone.api.liveStateRequests, hasLength(calls + 1));
+      } finally {
+        await phone.close();
+        await network.close();
+      }
+    },
+  );
+
   testWidgets('an older server is probed once per foreground visit', (
     tester,
   ) async {
@@ -390,7 +415,7 @@ void main() {
   });
 
   test(
-    'network recovery retries a failed pull and a live wait at once',
+    'network recovery retries failed requests at once and keeps a running wait',
     () async {
       final network = StreamController<bool>.broadcast(sync: true);
       final phone = await open(networkUp: network.stream);
@@ -411,6 +436,12 @@ void main() {
         expect(phone.api.liveStateRequests, hasLength(2));
         expect(phone.sync.retryScheduled, isFalse);
         expect(phone.sync.status.value.phase, SyncPhase.idle);
+
+        final running = phone.api.liveStateRequests.last.abort!;
+        network.add(true);
+        await settle();
+        expect(running.isCompleted, isFalse);
+        expect(phone.api.liveStateRequests, hasLength(2));
       } finally {
         await phone.close();
         await network.close();

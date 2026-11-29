@@ -191,10 +191,11 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _networkSub ??= _networkUp?.listen((_) {
       if (!isLoggedIn) return;
-      // A pull still failing on the old network must retry at once, too.
+      // Android reports every capability change, so a running wait is kept;
+      // requests that still fail on the old network retry at once.
       _catalogue.force();
       _request(force: true);
-      _stopLive();
+      _live.force();
       _updateLive();
     });
     if (!isLoggedIn) {
@@ -572,6 +573,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   Future<void> _pollLive(int session, Completer<void> request) async {
     bool isCurrent() => identical(_liveRequest, request) && _inSession(session);
+    final generation = _live.forceGeneration;
     try {
       final fetched = await _api.fetchState(
         ifNoneMatch: _liveEtag ?? _store.meta(MetaKey.stateEtag),
@@ -590,7 +592,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       if (!isCurrent()) return;
       if (error is ApiException && error.statusCode == 401) {
         handleUnauthorized();
-      } else {
+      } else if (generation == _live.forceGeneration) {
         _scheduleRetry(_live, _updateLive);
       }
     } finally {
