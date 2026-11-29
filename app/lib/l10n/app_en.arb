@@ -27,6 +27,7 @@
   "playbackFocusUnavailable": "Another app is using audio.",
   "noPlayback": "Nothing is playing yet.",
   "stateNew": "new",
+  "stateUnplayed": "unplayed",
   "statePlaying": "playing",
   "stateInProgress": "in progress",
   "statePlayed": "played",
@@ -82,7 +83,7 @@
   "cancelDownloadTitle": "Cancel download?",
   "retryDownload": "Retry download",
   "markPlayed": "Mark as played",
-  "markNew": "Mark as new",
+  "markUnplayed": "Mark as unplayed",
   "dismiss": "Dismiss",
   "dismissTitle": "Dismiss episode?",
   "dismissFile": "The downloaded file will be deleted.",
@@ -390,7 +391,7 @@
       }
     }
   },
-  "dismissOlderCount": "{count, plural, =1{This episode and one older new episode.} other{This episode and {count} older new episodes.}}",
+  "dismissOlderCount": "{count, plural, =1{This episode and one older unplayed episode.} other{This episode and {count} older unplayed episodes.}}",
   "@dismissOlderCount": {
     "placeholders": {
       "count": {

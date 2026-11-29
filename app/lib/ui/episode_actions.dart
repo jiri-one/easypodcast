@@ -118,17 +118,17 @@ class EpisodeActions {
           ),
       ],
       EpisodeAction(
-        state.isPlayed ? strings.markNew : strings.markPlayed,
+        state.isPlayed ? strings.markUnplayed : strings.markPlayed,
         (_) => state.isPlayed
             ? _library.markNew(id)
             : _finish(() => _library.markPlayed(id)),
-        alternatives: [strings.markNew, strings.markPlayed],
+        alternatives: [strings.markUnplayed, strings.markPlayed],
       ),
       if (!state.isPlayed || reserveStateSlots)
         EpisodeAction(
-          state.isDismissed ? strings.markNew : strings.dismiss,
+          state.isDismissed ? strings.markUnplayed : strings.dismiss,
           state.isDismissed ? (_) => _library.markNew(id) : _dismiss,
-          alternatives: [strings.markNew, strings.dismiss],
+          alternatives: [strings.markUnplayed, strings.dismiss],
           hidden: state.isPlayed,
         ),
       if (downloadsAvailable &&

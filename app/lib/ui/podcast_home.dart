@@ -278,10 +278,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
     };
   }
 
-  List<Episode> _recentNewEpisodes() {
-    final cutoff = DateTime.now().subtract(const Duration(days: 30));
-    return widget.services.library.newEpisodes(since: cutoff);
-  }
+  List<Episode> _recentNewEpisodes() =>
+      widget.services.library.newEpisodes(since: newEpisodesCutoff());
 
   KeyEventResult _desktopKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;

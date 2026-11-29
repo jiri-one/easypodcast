@@ -114,7 +114,7 @@ void main() {
   );
 
   testWidgets(
-    'podcast episodes can be marked played, returned to new, and dismissed',
+    'podcast episodes can be marked played or unplayed and dismissed',
     (tester) async {
       final app = await _phone(tester);
       final l = app.strings;
@@ -132,8 +132,13 @@ void main() {
         expect(library.stateOf(201).isPlayed, isTrue);
 
         await app.holdRow(title);
-        expect(_labels(tester), [l.play, l.addToQueue, l.markNew, l.download]);
-        await app.dialog(l.markNew);
+        expect(_labels(tester), [
+          l.play,
+          l.addToQueue,
+          'Označit jako nepřehrané',
+          l.download,
+        ]);
+        await app.dialog(l.markUnplayed);
         expect(library.stateOf(201).isNew, isTrue);
 
         await app.holdRow(title);
@@ -146,7 +151,7 @@ void main() {
           l.play,
           l.addToQueue,
           l.markPlayed,
-          l.markNew,
+          l.markUnplayed,
         ]);
       } finally {
         await app.finish();
@@ -328,25 +333,25 @@ void main() {
       await tester.pump(doubleTapGuard);
       await tester.tapAt(confirm);
       await tester.pumpAndSettle(const Duration(milliseconds: 1));
-      expect(tester.getRect(button(l.markNew)), dismiss);
+      expect(tester.getRect(button(l.markUnplayed)), dismiss);
       expect(tester.getRect(button(l.markPlayed)), markPlayed);
 
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tapAt(confirm);
       await tester.pump();
-      await tester.tap(button(l.markNew));
+      await tester.tap(button(l.markUnplayed));
       await tester.pump();
       expect(library.stateOf(204).isDismissed, isTrue);
 
       await tester.pump(const Duration(milliseconds: 301));
-      await app.tapText(l.markNew);
+      await app.tapText(l.markUnplayed);
       expect(library.stateOf(204).isNew, isTrue);
       final download = tester.getRect(button(l.download));
       await tester.pump(const Duration(milliseconds: 601));
       await app.tapText(l.markPlayed);
-      expect(tester.getRect(button(l.markNew)), markPlayed);
+      expect(tester.getRect(button(l.markUnplayed)), markPlayed);
       expect(tester.getRect(button(l.download)), download);
-      await app.tapText(l.markNew);
+      await app.tapText(l.markUnplayed);
       expect(library.stateOf(204).isPlayed, isTrue);
     } finally {
       await app.finish();

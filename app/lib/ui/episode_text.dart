@@ -8,6 +8,9 @@ import 'eink_widgets.dart';
 
 const metadataSeparator = ' · ';
 
+DateTime newEpisodesCutoff() =>
+    DateTime.now().subtract(const Duration(days: 30));
+
 String positionText(Duration position, {bool padMinutes = false}) {
   final minutes = position.inMinutes.remainder(60);
   final seconds = position.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -54,6 +57,7 @@ String speedText(AppLocalizations strings, double speed) =>
 
 String episodeStatusText(
   AppLocalizations strings,
+  Episode episode,
   EpisodeState state,
   Duration? duration, {
   required bool playing,
@@ -68,9 +72,12 @@ String episodeStatusText(
     duration,
     showTotal: showTotal,
   ),
-  _ when showTotal && duration != null =>
-    strings.stateNew + metadataSeparator + minuteLength(strings, duration),
-  _ => strings.stateNew,
+  _ => [
+    episode.publishedAt?.isBefore(newEpisodesCutoff()) == false
+        ? strings.stateNew
+        : strings.stateUnplayed,
+    if (showTotal && duration != null) minuteLength(strings, duration),
+  ].join(metadataSeparator),
 };
 
 String clockText(AppLocalizations strings, DateTime time) =>

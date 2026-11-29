@@ -3,7 +3,7 @@
 Version 0.2 (after the specification review). Changes against 0.1: `duration_ms` in EpisodeState;
 which time a state carries; the queue is written only by manual edits and hides played and
 dismissed episodes; the server check also before resuming a paused episode; no position reports
-after an end, dismiss or mark; bulk dismiss only for new episodes; states of episodes the client
+after an end, dismiss or mark; bulk dismissal by episode state and queue; states of episodes the client
 does not have yet are kept; retries also on server errors and in the background; server device
 commands, trusted proxy and a repeatable PinePods import.
 
@@ -68,7 +68,9 @@ Derived values, the same everywhere:
 
 - **In progress** (rozposlouchaný): `status == ""` and `position_ms >= 60000`. Sorted by
   `updated_at`, newest first.
-- **New** (nový): no state, or `status == ""` and `position_ms < 60000`.
+- **New state** (`EpisodeState.isNew`): no state, or `status == ""` and `position_ms < 60000`.
+  The app labels this state **new** (nový) for episodes published within the New episodes window
+  of 30 days, and **unplayed** (nepřehraný) for older or undated episodes.
 - **Played** and **dismissed**: the status says so. Only `played` counts into `played_count`.
 - **Queue as shown and played**: the stored `episode_ids` without played and dismissed episodes.
 - An episode without a state behaves as `{position_ms: 0, status: ""}` with the oldest possible
@@ -126,10 +128,10 @@ Derived values, the same everywhere:
      starts (when the setting is on);
    - dismiss (not offered for played episodes): `status = "dismissed"`, `position_ms = 0`, every
      device deletes its download once it learns of it;
-   - bulk dismiss "this and older": the same for every new episode of the podcast published up to
-     the chosen one; in-progress, played and queued episodes are left alone;
+   - bulk dismiss "this and older": the same for each unqueued episode of the podcast published up
+     to the chosen one with `EpisodeState.isNew`;
    - mark as played: `status = "played"`, `position_ms = 0`;
-   - return to new: `status = ""`, `position_ms = 0`;
+   - mark as unplayed: `status = ""`, `position_ms = 0`;
    - starting a played or dismissed episode: `status = ""`, playback from 0.
    After an end, a dismiss or a mark the player sends no further position for that episode until
    it is started again; `Library.recordPosition` ignores episodes that are played or dismissed.
@@ -141,7 +143,7 @@ Derived values, the same everywhere:
 11. The queue is written only by manual edits (add, remove, move). Before such an edit the client
     refreshes the queue from the server when it can (2 s limit), so it edits the current list.
     Played and dismissed episodes drop out of the stored list at the next manual edit. Enqueueing
-    a played or dismissed episode first returns it to new.
+    a played or dismissed episode first clears its status and position.
 12. A state or a queue entry for an episode the client does not have yet is kept, never dropped;
     the client refreshes the podcasts and the changed episode lists to get the episode.
 
@@ -258,7 +260,7 @@ gets 413.
   or `OfflineException`.
 - `library.dart`: `Library extends ChangeNotifier`, the local view of everything: podcasts, episodes
   of a podcast, in progress, queue, new episodes, downloaded episodes, and the commands
-  (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, return to new, enqueue,
+  (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, mark unplayed, enqueue,
   dequeue, move in queue). Commands change the local database at once and schedule a send.
 - `sync.dart`: `SyncService` (start, stop, `syncNow()`, `freshStateBeforePlay(episodeId)`,
   `ValueListenable<SyncStatus>` for the UI).

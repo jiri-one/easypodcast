@@ -347,7 +347,7 @@ void main() {
       expect(library.inProgress.any((episode) => episode.id == 204), isFalse);
       expect(app.services.downloads.statusOf(204).status, DownloadStatus.none);
       expect(find.byType(EpisodePage), findsOneWidget);
-      expect(find.text(l.markNew), findsOneWidget);
+      expect(find.text(l.markUnplayed), findsOneWidget);
     } finally {
       await app.finish();
     }
@@ -366,12 +366,12 @@ void main() {
         expect(find.byType(EinkDialogPanel), findsNothing);
         expect(library.stateOf(201).isDismissed, isTrue);
         await tester.pump(const Duration(milliseconds: 601));
-        await app.tapText(l.markNew);
+        await app.tapText(l.markUnplayed);
         await tester.pump(const Duration(milliseconds: 601));
         await app.tapText(l.markPlayed);
         expect(library.stateOf(201).isPlayed, isTrue);
         expect(find.text(l.dismiss), findsNothing);
-        expect(find.text(l.markNew), findsOneWidget);
+        expect(find.text(l.markUnplayed), findsOneWidget);
       } finally {
         await app.finish();
       }

@@ -255,6 +255,12 @@ abstract class AppLocalizations {
   /// **'new'**
   String get stateNew;
 
+  /// No description provided for @stateUnplayed.
+  ///
+  /// In en, this message translates to:
+  /// **'unplayed'**
+  String get stateUnplayed;
+
   /// No description provided for @statePlaying.
   ///
   /// In en, this message translates to:
@@ -573,11 +579,11 @@ abstract class AppLocalizations {
   /// **'Mark as played'**
   String get markPlayed;
 
-  /// No description provided for @markNew.
+  /// No description provided for @markUnplayed.
   ///
   /// In en, this message translates to:
-  /// **'Mark as new'**
-  String get markNew;
+  /// **'Mark as unplayed'**
+  String get markUnplayed;
 
   /// No description provided for @dismiss.
   ///
@@ -1338,7 +1344,7 @@ abstract class AppLocalizations {
   /// No description provided for @dismissOlderCount.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{This episode and one older new episode.} other{This episode and {count} older new episodes.}}'**
+  /// **'{count, plural, =1{This episode and one older unplayed episode.} other{This episode and {count} older unplayed episodes.}}'**
   String dismissOlderCount(int count);
 
   /// No description provided for @sleepUntil.

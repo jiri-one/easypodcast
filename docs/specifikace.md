@@ -8,8 +8,8 @@ na konci (O5, O7 až O12 a O15 až O21). Otázky O1 až O4, O6, O13 a O14 jsou r
 Úpravy z 26. 11.: podle prvních poznámek jednodušší synchronizace s jediným časem ze zařízení,
 rozposlouchané díly odděleně od fronty a vyřazení dílu („už nechci poslouchat“). Po revizi
 upřesněná pravidla synchronizace a fronty, délka dílu z přehrávače ve stavu dílu, hromadné
-vyřazení jen nových dílů, opakovatelný import z PinePods, scénář 11 a rozhodnuté otázky O1 až O4
-a O6.
+vyřazení podle stavu dílu a fronty, opakovatelný import z PinePods, scénář 11 a rozhodnuté otázky
+O1 až O4 a O6.
 
 ## 1. Cíl
 
@@ -66,8 +66,11 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Zrušení odběru jen zastaví stahování feedu. Díly i jejich stav zůstanou a nové přidání stejné
   adresy odběr obnoví.
 - Seznam podcastů je řazený podle počtu přehraných dílů, po přepnutí abecedně.
-- Detail podcastu ukazuje díly od nejnovějšího a u každého stav: nový, rozposlouchaný se
-  zbývajícím časem, přehraný, vyřazený, stažený. Popis dílu je prostý text s klikacími odkazy.
+- Detail podcastu ukazuje díly od nejnovějšího a u každého stav: nový, nepřehraný,
+  rozposlouchaný se zbývajícím časem, přehraný, vyřazený, stažený. Díl, který není přehraný ani
+  vyřazený a má pozici pod jednu minutu, je „nový“, jen když vyšel v posledních 30 dnech, stejně
+  jako v Nových dílech. Starší díly a díly bez data jsou „nepřehrané“. Popis dílu je prostý text
+  s klikacími odkazy.
 - Hledat jde v jednom podcastu nebo přes nabídku „Hledat“ ve všech odběrech. Hledání ve všech
   odběrech ukáže podcasty podle názvu a až 100 dílů s hledanými slovy v názvu, od nejnovějšího.
   Názvy fungují i bez připojení. Až 100 dílů nalezených v popisu doplní server pod nadpis
@@ -75,9 +78,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   Když popisy prohledat nejde, hledání to řekne. Prázdné hledání vysvětlí, co prohledává, a odkaz
   „Hledat v Apple Podcasts“ předá zadaný text hledání nových podcastů.
 - **Rozposlouchané:** díly, které nejsou přehrané ani vyřazené a mají pozici aspoň jednu minutu,
-  naposledy poslouchané nahoře. Samostatný seznam, nezávislý na frontě. Díl s menší pozicí zůstává
-  mezi novými, takže omylem puštěný díl seznam nezaplevelí. Všechna zařízení to odvozují stejně,
-  jen ze stavu dílu.
+  naposledy poslouchané nahoře. Samostatný seznam, nezávislý na frontě. Minutový práh chrání seznam
+  před omylem puštěnými díly. Všechna zařízení to odvozují stejně, jen ze stavu dílu.
 - **Fronta:** ručně seřazené díly, které se mají poslouchat. Přehrané a vyřazené díly v ní nejsou
   vidět a nepřehrávají se.
 - **Vyřadit díl** („už nechci poslouchat“, název akce: O21): díl zmizí z rozposlouchaných, z fronty
@@ -87,11 +89,13 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   znovu, vyřazení se zruší a díl začne hrát od začátku. Vyřadit lze i dosud nepuštěný díl,
   přehraný ne.
 - Hromadná akce „vyřadit tento a starší díly“ v detailu podcastu vyřadí vybraný díl a všechny
-  starší díly, ale jen ty ve stavu „nový“: rozposlouchaných, přehraných a dílů ve frontě se
+  starší díly, ale jen nové a nepřehrané: rozposlouchaných, přehraných a dílů ve frontě se
   nedotkne. Díly neoznačí jako přehrané, takže neovlivní počty přehraných dílů.
-- Ruční akce „označit jako přehrané“ (třeba po poslechu jinde) a „vrátit mezi nové“ (od začátku).
-- Nové díly napříč odběry (O7). Ve výchozím stavu se zobrazují díly ze všech odběrů a volbou
-  „Zobrazovat v Nových dílech“ na stránce „O podcastu“ lze jednotlivý podcast ze seznamu skrýt.
+- Ruční akce „označit jako přehrané“ (třeba po poslechu jinde) a „označit jako nepřehrané“
+  (od začátku, zruší i vyřazení).
+- Nové díly napříč odběry (O7). Seznam obsahuje nové díly z posledních 30 dnů, které jsou stále
+  ve feedu. Ve výchozím stavu se zobrazují díly ze všech odběrů a volbou „Zobrazovat v Nových
+  dílech“ na stránce „O podcastu“ lze jednotlivý podcast ze seznamu skrýt.
   Volba je uložená na serveru u odběru, takže platí na všech zařízeních, a stejně jako odběr se
   mění jen online.
 - Podržením podcastu v seznamu (na PC kliknutím pravým tlačítkem) se zobrazí stejné volby
@@ -190,7 +194,7 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
    úprava (přidání, odebrání, přesun) a před ní si zařízení stáhne aktuální frontu ze serveru, pokud
    to stihne do 2 s. Konec dílu ani vyřazení frontu nemění: přehrané a vyřazené díly fronta jen
    skryje a z uložené fronty zmizí při příští ruční úpravě. Přidání přehraného nebo vyřazeného dílu
-   do fronty ho vrátí mezi nové.
+   do fronty ho označí jako nepřehraný.
 9. **Odběry** se mění jen online, přímo na serveru. Přidání podcastu totiž vyžaduje stažení
    feedu.
 

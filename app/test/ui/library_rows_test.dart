@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
+import 'package:easypodcast/ui/episode_text.dart';
 import 'package:easypodcast/ui/library_views.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,94 @@ import 'fixtures/demo_library.dart';
 import 'ui_test_support.dart';
 
 void main() {
+  testWidgets('only recently published unplayed episodes are labelled new', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    const podcast = Podcast(
+      id: 1,
+      feedUrl: 'https://podcast.example/feed.xml',
+      title: 'Příběhy pod lampou',
+    );
+    final episodes = [
+      for (final (id, date, removed) in [
+        (1, now.subtract(const Duration(days: 29, hours: 23)), false),
+        (2, now.subtract(const Duration(days: 29, hours: 23)), true),
+        (3, now.subtract(const Duration(days: 30, hours: 1)), false),
+        (4, null, false),
+      ])
+        Episode(
+          id: id,
+          podcastId: podcast.id,
+          title: 'Příběh $id',
+          enclosureUrl: 'https://podcast.example/$id.mp3',
+          publishedAt: date,
+          removedFromFeed: removed,
+          durationS: 2700,
+        ),
+    ];
+    final library = DemoLibrary.withContent((
+      podcasts: {podcast.id: podcast},
+      episodes: {for (final episode in episodes) episode.id: episode},
+      states: {},
+      queue: QueueState(episodeIds: const [1, 3, 4], updatedAt: now),
+    ));
+    final app = await UiHarness.open(
+      tester,
+      size: palmaSize,
+      textScale: palmaTextScale,
+      library: library,
+    );
+    void expectLabel(String title, String label, {bool bold = false}) {
+      final metadata = tester.widget<Text>(
+        _inRow(
+          title,
+          find.byWidgetPredicate(
+            (widget) => widget is Text && widget.textSpan != null,
+          ),
+        ),
+      );
+      final status =
+          (metadata.textSpan as TextSpan).children!.first as TextSpan;
+      expect(status.text, label, reason: title);
+      expect(status.style?.fontWeight, bold ? FontWeight.w700 : null);
+    }
+
+    try {
+      await app.section(LibrarySection.newEpisodes);
+      expect(tester.widget<EpisodeList>(find.byType(EpisodeList)).episodes, [
+        episodes.first,
+      ]);
+
+      await app.section(LibrarySection.podcasts);
+      await app.row(podcast.title);
+      expectLabel(app.episode(1), 'nový', bold: true);
+      expectLabel(app.episode(2), 'nový', bold: true);
+      expectLabel(app.episode(3), 'nepřehraný');
+      expectLabel(app.episode(4), 'nepřehraný');
+
+      await library.setShowInNewEpisodes(podcast.id, false);
+      await tester.pumpAndSettle();
+      expectLabel(app.episode(1), 'nový', bold: true);
+
+      await app.back();
+      await app.section(LibrarySection.queue);
+      for (final (index, id) in [1, 3, 4].indexed) {
+        final label = id == 1 ? 'nový' : 'nepřehraný';
+        final title = app.strings.numberedTitle(index + 1, app.episode(id));
+        expectLabel(title, label);
+        await app.row(title);
+        expect(
+          find.text('$label$metadataSeparator${app.strings.minutes(45)}'),
+          findsOneWidget,
+        );
+        await app.back();
+      }
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('a decorative clock precedes only the remaining time', (
     tester,
   ) async {

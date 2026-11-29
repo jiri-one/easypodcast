@@ -92,6 +92,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get stateNew => 'nový';
 
   @override
+  String get stateUnplayed => 'nepřehraný';
+
+  @override
   String get statePlaying => 'hraje';
 
   @override
@@ -257,7 +260,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get markPlayed => 'Označit jako přehrané';
 
   @override
-  String get markNew => 'Vrátit mezi nové';
+  String get markUnplayed => 'Označit jako nepřehrané';
 
   @override
   String get dismiss => 'Vyřadit';
@@ -738,9 +741,9 @@ class AppLocalizationsCs extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Tento a $count starších nových dílů.',
-      few: 'Tento a $count starší nové díly.',
-      one: 'Tento a jeden starší nový díl.',
+      other: 'Tento a $count starších nepřehraných dílů.',
+      few: 'Tento a $count starší nepřehrané díly.',
+      one: 'Tento a jeden starší nepřehraný díl.',
     );
     return '$_temp0';
   }

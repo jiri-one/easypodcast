@@ -103,6 +103,7 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
     ];
     final subtitle = episodeStatusText(
       strings,
+      episode,
       state,
       length,
       playing: playing,

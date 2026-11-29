@@ -266,6 +266,7 @@ class EpisodeList extends StatelessWidget {
         state.resumePosition <= duration;
     final status = episodeStatusText(
       strings,
+      episode,
       state,
       duration,
       playing: playing,
@@ -322,7 +323,7 @@ class EpisodeList extends StatelessWidget {
               bold:
                   parts.isNotEmpty &&
                   ((playing && parts.first == status) ||
-                      (boldNew && state.isNew)),
+                      (boldNew && parts.first == strings.stateNew)),
               remaining: hasRemainingTime && parts.firstOrNull == status,
               downloaded: downloaded,
               inverted: inverted,

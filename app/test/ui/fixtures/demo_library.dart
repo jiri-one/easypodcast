@@ -8,9 +8,9 @@ import 'demo_content.dart';
 
 class DemoLibrary extends Library {
   DemoLibrary({String? firstPodcastCover})
-    : this._(createDemoContent(firstPodcastCover: firstPodcastCover));
+    : this.withContent(createDemoContent(firstPodcastCover: firstPodcastCover));
 
-  DemoLibrary._(DemoContent content)
+  DemoLibrary.withContent(DemoContent content)
     : _podcasts = content.podcasts,
       _episodes = content.episodes,
       _states = content.states,

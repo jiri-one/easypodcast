@@ -92,6 +92,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stateNew => 'new';
 
   @override
+  String get stateUnplayed => 'unplayed';
+
+  @override
   String get statePlaying => 'playing';
 
   @override
@@ -258,7 +261,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get markPlayed => 'Mark as played';
 
   @override
-  String get markNew => 'Mark as new';
+  String get markUnplayed => 'Mark as unplayed';
 
   @override
   String get dismiss => 'Dismiss';
@@ -735,8 +738,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'This episode and $count older new episodes.',
-      one: 'This episode and one older new episode.',
+      other: 'This episode and $count older unplayed episodes.',
+      one: 'This episode and one older unplayed episode.',
     );
     return '$_temp0';
   }
