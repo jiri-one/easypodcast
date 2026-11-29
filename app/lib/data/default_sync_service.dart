@@ -575,10 +575,6 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         abort: request,
       );
       if (!isCurrent()) return;
-      // Without a validator the next wait would be answered at once.
-      if (fetched != null && fetched.etag == null) {
-        throw const FormatException('Missing state ETag');
-      }
       final state = await _applyState(session, fetched, isCurrent, live: true);
       if (!isCurrent()) return;
       if (fetched != null) _liveEtag = fetched.etag;

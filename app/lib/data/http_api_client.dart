@@ -313,10 +313,14 @@ class HttpApiClient implements ApiClient {
       waitSeconds: wait?.inSeconds,
       abort: abort,
     );
-    if (wait != null &&
-        !(response.headers['preference-applied']?.startsWith('wait=') ??
-            false)) {
-      throw const StateWaitUnsupported();
+    if (wait != null) {
+      final applied =
+          response.headers['preference-applied']?.startsWith('wait=') ?? false;
+      // Without an ETag the next wait would be answered at once.
+      if (!applied ||
+          (response.statusCode == 200 && response.headers['etag'] == null)) {
+        throw const StateWaitUnsupported();
+      }
     }
     if (response.statusCode == 304) {
       if (ifNoneMatch == null) throw const FormatException('Unexpected 304');

@@ -370,42 +370,38 @@ class FakeApiClient implements HttpApiClient {
     Duration? wait,
     Completer<void>? abort,
   }) async {
-    if (wait != null) {
-      liveStateRequests.add((etag: ifNoneMatch, wait: wait, abort: abort));
-    }
+    if (wait != null) return _waitForState(ifNoneMatch, wait, abort, timeout);
     _check();
-    if (wait == null) {
-      stateCalls++;
-      syncCalls.add('state');
+    stateCalls++;
+    syncCalls.add('state');
+    final state = _stateSnapshot();
+    await _wait(beforeStateReply?.call(), timeout);
+    if (state.etag == ifNoneMatch) {
+      stateNotModified++;
+      return null;
     }
-    var state = _stateSnapshot();
-    if (wait != null && server.supportsStateWait && state.etag == ifNoneMatch) {
-      final expired = Completer<void>();
-      final timer = Timer(wait, expired.complete);
-      try {
-        await Future.any([
-          server._stateChanged.future,
-          expired.future,
-          ?abort?.future,
-        ]);
-      } finally {
-        timer.cancel();
-      }
-      if (abort?.isCompleted == true) {
+    return state;
+  }
+
+  Future<Fetched<StateSnapshot>?> _waitForState(
+    String? ifNoneMatch,
+    Duration wait,
+    Completer<void>? abort,
+    Duration? timeout,
+  ) async {
+    liveStateRequests.add((etag: ifNoneMatch, wait: wait, abort: abort));
+    _check();
+    if (server.supportsStateWait && _stateSnapshot().etag == ifNoneMatch) {
+      await Future.any([server._stateChanged.future, ?abort?.future])
+          .timeout(wait, onTimeout: () {});
+      if (abort?.isCompleted ?? false) {
         throw OfflineException('state wait canceled');
       }
-      state = _stateSnapshot();
     }
-    await _wait(
-      wait == null ? beforeStateReply?.call() : beforeLiveStateReply?.call(),
-      timeout,
-    );
-    if (wait != null && !server.supportsStateWait) {
-      throw const StateWaitUnsupported();
-    }
-    if (state.etag != ifNoneMatch) return state;
-    if (wait == null) stateNotModified++;
-    return null;
+    final state = _stateSnapshot();
+    await _wait(beforeLiveStateReply?.call(), timeout);
+    if (!server.supportsStateWait) throw const StateWaitUnsupported();
+    return state.etag == ifNoneMatch ? null : state;
   }
 
   Fetched<StateSnapshot> _stateSnapshot() {
@@ -532,13 +528,15 @@ class Device {
     return Device._(database, store, api, library, sync);
   }
 
+  Future<void> login(String name) => sync.login(
+    serverUrl: 'https://podcasts.example.test',
+    username: 'listener',
+    password: 'secret',
+    deviceName: name,
+  );
+
   Future<void> loginAndStart(String name) async {
-    await sync.login(
-      serverUrl: 'https://podcasts.example.test',
-      username: 'listener',
-      password: 'secret',
-      deviceName: name,
-    );
+    await login(name);
     await sync.start();
     await sync.whenIdle();
   }

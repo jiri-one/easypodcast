@@ -23,7 +23,7 @@ class OfflineException implements Exception {
   String toString() => 'OfflineException($cause)';
 }
 
-/// An older server answered a waiting state request at once.
+/// The server cannot hold state requests, for example because it is older.
 class StateWaitUnsupported implements Exception {
   const StateWaitUnsupported();
 }

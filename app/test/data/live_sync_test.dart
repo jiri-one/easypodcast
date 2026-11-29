@@ -42,13 +42,6 @@ void main() {
     );
   }
 
-  Future<void> login(Device device) => device.sync.login(
-    serverUrl: 'https://podcasts.example.test',
-    username: 'listener',
-    password: 'secret',
-    deviceName: 'phone',
-  );
-
   void foreground(Device device) =>
       device.sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
 
@@ -79,7 +72,7 @@ void main() {
     final release = Completer<void>();
     try {
       expect(settings.liveUpdates, isTrue);
-      await login(phone);
+      await phone.login('phone');
       foreground(phone);
       expect(calls, isEmpty);
       background(phone);
@@ -130,7 +123,7 @@ void main() {
       foreground(phone);
       await tester.pump();
       expect(calls, hasLength(count));
-      await login(phone);
+      await phone.login('phone');
       expect(calls, hasLength(count + 1));
     } finally {
       if (!release.isCompleted) release.complete();

@@ -30,13 +30,16 @@ func TestStateWait(t *testing.T) {
 	a.now = func() time.Time { return time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC) }
 	server := httptest.NewUnstartedServer(nil)
 	server.Config = newHTTPServer("", a)
-	disconnected := make(chan struct{})
+	disconnected := make(chan struct{}, 1)
 	routes := server.Config.Handler
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("disconnect") {
-			defer close(disconnected)
-		}
 		routes.ServeHTTP(w, r)
+		if r.Context().Err() != nil {
+			select {
+			case disconnected <- struct{}{}:
+			default:
+			}
+		}
 	})
 	server.Start()
 	t.Cleanup(server.Close)
@@ -49,11 +52,7 @@ func TestStateWait(t *testing.T) {
 		err    error
 	}
 	send := func(ctx context.Context, method, tag, prefer, token, body string) reply {
-		path := "/api/state"
-		if ctx.Value(disconnectTestKey{}) != nil {
-			path += "?disconnect"
-		}
-		r, err := http.NewRequestWithContext(ctx, method, server.URL+path, strings.NewReader(body))
+		r, err := http.NewRequestWithContext(ctx, method, server.URL+"/api/state", strings.NewReader(body))
 		if err != nil {
 			return reply{err: err}
 		}
@@ -142,7 +141,7 @@ func TestStateWait(t *testing.T) {
 		}
 	})
 	t.Run("disconnect", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.WithValue(t.Context(), disconnectTestKey{}, true))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := startWait(t, ctx, tag, "wait=50")
 		cancel()
@@ -165,5 +164,3 @@ func TestStateWait(t *testing.T) {
 		check(t, <-done, 304, "wait=50")
 	})
 }
-
-type disconnectTestKey struct{}

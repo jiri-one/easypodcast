@@ -414,13 +414,11 @@ func (a *api) state(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if wait > 0 && matchesETag(r, revision.etag()) {
-			timer := time.NewTimer(time.Duration(wait) * time.Second)
-			defer timer.Stop()
 			select {
 			case <-r.Context().Done():
 				return
 			case <-changed:
-			case <-timer.C:
+			case <-time.After(time.Duration(wait) * time.Second):
 			case <-a.shutdown:
 			}
 			if revision, err = a.store.currentStateRevision(r.Context()); err != nil {

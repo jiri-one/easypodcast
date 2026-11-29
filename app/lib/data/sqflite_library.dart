@@ -351,7 +351,7 @@ class SqfliteLibrary extends Library {
     final visibleChange =
         episodeId != playingEpisodeId ||
         _changesProgressVisibility(previous, state) ||
-        (state.isInProgress && _changesProgressOrder(inProgress, state));
+        (state.isInProgress && _changesProgressOrder(state));
     await _setStates([state], forceSend: false, notify: visibleChange);
   }
 
@@ -361,9 +361,9 @@ class SqfliteLibrary extends Library {
       previous.isInProgress != state.isInProgress ||
       (previous.positionMs == 0) != (state.positionMs == 0);
 
-  bool _changesProgressOrder(List<Episode> previous, [EpisodeState? state]) {
-    if (state != null &&
-        previous.firstOrNull?.id == state.episodeId &&
+  bool _changesProgressOrder(EpisodeState state) {
+    final previous = inProgress;
+    if (previous.firstOrNull?.id == state.episodeId &&
         state.updatedAt.isAfter(stateOf(state.episodeId).updatedAt)) {
       return false;
     }
@@ -753,12 +753,10 @@ class SqfliteLibrary extends Library {
       _pending.remove(r.episodeId);
       written.add(r.episodeId);
       changed = true;
-      if (!visibleChange) {
-        visibleChange = _changesProgressVisibility(
-          local ?? EpisodeState.initial(r.episodeId),
-          r,
-        );
-      }
+      visibleChange |= _changesProgressVisibility(
+        local ?? EpisodeState.initial(r.episodeId),
+        r,
+      );
       if (r.isFinished && r.status != local?.status) finished.add(r.episodeId);
     }
     if (remoteQueue != null &&
@@ -777,10 +775,10 @@ class SqfliteLibrary extends Library {
       _clockRejections.removeWhere((id, _) => !_pending.contains(id));
       final saved = _write(written, lastSync: lastSync);
       if (changed) {
-        if (visibleChange || _changesProgressOrder(previousProgress!)) {
+        if (visibleChange ||
+            !listEquals(previousProgress, _computeInProgress())) {
           _changed();
         } else {
-          _invalidate();
           _positionTimer?.cancel();
           _positionTimer = Timer(const Duration(seconds: 60), _changed);
         }
