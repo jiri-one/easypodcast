@@ -42,6 +42,7 @@ class SqfliteLibrary extends Library {
   List<Podcast>? _podcastList;
   List<Episode>? _inProgress;
   List<Episode>? _queueEpisodes;
+  Timer? _positionTimer;
 
   /// Set by the sync service; remote records never touch this episode.
   int? playingEpisodeId;
@@ -85,11 +86,18 @@ class SqfliteLibrary extends Library {
 
   void _changed() {
     _invalidate();
+    _notify();
+  }
+
+  void _notify() {
+    _positionTimer?.cancel();
+    _positionTimer = null;
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _positionTimer?.cancel();
     _finished.close();
     super.dispose();
   }
@@ -342,16 +350,20 @@ class SqfliteLibrary extends Library {
     );
     final visibleChange =
         episodeId != playingEpisodeId ||
-        previous.durationMs != state.durationMs ||
-        previous.isInProgress != state.isInProgress ||
-        (previous.positionMs == 0) != (state.positionMs == 0) ||
-        (state.isInProgress && _changesProgressOrder(state));
+        _changesProgressVisibility(previous, state) ||
+        (state.isInProgress && _changesProgressOrder(inProgress, state));
     await _setStates([state], forceSend: false, notify: visibleChange);
   }
 
-  bool _changesProgressOrder(EpisodeState state) {
-    final previous = inProgress;
-    if (previous.firstOrNull?.id == state.episodeId &&
+  bool _changesProgressVisibility(EpisodeState previous, EpisodeState state) =>
+      previous.status != state.status ||
+      previous.durationMs != state.durationMs ||
+      previous.isInProgress != state.isInProgress ||
+      (previous.positionMs == 0) != (state.positionMs == 0);
+
+  bool _changesProgressOrder(List<Episode> previous, [EpisodeState? state]) {
+    if (state != null &&
+        previous.firstOrNull?.id == state.episodeId &&
         state.updatedAt.isAfter(stateOf(state.episodeId).updatedAt)) {
       return false;
     }
@@ -489,11 +501,11 @@ class SqfliteLibrary extends Library {
         })
         .whenComplete(() {
           _queueEdits.remove(edit);
-          notifyListeners();
+          _notify();
         });
     _queueCommands = command.onError((Object _, StackTrace _) {});
     _queueEdits.add(edit);
-    notifyListeners();
+    _notify();
     return command;
   }
 
@@ -695,8 +707,13 @@ class SqfliteLibrary extends Library {
 
   Future<bool> applyRemote(
     List<EpisodeState> remote,
-    QueueState? remoteQueue,
-  ) => _mergeRemote(remote, remoteQueue);
+    QueueState? remoteQueue, {
+    bool deferPositionNotifications = false,
+  }) => _mergeRemote(
+    remote,
+    remoteQueue,
+    deferPositionNotifications: deferPositionNotifications,
+  );
 
   Future<bool> _mergeRemote(
     List<EpisodeState> remote,
@@ -704,7 +721,10 @@ class SqfliteLibrary extends Library {
     Set<int?> acknowledged = const {},
     Set<int?> rejected = const {},
     DateTime? lastSync,
+    bool deferPositionNotifications = false,
   }) async {
+    final previousProgress = deferPositionNotifications ? inProgress : null;
+    var visibleChange = !deferPositionNotifications;
     final written = {...acknowledged, ...rejected};
     _pending
       ..removeAll(written)
@@ -733,6 +753,12 @@ class SqfliteLibrary extends Library {
       _pending.remove(r.episodeId);
       written.add(r.episodeId);
       changed = true;
+      if (!visibleChange) {
+        visibleChange = _changesProgressVisibility(
+          local ?? EpisodeState.initial(r.episodeId),
+          r,
+        );
+      }
       if (r.isFinished && r.status != local?.status) finished.add(r.episodeId);
     }
     if (remoteQueue != null &&
@@ -745,11 +771,20 @@ class SqfliteLibrary extends Library {
       _pending.remove(null);
       written.add(null);
       changed = true;
+      visibleChange = true;
     }
     if (written.isNotEmpty || lastSync != null) {
       _clockRejections.removeWhere((id, _) => !_pending.contains(id));
       final saved = _write(written, lastSync: lastSync);
-      if (changed) _changed();
+      if (changed) {
+        if (visibleChange || _changesProgressOrder(previousProgress!)) {
+          _changed();
+        } else {
+          _invalidate();
+          _positionTimer?.cancel();
+          _positionTimer = Timer(const Duration(seconds: 60), _changed);
+        }
+      }
       finished.forEach(_finished.add);
       await saved;
     }
@@ -809,6 +844,8 @@ class SqfliteLibrary extends Library {
   }
 
   Future<void> clear(String serverId) async {
+    _positionTimer?.cancel();
+    _positionTimer = null;
     _clearing = true;
     _queueEdits.clear();
     try {
@@ -818,6 +855,6 @@ class SqfliteLibrary extends Library {
     } finally {
       _clearing = false;
     }
-    notifyListeners();
+    _notify();
   }
 }

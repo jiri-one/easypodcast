@@ -17,7 +17,7 @@ import 'ui/cover_image.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.load();
-  final data = await openDataLayer();
+  final data = await openDataLayer(settings);
   final downloads = await openDownloads(
     library: data.library,
     settings: settings,

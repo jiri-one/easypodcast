@@ -108,5 +108,6 @@ type stateResult struct {
 	ServerID            string  `json:"server_id"`
 	Unknown             []int64 `json:"unknown"`
 	Future              []any   `json:"future"`
+	changed             bool
 	queueEntriesWritten int
 }

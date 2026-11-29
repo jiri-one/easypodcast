@@ -500,6 +500,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get continueQueueOff => 'Playback stops when the episode ends.';
 
   @override
+  String get liveUpdates => 'Live changes';
+
+  @override
+  String get liveUpdatesOn =>
+      'While the app is open, it shows changes from your other devices right away.';
+
+  @override
+  String get liveUpdatesOff =>
+      'Changes from other devices show when you return to the app or within 15 minutes.';
+
+  @override
   String get showSpeedAndSleep => 'Show speed and sleep timer';
 
   @override

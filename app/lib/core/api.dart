@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'models.dart';
 
 class ApiException implements Exception {
@@ -19,6 +21,11 @@ class OfflineException implements Exception {
 
   @override
   String toString() => 'OfflineException($cause)';
+}
+
+/// An older server answered a waiting state request at once.
+class StateWaitUnsupported implements Exception {
+  const StateWaitUnsupported();
 }
 
 class Fetched<T> {
@@ -148,6 +155,8 @@ abstract interface class ApiClient {
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,
     Duration? timeout,
+    Duration? wait,
+    Completer<void>? abort,
   });
 
   Future<StatePushResult> pushState({

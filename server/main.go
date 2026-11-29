@@ -200,11 +200,7 @@ func serve(ctx context.Context, s store, r *refresher) error {
 	address := listenAddress()
 	a := newAPI(s, r)
 	a.logins.trustedProxies = parseTrustedProxies(os.Getenv("EASYPODCAST_TRUSTED_PROXIES"))
-	server := &http.Server{
-		Addr: address, Handler: a.routes(),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute,
-		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
-	}
+	server := newHTTPServer(address, a)
 	runCtx, cancel := context.WithCancel(ctx)
 	refreshDone := make(chan struct{})
 	go func() {
@@ -230,6 +226,18 @@ func serve(ctx context.Context, s store, r *refresher) error {
 		return nil
 	}
 	return err
+}
+
+func newHTTPServer(address string, a *api) *http.Server {
+	shutdown, stop := context.WithCancel(context.Background())
+	a.shutdown = shutdown.Done()
+	server := &http.Server{
+		Addr: address, Handler: a.routes(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute,
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
+	}
+	server.RegisterOnShutdown(stop)
+	return server
 }
 
 func readPassword(fromStdin bool) (string, error) {

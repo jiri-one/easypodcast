@@ -89,7 +89,10 @@ Login and both `/api/state` methods return `server_id`. Clients send their store
 each state push. A mismatch returns 409 with the current `server_id`. A changed UUID tells
 the client to discard its local copy and pending changes and fetch the library and state
 again. `GET /api/state` supports `ETag` and `If-None-Match`. A matching validator returns 304
-with an empty body.
+with an empty body. With `Prefer: wait=N` (whole seconds, at most 60) and a matching validator,
+the server holds the request until a state change commits (200 with the full state and its new
+`ETag`) or N seconds pass (304). Every reply to a valid wait carries `Preference-Applied: wait=N`,
+so a client can tell that the server supports waiting.
 
 A state push skips episode states or a queue dated more than 24 hours ahead of the server
 clock. The 200 response lists those episode IDs and `"queue"` for a skipped queue in `future`.

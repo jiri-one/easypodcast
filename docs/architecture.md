@@ -94,11 +94,19 @@ Derived values, the same everywhere:
    when the app goes to the background or closes. When sending fails (no network, timeout, 5xx)
    it keeps them and retries with backoff (5 s doubling to 5 min) for as long as the process
    lives, also in the background, and whenever the app starts or comes to the foreground. Before
-   pulling, the client always sends what is pending.
+   a regular pull, the client always sends what is pending.
 6. The client fetches `GET /api/state` at start, when it comes to the foreground, after a successful
    send that followed an offline period, and every 15 minutes while in the foreground. It applies
    remote records with the same rule as the server (newer `updated_at` wins), except for the
    episode that is playing right now, whose position is never changed from outside.
+   With Live changes on (a per-device switch, on by default), the foreground client also keeps one
+   waiting request open: `GET /api/state` with `Prefer: wait=50` and the `ETag` of its last reply,
+   sent again right after each reply. A reply without `Preference-Applied` (an older server) stops
+   it until the next start or return to the foreground; failures back off from 5 s to 5 min, and on
+   Android a returning network retries a failed pull and the waiting request at once. A waiting
+   reply that only moves positions, without changing the queue, a status, a measured duration, a
+   zero position, or In progress membership or order, is saved at once but shown 60 s after the
+   last such reply, so lists do not redraw every 30 s while another device plays.
 7. Before playback of an episode starts, and before resuming or seeking an episode that has been
    paused for more than 30 s (from the app, the notification, the lock screen, a headset,
    Bluetooth or Android Auto), the client asks `GET /api/episodes/{id}/state` with a 2 s limit and
@@ -156,7 +164,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/search` | `q` (at least two characters after trimming whitespace) | 200 `{"episode_ids": [episode IDs]}` for subscribed podcasts, up to 100. Uses the same matching rules as podcast search, but leaves out episodes with every term in the title, because the app matches titles itself. Sorts by publication date, newest first, with undated episodes last and higher IDs first when dates tie. 400 for a missing or short query. |
 | `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]`: at most 25 podcasts from the configured directory in its order; `image_url` is nullable; `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when the directory fails, times out or answers with something unusable. A result is subscribed with `POST /api/podcasts`. |
 | `GET /api/episodes/{id}` | – | 200 Episode plus `"description"` (plain text, links written as URLs) |
-| `GET /api/state` | Optional `If-None-Match` | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches |
+| `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
 | `GET /api/episodes/{id}/state` | – | 200 `{"state": EpisodeState or null}` |
 | `POST /api/refresh` | – | 202, starts fetching all subscribed feeds now |
@@ -199,6 +207,9 @@ gets 413.
   pending changes and fetch all podcasts, episodes and state again. A 304 on `GET /api/state`
   confirms the UUID and state covered by the saved validator. The state validator changes when
   the UUID, an episode state, or the queue changes. `GET /api/state` provides `server_time` on 200.
+- A waiting state request holds no database connection. A `POST /api/state` that commits a change
+  wakes it; changes made by CLI commands show when the wait ends. A client going away and server
+  shutdown end the wait.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
 - Feeds: each subscribed podcast is fetched every refresh interval with jitter, at most 4 at a

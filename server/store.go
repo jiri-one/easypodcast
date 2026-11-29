@@ -434,6 +434,7 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 		if _, err := tx.Exec(ctx, "UPDATE server_metadata SET state_version = state_version + 1"); err != nil {
 			return err
 		}
+		result.changed = true
 	}
 	rows, err = tx.Query(ctx, "SELECT "+episodeStateColumns+`
 		FROM unnest($1::bigint[]) WITH ORDINALITY AS input(id, position)

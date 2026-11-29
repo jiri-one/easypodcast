@@ -499,6 +499,17 @@ class AppLocalizationsCs extends AppLocalizations {
   String get continueQueueOff => 'Po dohrání se přehrávání zastaví.';
 
   @override
+  String get liveUpdates => 'Živé změny';
+
+  @override
+  String get liveUpdatesOn =>
+      'Když je aplikace otevřená, hned ukáže změny z ostatních zařízení.';
+
+  @override
+  String get liveUpdatesOff =>
+      'Změny z ostatních zařízení se ukážou po návratu do aplikace nebo do 15 minut.';
+
+  @override
   String get showSpeedAndSleep => 'Zobrazit rychlost a časovač spánku';
 
   @override

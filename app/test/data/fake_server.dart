@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
+import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/data/default_sync_service.dart';
 import 'package:easypodcast/data/http_api_client.dart';
 import 'package:easypodcast/data/local_store.dart';
@@ -26,6 +27,8 @@ class FakeServer {
 
   final TestClock clock;
   String serverId = '342896fe-729d-489a-86db-1e035275f3d1';
+  bool supportsStateWait = true;
+  var _stateChanged = Completer<void>();
   final Map<int, Podcast> _podcasts = {};
   final Map<int, List<Episode>> _episodes = {};
   final Map<int, EpisodeState> states = {};
@@ -115,6 +118,7 @@ class FakeServer {
     final known = episodeIds.toSet();
     final unknown = <int>[];
     final order = <int>[];
+    var changed = false;
     for (final s in incoming) {
       if (s.updatedAt.isAfter(limit)) {
         future.add(s.episodeId);
@@ -126,13 +130,17 @@ class FakeServer {
         continue;
       }
       final current = states[s.episodeId];
-      if (current == null || s.isNewerThan(current)) states[s.episodeId] = s;
+      if (current == null || s.isNewerThan(current)) {
+        states[s.episodeId] = s;
+        changed = true;
+      }
     }
     if (q != null) {
       for (final id in q.episodeIds) {
         if (!known.contains(id) && !unknown.contains(id)) unknown.add(id);
       }
       if (q.isNewerThan(queue)) {
+        changed = true;
         queue = QueueState(
           episodeIds: [
             for (final id in q.episodeIds)
@@ -141,6 +149,10 @@ class FakeServer {
           updatedAt: q.updatedAt,
         );
       }
+    }
+    if (changed) {
+      _stateChanged.complete();
+      _stateChanged = Completer<void>();
     }
     return StatePushResult(
       episodes: [
@@ -184,6 +196,7 @@ class FakeApiClient implements HttpApiClient {
   Duration? episodeStateDelay;
   Duration? episodeStateTimeout;
   Future<void> Function()? beforeStateReply;
+  Future<void> Function()? beforeLiveStateReply;
   Future<void> Function()? beforePodcasts;
   Future<void> Function(int)? beforeEpisodes;
   Future<void> Function(int)? beforeEpisode;
@@ -193,6 +206,8 @@ class FakeApiClient implements HttpApiClient {
   int pushCalls = 0;
   int stateCalls = 0;
   int stateNotModified = 0;
+  final liveStateRequests =
+      <({String? etag, Duration wait, Completer<void>? abort})>[];
   int podcastsCalls = 0;
   final Map<int, int> episodesCalls = {};
   final Map<int, int> episodesNotModified = {};
@@ -352,10 +367,48 @@ class FakeApiClient implements HttpApiClient {
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,
     Duration? timeout,
+    Duration? wait,
+    Completer<void>? abort,
   }) async {
+    if (wait != null) {
+      liveStateRequests.add((etag: ifNoneMatch, wait: wait, abort: abort));
+    }
     _check();
-    stateCalls++;
-    syncCalls.add('state');
+    if (wait == null) {
+      stateCalls++;
+      syncCalls.add('state');
+    }
+    var state = _stateSnapshot();
+    if (wait != null && server.supportsStateWait && state.etag == ifNoneMatch) {
+      final expired = Completer<void>();
+      final timer = Timer(wait, expired.complete);
+      try {
+        await Future.any([
+          server._stateChanged.future,
+          expired.future,
+          ?abort?.future,
+        ]);
+      } finally {
+        timer.cancel();
+      }
+      if (abort?.isCompleted == true) {
+        throw OfflineException('state wait canceled');
+      }
+      state = _stateSnapshot();
+    }
+    await _wait(
+      wait == null ? beforeStateReply?.call() : beforeLiveStateReply?.call(),
+      timeout,
+    );
+    if (wait != null && !server.supportsStateWait) {
+      throw const StateWaitUnsupported();
+    }
+    if (state.etag != ifNoneMatch) return state;
+    if (wait == null) stateNotModified++;
+    return null;
+  }
+
+  Fetched<StateSnapshot> _stateSnapshot() {
     final snapshot = StateSnapshot(
       episodes: server.states.values.toList(),
       queue: server.queue,
@@ -367,11 +420,6 @@ class FakeApiClient implements HttpApiClient {
       for (final state in snapshot.episodes) state.toJson(),
       snapshot.queue?.toJson(),
     ]);
-    await _wait(beforeStateReply?.call(), timeout);
-    if (tag == ifNoneMatch) {
-      stateNotModified++;
-      return null;
-    }
     return Fetched(snapshot, tag);
   }
 
@@ -442,6 +490,7 @@ class Device {
     FakeServer server, {
     Database? db,
     TestClock? deviceClock,
+    Settings? settings,
     Stream<bool>? networkUp,
     bool observeLifecycle = false,
     Duration pullInterval = const Duration(minutes: 15),
@@ -469,6 +518,7 @@ class Device {
       api: api,
       library: library,
       store: store,
+      settings: settings,
       networkUp: networkUp,
       observeLifecycle: observeLifecycle,
       pullInterval: pullInterval,

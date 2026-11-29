@@ -31,6 +31,9 @@ class Settings extends ChangeNotifier {
   bool get autoplayQueue => _prefs.getBool('autoplayQueue') ?? true;
   set autoplayQueue(bool value) => _set('autoplayQueue', value);
 
+  bool get liveUpdates => _prefs.getBool('liveUpdates') ?? true;
+  set liveUpdates(bool value) => _set('liveUpdates', value);
+
   bool get deleteAfterPlayed => _prefs.getBool('deleteAfterPlayed') ?? true;
   set deleteAfterPlayed(bool value) => _set('deleteAfterPlayed', value);
 

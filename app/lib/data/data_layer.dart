@@ -8,6 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/api.dart';
 import '../core/library.dart';
+import '../core/settings.dart';
 import '../core/sync.dart';
 import 'default_sync_service.dart';
 import 'http_api_client.dart';
@@ -16,7 +17,7 @@ import 'sqflite_library.dart';
 
 typedef DataLayer = ({ApiClient api, Library library, SyncService sync});
 
-Future<DataLayer> openDataLayer() async {
+Future<DataLayer> openDataLayer(Settings settings) async {
   final DatabaseFactory factory;
   if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
     factory = databaseFactorySqflitePlugin;
@@ -40,6 +41,7 @@ Future<DataLayer> openDataLayer() async {
     api: api,
     library: library,
     store: store,
+    settings: settings,
     networkUp: Platform.isAndroid
         // Every change to a usable network counts, also Wi-Fi to mobile data.
         ? Connectivity().onConnectivityChanged

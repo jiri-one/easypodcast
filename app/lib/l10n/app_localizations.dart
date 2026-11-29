@@ -1011,6 +1011,24 @@ abstract class AppLocalizations {
   /// **'Playback stops when the episode ends.'**
   String get continueQueueOff;
 
+  /// No description provided for @liveUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Live changes'**
+  String get liveUpdates;
+
+  /// No description provided for @liveUpdatesOn.
+  ///
+  /// In en, this message translates to:
+  /// **'While the app is open, it shows changes from your other devices right away.'**
+  String get liveUpdatesOn;
+
+  /// No description provided for @liveUpdatesOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes from other devices show when you return to the app or within 15 minutes.'**
+  String get liveUpdatesOff;
+
   /// No description provided for @showSpeedAndSleep.
   ///
   /// In en, this message translates to:

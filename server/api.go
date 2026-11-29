@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -19,17 +20,24 @@ import (
 )
 
 const maxRequestBytes = 1 << 20
+const maxStateWait = 60
 
 type api struct {
-	store      store
-	refresh    *refresher
-	logins     loginLimiter
-	loginSlots chan struct{}
-	now        func() time.Time
+	store        store
+	refresh      *refresher
+	logins       loginLimiter
+	loginSlots   chan struct{}
+	now          func() time.Time
+	shutdown     <-chan struct{}
+	stateMu      sync.Mutex
+	stateChanged chan struct{}
 }
 
 func newAPI(s store, refresh *refresher) *api {
-	return &api{store: s, refresh: refresh, loginSlots: make(chan struct{}, 2), now: time.Now}
+	return &api{
+		store: s, refresh: refresh, loginSlots: make(chan struct{}, 2),
+		now: time.Now, stateChanged: make(chan struct{}),
+	}
 }
 
 type apiCall func(http.ResponseWriter, *http.Request)
@@ -130,13 +138,20 @@ func conditionalJSON(w http.ResponseWriter, r *http.Request, value any) {
 }
 
 func respondNotModified(w http.ResponseWriter, r *http.Request, tag string) bool {
+	if !matchesETag(r, tag) {
+		return false
+	}
+	w.Header().Set("ETag", tag)
+	w.WriteHeader(http.StatusNotModified)
+	return true
+}
+
+func matchesETag(r *http.Request, tag string) bool {
 	value := strings.TrimPrefix(tag, "W/")
 	for _, field := range r.Header.Values("If-None-Match") {
 		for part := range strings.SplitSeq(field, ",") {
 			part = strings.TrimSpace(part)
 			if part == "*" || strings.TrimPrefix(part, "W/") == value {
-				w.Header().Set("ETag", tag)
-				w.WriteHeader(http.StatusNotModified)
 				return true
 			}
 		}
@@ -386,11 +401,32 @@ func (a *api) episodeState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) state(w http.ResponseWriter, r *http.Request) {
+	wait := preferredWait(r.Header)
+	if wait > 0 {
+		w.Header().Set("Preference-Applied", "wait="+strconv.Itoa(wait))
+	}
 	if len(r.Header.Values("If-None-Match")) > 0 {
+		// Taken before the revision read, so a commit in between still ends the wait.
+		changed := a.stateChanges()
 		revision, err := a.store.currentStateRevision(r.Context())
 		if err != nil {
 			storeError(w, r, err)
 			return
+		}
+		if wait > 0 && matchesETag(r, revision.etag()) {
+			timer := time.NewTimer(time.Duration(wait) * time.Second)
+			defer timer.Stop()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-changed:
+			case <-timer.C:
+			case <-a.shutdown:
+			}
+			if revision, err = a.store.currentStateRevision(r.Context()); err != nil {
+				storeError(w, r, err)
+				return
+			}
 		}
 		if respondNotModified(w, r, revision.etag()) {
 			return
@@ -410,6 +446,36 @@ func (a *api) state(w http.ResponseWriter, r *http.Request) {
 		stateSnapshot
 		ServerTime timestamp `json:"server_time"`
 	}{snapshot, timestamp{a.now()}})
+}
+
+func preferredWait(header http.Header) int {
+	for _, field := range header.Values("Prefer") {
+		for preference := range strings.SplitSeq(field, ",") {
+			preference, _, _ = strings.Cut(preference, ";")
+			name, value, _ := strings.Cut(preference, "=")
+			if strings.EqualFold(strings.TrimSpace(name), "wait") {
+				seconds, err := strconv.Atoi(strings.TrimSpace(value))
+				if err != nil || seconds <= 0 {
+					return 0
+				}
+				return min(seconds, maxStateWait)
+			}
+		}
+	}
+	return 0
+}
+
+func (a *api) stateChanges() <-chan struct{} {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	return a.stateChanged
+}
+
+func (a *api) notifyStateChanged() {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	close(a.stateChanged)
+	a.stateChanged = make(chan struct{})
 }
 
 func (r stateRevision) etag() string {
@@ -439,6 +505,9 @@ func (a *api) updateState(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		storeError(w, r, err)
 	default:
+		if result.changed {
+			a.notifyStateChanged()
+		}
 		jsonReply(w, r, http.StatusOK, result)
 	}
 }

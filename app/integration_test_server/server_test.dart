@@ -188,6 +188,45 @@ void main() {
       expect((await api.searchAll(query)).where(testIds.contains), [first.id]);
     });
 
+    test(
+      'another device wakes a conditional state request over HTTP',
+      () async {
+        await login();
+        final id = (await subscribe('live-state')).first.id;
+        final readerWire = WireClient('Waiting device');
+        addTearDown(readerWire.close);
+        final reader = HttpApiClient(serverUrl: serverUrl, client: readerWire);
+        await reader.login(
+          serverUrl: serverUrl,
+          username: username,
+          password: password,
+          deviceName: 'Waiting device',
+        );
+        final before = (await reader.fetchState())!;
+        final waiting = reader.fetchState(
+          ifNoneMatch: before.etag,
+          wait: const Duration(seconds: 5),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(readerWire.exchanges, hasLength(2));
+
+        final queue = QueueState(
+          episodeIds: [id],
+          updatedAt: nextQueueTime(before.value.queue),
+        );
+        await api.pushState(queue: queue);
+        final after = (await waiting.timeout(const Duration(seconds: 2)))!;
+        readerWire.last.expectStatus(200);
+        expect(readerWire.last.request.headers['prefer'], 'wait=5');
+        expect(
+          readerWire.last.response.headers['preference-applied'],
+          'wait=5',
+        );
+        expect(after.etag, isNot(before.etag));
+        expect(after.value.queue?.toJson(), queue.toJson());
+      },
+    );
+
     test('state uses UTC milliseconds and strictly newer writes win', () async {
       await login();
       final id = (await subscribe('state')).first.id;

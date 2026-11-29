@@ -103,7 +103,38 @@ void main() {
     expect(requests[1].headers['If-None-Match'], '"e1"');
     expect(requests[2].url.path, '/api/state');
     expect(requests[2].headers['If-None-Match'], 'W/"s1"');
+    expect(requests[2].headers['Prefer'], isNull);
   });
+
+  test(
+    'a waiting state request sends Prefer and needs the reply to apply it',
+    () async {
+      handler = (_) async => http.Response(
+        '',
+        304,
+        headers: {'etag': 'W/"s1"', 'preference-applied': 'wait=50'},
+      );
+      expect(
+        await api.fetchState(
+          ifNoneMatch: 'W/"s1"',
+          wait: const Duration(seconds: 50),
+        ),
+        isNull,
+      );
+      expect(requests.single.headers['If-None-Match'], 'W/"s1"');
+      expect(requests.single.headers['Prefer'], 'wait=50');
+
+      handler = (_) async =>
+          http.Response('', 304, headers: {'etag': 'W/"s1"'});
+      await expectLater(
+        api.fetchState(
+          ifNoneMatch: 'W/"s1"',
+          wait: const Duration(seconds: 50),
+        ),
+        throwsA(isA<StateWaitUnsupported>()),
+      );
+    },
+  );
 
   test('episode detail carries the description', () async {
     handler = (_) async => json({
@@ -430,17 +461,22 @@ void main() {
       watch('import', api.importOpml('<opml/>')),
       watch('episodes', api.episodes(3)),
       watch('state', api.fetchState()),
+      watch('wait', api.fetchState(wait: const Duration(seconds: 50))),
     ]);
     await tester.pump(const Duration(seconds: 29));
     expect(expired, isEmpty);
     await tester.pump(const Duration(seconds: 1));
     expect(expired, unorderedEquals(['episodes', 'state']));
-    await tester.pump(const Duration(seconds: 59));
+    await tester.pump(const Duration(seconds: 34));
     expect(expired, hasLength(2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(expired, unorderedEquals(['episodes', 'state', 'wait']));
+    await tester.pump(const Duration(seconds: 24));
+    expect(expired, hasLength(3));
     await tester.pump(const Duration(seconds: 1));
     expect(
       expired,
-      unorderedEquals(['episodes', 'state', 'subscribe', 'import']),
+      unorderedEquals(['episodes', 'state', 'wait', 'subscribe', 'import']),
     );
     await done;
   });

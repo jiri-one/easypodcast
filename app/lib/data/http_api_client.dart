@@ -54,12 +54,15 @@ class HttpApiClient implements ApiClient {
     String? contentType,
     String? ifNoneMatch,
     Duration? timeout,
+    int? waitSeconds,
+    Completer<void>? abort,
     bool authenticated = true,
     String? serverUrl,
   }) async {
-    final request = http.Request(
+    final request = http.AbortableRequest(
       method,
       Uri.parse('${serverUrl ?? _serverUrl}$path'),
+      abortTrigger: abort?.future,
     );
     request.headers['Accept'] = 'application/json';
     final requestToken = authenticated ? token : null;
@@ -68,6 +71,7 @@ class HttpApiClient implements ApiClient {
       request.headers['Authorization'] = 'Bearer $requestToken';
     }
     if (ifNoneMatch != null) request.headers['If-None-Match'] = ifNoneMatch;
+    if (waitSeconds != null) request.headers['Prefer'] = 'wait=$waitSeconds';
     if (json != null) {
       request.headers['Content-Type'] = 'application/json; charset=utf-8';
       request.bodyBytes = utf8.encode(jsonEncode(json));
@@ -296,13 +300,24 @@ class HttpApiClient implements ApiClient {
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,
     Duration? timeout,
+    Duration? wait,
+    Completer<void>? abort,
   }) async {
     final response = await _send(
       'GET',
       '/api/state',
       ifNoneMatch: ifNoneMatch,
-      timeout: timeout ?? _listTimeout,
+      timeout:
+          timeout ??
+          (wait == null ? _listTimeout : wait + const Duration(seconds: 15)),
+      waitSeconds: wait?.inSeconds,
+      abort: abort,
     );
+    if (wait != null &&
+        !(response.headers['preference-applied']?.startsWith('wait=') ??
+            false)) {
+      throw const StateWaitUnsupported();
+    }
     if (response.statusCode == 304) {
       if (ifNoneMatch == null) throw const FormatException('Unexpected 304');
       return null;

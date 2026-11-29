@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/settings.dart';
 import '../core/sync.dart';
 import 'http_api_client.dart';
 import 'local_store.dart';
@@ -37,6 +38,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     required this._api,
     required this._library,
     required this._store,
+    this._settings,
     this._networkUp,
     this.observeLifecycle = true,
     this.initialBackoff = const Duration(seconds: 5),
@@ -61,6 +63,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   final ApiClient _api;
   final SqfliteLibrary _library;
   final LocalStore _store;
+  final Settings? _settings;
   final Stream<bool>? _networkUp;
   final DateTime Function() _clock;
 
@@ -90,6 +93,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   int _session = 0;
   final _send = _SyncOperation();
   final _catalogue = _SyncOperation();
+  final _live = _SyncOperation();
+  Completer<void>? _liveRequest;
+  String? _liveEtag;
+  bool _waitUnsupported = false;
   _SyncOperation? _lastFailure;
   Timer? _pullTimer;
   StreamSubscription<bool>? _networkSub;
@@ -136,6 +143,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     if (_started) {
       _startPullTimer();
       _request(pull: true, force: true);
+      _updateLive();
     }
   }
 
@@ -173,6 +181,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    _waitUnsupported = false;
+    _settings?.addListener(_updateLive);
     if (observeLifecycle && !_observing) {
       _foreground =
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -180,7 +190,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       _observing = true;
     }
     _networkSub ??= _networkUp?.listen((_) {
-      if (isLoggedIn && _library.hasPending) _request(force: true);
+      if (!isLoggedIn) return;
+      _request(pull: _pullWanted, force: true);
+      _live.force();
+      _updateLive();
     });
     if (!isLoggedIn) {
       _updateStatus();
@@ -189,11 +202,13 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     _startPullTimer();
     // Not awaited: an offline start must not hold up the first frame.
     _request(pull: true, force: true);
+    _updateLive();
   }
 
   @override
   Future<void> stop() async {
     if (!_started) return;
+    _settings?.removeListener(_updateLive);
     if (_networkSub case final sub?) {
       _networkSub = null;
       await sub.cancel();
@@ -253,15 +268,18 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         if (_foreground) return;
         _foreground = true;
+        _waitUnsupported = false;
         if (!_started || !isLoggedIn) return;
         _startPullTimer();
         _request(pull: true, force: true);
+        _updateLive();
       case AppLifecycleState.paused ||
           AppLifecycleState.hidden ||
           AppLifecycleState.detached:
         _foreground = false;
         _pullTimer?.cancel();
         _pullTimer = null;
+        _stopLive();
         if (_started && isLoggedIn && _library.hasPending) {
           _request(force: true);
         }
@@ -501,11 +519,20 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       ifNoneMatch: _store.meta(MetaKey.stateEtag),
       timeout: timeout,
     );
+    return _applyState(session, fetched, () => _inSession(session));
+  }
+
+  Future<({List<EpisodeState> episodes, bool missing})?> _applyState(
+    int session,
+    Fetched<StateSnapshot>? fetched,
+    bool Function() isCurrent, {
+    bool live = false,
+  }) async {
     if (fetched != null &&
         !await _rememberServer(session, fetched.value.serverId!)) {
       return null;
     }
-    if (!_inSession(session)) return null;
+    if (!isCurrent()) return null;
     if (fetched == null) return null;
     final snapshot = fetched.value;
     _checkClock(snapshot.serverTime);
@@ -513,13 +540,74 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     final missing = await _library.applyRemote(
       snapshot.episodes,
       snapshot.queue,
+      deferPositionNotifications: live,
     );
     // A protected playing episode can still need the same snapshot later.
-    if (_inSession(session) &&
+    if (isCurrent() &&
         !snapshot.episodes.any((item) => item.episodeId == playing)) {
       await _store.setMeta(MetaKey.stateEtag, fetched.etag);
     }
     return (episodes: snapshot.episodes, missing: missing);
+  }
+
+  void _updateLive() {
+    if (!_started ||
+        !_foreground ||
+        !isLoggedIn ||
+        _loggingOut ||
+        _identityReset != null ||
+        !(_settings?.liveUpdates ?? false)) {
+      _stopLive();
+      return;
+    }
+    if (_waitUnsupported || _liveRequest != null || _live.waiting) return;
+    final request = _liveRequest = Completer<void>();
+    unawaited(_pollLive(_session, request));
+  }
+
+  Future<void> _pollLive(int session, Completer<void> request) async {
+    bool isCurrent() => identical(_liveRequest, request) && _inSession(session);
+    final generation = _live.forceGeneration;
+    try {
+      final fetched = await _api.fetchState(
+        ifNoneMatch: _liveEtag ?? _store.meta(MetaKey.stateEtag),
+        wait: const Duration(seconds: 50),
+        abort: request,
+      );
+      if (!isCurrent()) return;
+      // Without a validator the next wait would be answered at once.
+      if (fetched != null && fetched.etag == null) {
+        throw const FormatException('Missing state ETag');
+      }
+      final state = await _applyState(session, fetched, isCurrent, live: true);
+      if (!isCurrent()) return;
+      if (fetched != null) _liveEtag = fetched.etag;
+      _live.clearBackoff();
+      if (state?.missing ?? false) _request(pull: true);
+    } on StateWaitUnsupported {
+      if (isCurrent()) _waitUnsupported = true;
+    } on Object catch (error) {
+      if (!isCurrent()) return;
+      if (error is ApiException && error.statusCode == 401) {
+        handleUnauthorized();
+      } else if (generation == _live.forceGeneration) {
+        _scheduleRetry(_live, _updateLive);
+      }
+    } finally {
+      if (!request.isCompleted) request.complete();
+      if (isCurrent()) {
+        _liveRequest = null;
+        _updateLive();
+      }
+    }
+  }
+
+  void _stopLive() {
+    final request = _liveRequest;
+    _liveRequest = null;
+    request?.complete();
+    _live.clearBackoff();
+    _liveEtag = null;
   }
 
   Future<bool> _rememberServer(
@@ -546,6 +634,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       _endSessionWork();
       _startPullTimer();
       _request(pull: true);
+      _updateLive();
     }
     return false;
   }
@@ -562,13 +651,13 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     _updateStatus();
   }
 
-  void _scheduleRetry(_SyncOperation operation) {
+  void _scheduleRetry(_SyncOperation operation, [VoidCallback? retry]) {
     final next = operation.backoff == null
         ? initialBackoff
         : operation.backoff! * 2;
     operation.backoff = next > maxBackoff ? maxBackoff : next;
     operation.retry?.cancel();
-    operation.retry = Timer(operation.backoff!, _kick);
+    operation.retry = Timer(operation.backoff!, retry ?? _kick);
   }
 
   void _startPullTimer() {
@@ -582,6 +671,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     _catalogue.retry?.cancel();
     _pullTimer?.cancel();
     _pullTimer = null;
+    _stopLive();
   }
 
   bool _inSession(int session) =>
@@ -590,6 +680,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   void _endSessionWork() {
     _session++;
     _cancelTimers();
+    _waitUnsupported = false;
     _pullWanted = false;
     for (final operation in [_send, _catalogue]) {
       operation.running = null;
@@ -639,6 +730,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   }
 
   void dispose() {
+    _settings?.removeListener(_updateLive);
     unawaited(_networkSub?.cancel());
     _networkSub = null;
     _endSessionWork();

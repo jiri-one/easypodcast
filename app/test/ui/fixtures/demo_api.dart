@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/podcast_search.dart';
@@ -133,6 +135,8 @@ class DemoApiClient implements ApiClient {
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,
     Duration? timeout,
+    Duration? wait,
+    Completer<void>? abort,
   }) async => Fetched(
     StateSnapshot(
       episodes: _library.states,

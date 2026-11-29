@@ -109,6 +109,14 @@ class SettingsPage extends StatelessWidget {
           value: settings.skipForwardSeconds,
           onChange: (value) => settings.skipForwardSeconds = value,
         ),
+        _ToggleRow(
+          title: strings.liveUpdates,
+          description: settings.liveUpdates
+              ? strings.liveUpdatesOn
+              : strings.liveUpdatesOff,
+          value: settings.liveUpdates,
+          onPressed: () => settings.liveUpdates = !settings.liveUpdates,
+        ),
         if (downloadsAvailable) ...[
           _ToggleRow(
             title: strings.downloadWifi,

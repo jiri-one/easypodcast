@@ -1,15 +1,21 @@
 import 'dart:async';
 
 import 'package:easypodcast/core/services.dart';
+import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/ui/app_root.dart';
+import 'package:easypodcast/ui/eink_widgets.dart';
+import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/podcast_home.dart';
+import 'package:easypodcast/ui/settings_pages.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures/demo_services.dart';
 import 'fixtures/fake_playback_engine.dart';
+import 'ui_test_support.dart';
 
 Future<AppServices> _demoServices(WidgetTester tester) async {
   final services = await createDemoServices(
@@ -113,6 +119,36 @@ void main() {
       DefaultTextStyle.of(buttonLabel).style.fontFamily,
       'Liberation Sans',
     );
+  });
+
+  testWidgets('Settings show and persist the live changes switch', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(tester);
+    try {
+      await app.section(LibrarySection.settings);
+      tester.view.physicalSize = const Size(250, 500);
+      await tester.pumpAndSettle();
+      final strings = app.strings;
+      final row = find.widgetWithText(EinkRow, strings.liveUpdates);
+      await app.scrollTo(row, find.byType(SettingsPage));
+      await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EinkRow>(row).toggled, isTrue);
+      expect(find.text(strings.liveUpdatesOn), findsOneWidget);
+
+      await app.tap(row);
+      expect(tester.widget<EinkRow>(row).toggled, isFalse);
+      expect(find.text(strings.liveUpdatesOff), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await (await SharedPreferences.getInstance()).reload();
+      final reloaded = await Settings.load();
+      expect(reloaded.liveUpdates, isFalse);
+      reloaded.dispose();
+    } finally {
+      await app.finish();
+    }
   });
 
   testWidgets('demo fixtures support simulated playback and queue changes', (
