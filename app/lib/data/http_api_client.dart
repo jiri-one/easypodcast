@@ -318,7 +318,8 @@ class HttpApiClient implements ApiClient {
           response.headers['preference-applied']?.startsWith('wait=') ?? false;
       // Without an ETag the next wait would be answered at once.
       if (!applied ||
-          (response.statusCode == 200 && response.headers['etag'] == null)) {
+          (response.statusCode == 200 &&
+              (response.headers['etag']?.isEmpty ?? true))) {
         throw const StateWaitUnsupported();
       }
     }

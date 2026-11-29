@@ -134,22 +134,24 @@ void main() {
         throwsA(isA<StateWaitUnsupported>()),
       );
 
-      handler = (_) async => json(
-        {
-          'episodes': <Object>[],
-          'queue': null,
-          'server_time': '2026-11-26T14:05:00.000Z',
-          'server_id': serverId,
-        },
-        headers: {'preference-applied': 'wait=50'},
-      );
-      await expectLater(
-        api.fetchState(
-          ifNoneMatch: 'W/"s1"',
-          wait: const Duration(seconds: 50),
-        ),
-        throwsA(isA<StateWaitUnsupported>()),
-      );
+      for (final etag in [null, '']) {
+        handler = (_) async => json(
+          {
+            'episodes': <Object>[],
+            'queue': null,
+            'server_time': '2026-11-26T14:05:00.000Z',
+            'server_id': serverId,
+          },
+          headers: {'preference-applied': 'wait=50', 'etag': ?etag},
+        );
+        await expectLater(
+          api.fetchState(
+            ifNoneMatch: 'W/"s1"',
+            wait: const Duration(seconds: 50),
+          ),
+          throwsA(isA<StateWaitUnsupported>()),
+        );
+      }
     },
   );
 
