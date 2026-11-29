@@ -113,7 +113,7 @@ func TestEpisodeSearch(t *testing.T) {
 	search(global, "tech guys", []int64{ordered[1], ordered[202]}, "true")
 	search(global, "tech guys", ordered[2:102], "false")
 	for _, endpoint := range []string{path, global} {
-		for _, filter := range []string{"", "1", "TRUE", "yes", "true&played=false"} {
+		for _, filter := range []string{"", "1", "TRUE", "yes", "true&played=false", "true;false", "%zz"} {
 			get(endpoint+"?q=tech&played="+filter, token, http.StatusBadRequest)
 		}
 	}

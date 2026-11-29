@@ -79,7 +79,8 @@ in episode list order, with up to 200 IDs. A query with fewer than two character
 trimming whitespace returns 400. An unknown podcast returns 404.
 
 `GET /api/search?q=tomas+roud` applies the same rules to all subscribed podcasts and returns
-up to 100 episode IDs, newest first, with undated episodes last.
+up to 100 episode IDs, newest first, with undated episodes last. It leaves out episodes with
+every term in the title, because the app matches titles itself.
 
 Both endpoints accept an optional `played` parameter and apply it before their result limits.
 `played=true` selects episodes with stored status `played`. `played=false` selects all other

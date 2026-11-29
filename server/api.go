@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -357,7 +358,11 @@ func (a *api) searchEpisodes(w http.ResponseWriter, r *http.Request) {
 			return a.store.searchEpisodes(ctx, id, words, played)
 		}
 	}
-	params := r.URL.Query()
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "invalid query parameters")
+		return
+	}
 	var played *bool
 	if values, present := params["played"]; present {
 		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {

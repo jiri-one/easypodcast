@@ -233,7 +233,7 @@ class SqfliteLibrary extends Library {
               for (final e
                   in _episodesByPodcast[podcast.id] ?? const <Episode>[])
                 if (!e.removedFromFeed &&
-                    e.publishedAt?.isBefore(since) == false &&
+                    e.publishedSince(since) &&
                     (_states[e.id]?.isNew ?? true))
                   e,
         ]..sort((a, b) {

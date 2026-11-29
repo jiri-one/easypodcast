@@ -91,8 +91,9 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   znovu, vyřazení se zruší a díl začne hrát od začátku. Vyřadit lze i dosud nepuštěný díl,
   přehraný ne.
 - Hromadná akce „vyřadit tento a starší díly“ v detailu podcastu vyřadí vybraný díl a všechny
-  starší díly, ale jen nové a nepřehrané: rozposlouchaných, přehraných a dílů ve frontě se
-  nedotkne. Díly neoznačí jako přehrané, takže neovlivní počty přehraných dílů.
+  starší díly, ale jen ty se stavem „nový“ nebo „nepřehraný“: rozposlouchaných, přehraných
+  a dílů ve frontě se nedotkne. Díly neoznačí jako přehrané, takže neovlivní počty přehraných
+  dílů.
 - Ruční akce „označit jako přehrané“ (třeba po poslechu jinde) a „označit jako nepřehrané“
   (od začátku, zruší i vyřazení).
 - Nové díly napříč odběry (O7). Seznam obsahuje nové díly z posledních 30 dnů, které jsou stále
@@ -196,7 +197,7 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
    úprava (přidání, odebrání, přesun) a před ní si zařízení stáhne aktuální frontu ze serveru, pokud
    to stihne do 2 s. Konec dílu ani vyřazení frontu nemění: přehrané a vyřazené díly fronta jen
    skryje a z uložené fronty zmizí při příští ruční úpravě. Přidání přehraného nebo vyřazeného dílu
-   do fronty ho označí jako nepřehraný.
+   do fronty zruší jeho stav přehraný nebo vyřazený a vynuluje pozici.
 9. **Odběry** se mění jen online, přímo na serveru. Přidání podcastu totiž vyžaduje stažení
    feedu.
 

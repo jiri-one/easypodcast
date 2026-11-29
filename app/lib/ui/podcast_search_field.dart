@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/library.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import 'eink_widgets.dart';
@@ -34,15 +35,12 @@ class EpisodeSearch extends ChangeNotifier {
       ? EinkError(strings.descriptionSearchFailed, inset: true)
       : null;
 
-  bool keeps(EpisodeState state) =>
-      _played == null || state.isPlayed == _played;
+  bool keeps(Library library, Episode episode) =>
+      _played == null || library.stateOf(episode.id).isPlayed == _played;
 
-  void change(EpisodeSearchRequest request) => _search(_played, request);
+  void change(EpisodeSearchRequest request) => filter(_played, request);
 
-  void filter(bool? played, EpisodeSearchRequest request) =>
-      _search(played, request);
-
-  void _search(bool? played, EpisodeSearchRequest request) {
+  void filter(bool? played, EpisodeSearchRequest request) {
     final input = text.text;
     final words = podcastSearchWords(input);
     if (listEquals(words, _words) && played == _played) return;

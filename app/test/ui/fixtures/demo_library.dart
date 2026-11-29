@@ -98,7 +98,7 @@ class DemoLibrary extends Library {
             if (_podcasts[episode.podcastId]!.subscribed &&
                 _podcasts[episode.podcastId]!.showInNewEpisodes &&
                 !episode.removedFromFeed &&
-                episode.publishedAt?.isBefore(since) == false &&
+                episode.publishedSince(since) &&
                 stateOf(episode.id).isNew)
               episode,
         ]..sort((a, b) {

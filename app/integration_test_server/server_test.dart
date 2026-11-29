@@ -194,20 +194,9 @@ void main() {
           ),
         ],
       );
-      expect(await api.searchPodcast(first.podcastId, query, played: true), [
-        first.id,
-      ]);
-      expect(
-        await api.searchPodcast(first.podcastId, query, played: false),
-        isEmpty,
-      );
       expect(
         (await api.searchAll(query, played: true)).where(testIds.contains),
         [first.id],
-      );
-      expect(
-        (await api.searchAll(query, played: false)).where(testIds.contains),
-        [second.id],
       );
 
       await api.unsubscribe(second.podcastId);

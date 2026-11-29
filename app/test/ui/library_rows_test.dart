@@ -84,6 +84,12 @@ void main() {
       expectLabel(app.episode(1), 'nový', bold: true);
 
       await app.back();
+      await app.section(LibrarySection.search);
+      await tester.enterText(find.byType(TextField), 'příběh');
+      await tester.pump();
+      expectLabel(app.episode(1), 'nový', bold: true);
+      expectLabel(app.episode(3), 'nepřehraný');
+      await app.back();
       await app.section(LibrarySection.queue);
       for (final (index, id) in [1, 3, 4].indexed) {
         final label = id == 1 ? 'nový' : 'nepřehraný';

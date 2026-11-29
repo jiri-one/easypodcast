@@ -258,7 +258,8 @@ class EpisodeList extends StatelessWidget {
     final podcast = library.podcast(episode.podcastId);
     final showPodcast = kind != EpisodeListKind.podcast;
     final boldNew =
-        kind == EpisodeListKind.podcast || kind == EpisodeListKind.search;
+        (kind == EpisodeListKind.podcast || kind == EpisodeListKind.search) &&
+        labelledNew(episode, state);
     final hasRemainingTime =
         !playing &&
         state.isInProgress &&
@@ -322,8 +323,7 @@ class EpisodeList extends StatelessWidget {
               parts: parts,
               bold:
                   parts.isNotEmpty &&
-                  ((playing && parts.first == status) ||
-                      (boldNew && labelledNew(episode, state))),
+                  ((playing && parts.first == status) || boldNew),
               remaining: hasRemainingTime && parts.firstOrNull == status,
               downloaded: downloaded,
               inverted: inverted,

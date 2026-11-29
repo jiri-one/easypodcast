@@ -12,7 +12,7 @@ DateTime newEpisodesCutoff() =>
     DateTime.now().subtract(const Duration(days: 30));
 
 bool labelledNew(Episode episode, EpisodeState state) =>
-    state.isNew && episode.publishedAt?.isBefore(newEpisodesCutoff()) == false;
+    state.isNew && episode.publishedSince(newEpisodesCutoff());
 
 String positionText(Duration position, {bool padMinutes = false}) {
   final minutes = position.inMinutes.remainder(60);

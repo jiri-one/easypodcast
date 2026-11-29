@@ -248,7 +248,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     return matchLibraryEpisodes(
       library.podcasts
           .expand((podcast) => library.episodesOf(podcast.id))
-          .where((episode) => _globalSearch.keeps(library.stateOf(episode.id))),
+          .where((episode) => _globalSearch.keeps(library, episode)),
       _globalSearch.words,
       _globalSearch.matches,
       _searchTitles,
@@ -261,8 +261,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     return matchPodcastEpisodes(
       [
         for (final episode in library.episodesOf(id))
-          if (!searching || _podcastSearch.keeps(library.stateOf(episode.id)))
-            episode,
+          if (!searching || _podcastSearch.keeps(library, episode)) episode,
       ],
       searching ? _podcastSearch.words : const [],
       _podcastSearch.matches,
@@ -773,8 +772,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
               ? PageList(
                   children: [PageMessage(strings.searchScope), directory],
                 )
-              // A new query or filter starts at the top; Back from a result keeps
-              // its place.
+              // Each query and filter keeps its own place: a new one starts at the
+              // top, and Back from a result returns to it.
               : EpisodeList(
                   key: PageStorageKey((
                     'search',

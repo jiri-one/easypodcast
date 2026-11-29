@@ -147,6 +147,8 @@ class Episode {
     removedFromFeed: json['removed_from_feed'] as bool? ?? false,
   );
 
+  bool publishedSince(DateTime time) => publishedAt?.isBefore(time) == false;
+
   Duration? get feedDuration => durationS != null && durationS! > 0
       ? Duration(seconds: durationS!)
       : null;

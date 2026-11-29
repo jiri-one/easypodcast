@@ -562,7 +562,7 @@ void main() {
   });
 
   testWidgets(
-    'editing a scrolled global search shows the newest results first',
+    'editing a scrolled global search or its filter shows the newest results first',
     (tester) async {
       final (app, _) = await _openHarness(tester);
       final field = find.byType(TextField);
@@ -581,6 +581,12 @@ void main() {
 
         await tester.enterText(field, 'e');
         await tester.pump();
+        expect(offset(), 0);
+
+        await tester.drag(results, const Offset(0, -550));
+        await tester.pumpAndSettle();
+        expect(offset(), greaterThan(0));
+        await app.tap(_filterButton(app.strings.searchFilterUnplayed));
         expect(offset(), 0);
       } finally {
         await app.finish();
