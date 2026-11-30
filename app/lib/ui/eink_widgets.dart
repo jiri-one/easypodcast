@@ -82,6 +82,7 @@ class EinkHeader extends StatelessWidget {
     this.title, {
     super.key,
     this.subtitle,
+    this.progress,
     this.onBack,
     this.onMenu,
     this.expanded = false,
@@ -90,6 +91,7 @@ class EinkHeader extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+  final double? progress;
   final VoidCallback? onBack;
   final VoidCallback? onMenu;
   final bool expanded;
@@ -121,10 +123,15 @@ class EinkHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               titleLine,
-              Text(detail, style: detailStyle),
+              Text(
+                detail,
+                style: detailStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           );
-    return DecoratedBox(
+    final header = DecoratedBox(
       decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 52),
@@ -170,6 +177,28 @@ class EinkHeader extends StatelessWidget {
           ),
         ),
       ),
+    );
+    final fraction = progress;
+    if (fraction == null) return header;
+    return Stack(
+      children: [
+        header,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 4,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: fraction,
+                child: const ColoredBox(color: Colors.black),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

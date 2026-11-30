@@ -553,3 +553,75 @@ func TestFeedTransportErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestManualRefreshProgress(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	s := integrationStore(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/slow" {
+			close(started)
+			select {
+			case <-release:
+			case <-req.Context().Done():
+			}
+		}
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer feed.Close()
+	testExec(t, s.db, `INSERT INTO podcasts (feed_url, next_refresh_at) VALUES
+ ($1, now() + interval '1 hour'), ($2, now() + interval '1 hour')`, feed.URL+"/slow", feed.URL+"/fast")
+	r := newRefresher(s, "EasyPodcast/test", time.Hour)
+	r.requestRefresh()
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); r.run(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("manual pass did not start")
+	}
+	want := refreshStatus{Running: true, Done: 1, Total: 2}
+	waitForRefreshStatus(t, r, want)
+	if got := r.requestRefresh(); got != want || len(r.force) != 0 {
+		t.Fatalf("request during pass queued more work: %+v", got)
+	}
+	close(release)
+	waitForRefreshStatus(t, r, refreshStatus{})
+}
+
+func waitForRefreshStatus(t *testing.T, r *refresher, want refreshStatus) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := r.status()
+		if got == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("refresh status = %+v, want %+v", got, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestManualRefreshClearsStatusOnListingFailureAndShutdown(t *testing.T) {
+	s := integrationStore(t)
+	testExec(t, s.db, "ALTER TABLE podcasts RENAME TO unavailable_podcasts")
+	r := newRefresher(s, "EasyPodcast/test", time.Hour)
+	r.requestRefresh()
+	<-r.force
+	r.refreshDue(t.Context(), true)
+	if got := r.status(); got != (refreshStatus{}) {
+		t.Fatalf("status after listing error: %+v", got)
+	}
+	r.requestRefresh()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.run(ctx)
+	if got := r.status(); got != (refreshStatus{}) || len(r.force) != 0 {
+		t.Fatalf("status after shutdown: %+v", got)
+	}
+}

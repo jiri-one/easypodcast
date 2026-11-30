@@ -624,6 +624,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onMenu: onMenu,
       expanded: expanded,
       subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
+      progress: canRefresh && _refresh.total > 0
+          ? _refresh.done / _refresh.total
+          : null,
       actions: [
         if (canRefresh)
           IconButton(
@@ -644,13 +647,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
   String? _refreshSubtitle(BuildContext context, Podcast? podcast) {
     final strings = context.strings;
     final id = podcast?.id;
-    if (_refresh.runningFor(id)) return strings.refreshing;
-    final last = _refresh.lastLoadedFor(id);
-    // A failing feed's error box already explains the wait; keep its date.
-    if (_refresh.requestedFor(id) &&
-        !(podcast?.lastError?.isNotEmpty ?? false)) {
-      return strings.refreshRequested;
+    if (_refresh.running) {
+      return _refresh.total == 0
+          ? strings.refreshing
+          : strings.refreshProgress(_refresh.done, _refresh.total);
     }
+    final last = _refresh.lastLoadedFor(id);
     if (last == null) return null;
     return DateUtils.isSameDay(last.toLocal(), DateTime.now())
         ? strings.loadedAt(clockText(strings, last))

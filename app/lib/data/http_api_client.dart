@@ -404,8 +404,22 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
-  Future<void> refresh({Duration? timeout}) async {
-    await _send('POST', '/api/refresh', timeout: timeout);
+  Future<RefreshStatus?> refresh({Duration? timeout}) async {
+    final response = await _send('POST', '/api/refresh', timeout: timeout);
+    return response.bodyBytes.isEmpty ? null : _refreshStatus(response);
+  }
+
+  @override
+  Future<RefreshStatus> refreshStatus() async =>
+      _refreshStatus(await _send('GET', '/api/refresh'));
+
+  RefreshStatus _refreshStatus(http.Response response) {
+    final body = _object(response);
+    return (
+      running: body['running'] as bool,
+      done: body['done'] as int,
+      total: body['total'] as int,
+    );
   }
 
   @override

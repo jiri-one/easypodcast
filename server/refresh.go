@@ -28,7 +28,15 @@ type feedTarget struct {
 	Generation   int64
 }
 
+type refreshStatus struct {
+	Running bool `json:"running"`
+	Done    int  `json:"done"`
+	Total   int  `json:"total"`
+}
+
 type refresher struct {
+	manualMu     sync.Mutex
+	manual       refreshStatus
 	store        store
 	client       http.Client
 	userAgent    string
@@ -46,7 +54,38 @@ func newRefresher(s store, userAgent string, interval time.Duration) *refresher 
 	}
 }
 
+func (r *refresher) requestRefresh() refreshStatus {
+	r.manualMu.Lock()
+	defer r.manualMu.Unlock()
+	if !r.manual.Running {
+		r.manual = refreshStatus{Running: true}
+		r.force <- struct{}{}
+	}
+	return r.manual
+}
+
+func (r *refresher) status() refreshStatus {
+	r.manualMu.Lock()
+	defer r.manualMu.Unlock()
+	return r.manual
+}
+
+func (r *refresher) clearManual() {
+	r.manualMu.Lock()
+	defer r.manualMu.Unlock()
+	r.manual = refreshStatus{}
+}
+
 func (r *refresher) run(ctx context.Context) {
+	defer func() {
+		r.manualMu.Lock()
+		defer r.manualMu.Unlock()
+		select {
+		case <-r.force:
+		default:
+		}
+		r.manual = refreshStatus{}
+	}()
 	ticker := time.NewTicker(min(time.Minute, max(time.Second, r.interval/10)))
 	defer ticker.Stop()
 	r.refreshDue(ctx, false)
@@ -63,6 +102,9 @@ func (r *refresher) run(ctx context.Context) {
 }
 
 func (r *refresher) refreshDue(ctx context.Context, force bool) {
+	if force {
+		defer r.clearManual()
+	}
 	rows, err := r.store.db.Query(ctx, "SELECT "+feedTargetColumns+`
 		FROM podcasts WHERE subscribed AND ($1 OR next_refresh_at <= now()) ORDER BY next_refresh_at, id`, force)
 	if err != nil {
@@ -76,11 +118,21 @@ func (r *refresher) refreshDue(ctx context.Context, force bool) {
 		slog.Warn("Could not read feeds for refresh")
 		return
 	}
+	if force {
+		r.manualMu.Lock()
+		r.manual.Total = len(targets)
+		r.manualMu.Unlock()
+	}
 	// Keep a slot available when background hosts are slow.
 	runWorkers(ctx, len(targets), cap(r.slots)-1, func(i int) {
 		target := targets[i]
 		if err := r.refresh(ctx, target); err != nil && ctx.Err() == nil {
 			slog.Warn("Feed refresh failed", "podcast_id", target.ID, "reason", refreshProblem(err))
+		}
+		if force {
+			r.manualMu.Lock()
+			r.manual.Done++
+			r.manualMu.Unlock()
 		}
 	})
 }

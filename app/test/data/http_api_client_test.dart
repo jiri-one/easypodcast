@@ -343,6 +343,24 @@ void main() {
     expect(requests.single.url.path, '/api/episodes/7/state');
   });
 
+  test(
+    'reads manual refresh status and accepts an empty legacy response',
+    () async {
+      handler = (_) async => http.Response('', 202);
+      expect(await api.refresh(), isNull);
+      handler = (request) async => json({
+        'running': true,
+        'done': 1,
+        'total': 3,
+      }, status: request.method == 'POST' ? 202 : 200);
+      const progress = (running: true, done: 1, total: 3);
+      expect(await api.refresh(), progress);
+      expect(await api.refreshStatus(), progress);
+      expect(requests.last.method, 'GET');
+      expect(requests.last.url.path, '/api/refresh');
+    },
+  );
+
   test('errors carry the server message', () async {
     handler = (_) async => json({'error': 'not a usable feed'}, status: 422);
     await expectLater(

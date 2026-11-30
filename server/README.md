@@ -53,6 +53,11 @@ Restarting the server clears the counters.
 
 ## Feed refresh and limits
 
+`POST /api/refresh` queues a manual pass over all subscriptions or joins one already queued
+or running. It returns 202 with the same in-memory status as `GET /api/refresh`. The total
+is zero until the feeds are listed. Done counts every finished attempt, including failures
+and skips. Both counts return to zero at the end. Scheduled passes do not report progress.
+
 Feed fetches require public addresses, including after DNS resolution and redirects. A feed
 may contain up to 10,000 items and 64 MiB of decompressed data. The fetch and parse budget is
 60 seconds once a fetch slot is acquired. Background refresh uses up to three of the four

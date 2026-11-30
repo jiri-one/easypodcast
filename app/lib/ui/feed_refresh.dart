@@ -1,20 +1,28 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
-import '../core/models.dart';
+import '../core/api.dart';
 import '../core/services.dart';
 import '../core/sync.dart';
 
-class FeedRefresh extends ChangeNotifier {
-  FeedRefresh(this.services);
+class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
+  FeedRefresh(this.services) {
+    final binding = WidgetsBinding.instance;
+    final state = binding.lifecycleState;
+    if (state != null) didChangeAppLifecycleState(state);
+    binding.addObserver(this);
+  }
 
   final AppServices services;
   bool running = false;
   bool failed = false;
   int? _podcastId;
-  bool _noNewLoad = false;
-  DateTime? _previousLoad;
+  RefreshStatus? _status;
+  Completer<void>? _resumed;
+
+  int get total => _status?.total ?? 0;
+  int get done => _status?.done ?? 0;
   bool _disposed = false;
   Timer? _poll;
   Completer<void>? _waiting;
@@ -33,57 +41,60 @@ class FeedRefresh extends ChangeNotifier {
     return latest;
   }
 
-  (DateTime?, String?) _resultOf(Podcast? podcast) =>
-      (podcast?.lastSuccessAt, podcast?.lastError);
-
-  bool runningFor(int? podcastId) => running && podcastId == _podcastId;
   bool failedFor(int? podcastId) => failed && podcastId == _podcastId;
-  bool requestedFor(int? podcastId) =>
-      _noNewLoad &&
-      podcastId == _podcastId &&
-      lastLoadedFor(podcastId) == _previousLoad;
 
   Future<void> request({int? podcastId}) async {
     if (running || _disposed) return;
-    final before = {
-      for (final podcast in services.library.podcasts)
-        if (podcastId == null || podcast.id == podcastId)
-          podcast.id: _resultOf(podcast),
-    };
     running = true;
     failed = false;
-    _noNewLoad = false;
     _podcastId = podcastId;
-    _previousLoad = lastLoadedFor(podcastId);
     notifyListeners();
 
     try {
-      await services.api.refresh();
-      // A refresh is accepted before the server fetches the feeds.
-      for (final delay in [0, 2, 4, 8]) {
-        if (_disposed) return;
-        if (delay > 0) await _wait(Duration(seconds: delay));
-        if (_disposed) return;
-        await services.sync.syncNow();
-        if (!services.sync.isLoggedIn || _disposed) return;
-        final phase = services.sync.status.value.phase;
-        if (phase == SyncPhase.error || phase == SyncPhase.offline) {
-          failed = true;
-          return;
+      var status = await services.api.refresh();
+      while (status != null && status.running && _active) {
+        if ((status.done, status.total) != (done, total)) {
+          _status = status;
+          notifyListeners();
         }
-        if (before.entries.every(
-          (entry) =>
-              _resultOf(services.library.podcast(entry.key)) != entry.value,
-        )) {
-          return;
+        await _wait(const Duration(seconds: 2));
+        while (_active && _resumed != null) {
+          await _resumed!.future;
         }
+        if (!_active) return;
+        status = await services.api.refreshStatus();
       }
-      _noNewLoad = true;
+      while (_active && _resumed != null) {
+        await _resumed!.future;
+      }
+      if (!_active) return;
+      await services.sync.syncNow();
+      if (!_active) return;
+      final phase = services.sync.status.value.phase;
+      failed = phase == SyncPhase.error || phase == SyncPhase.offline;
     } on Exception {
-      failed = true;
+      failed = _active;
     } finally {
+      _status = null;
       running = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  bool get _active => !_disposed && services.sync.isLoggedIn;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _resumed?.complete();
+        _resumed = null;
+      case AppLifecycleState.paused ||
+          AppLifecycleState.hidden ||
+          AppLifecycleState.detached:
+        _resumed ??= Completer<void>();
+      case AppLifecycleState.inactive:
+        break;
     }
   }
 
@@ -99,6 +110,9 @@ class FeedRefresh extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _resumed?.complete();
+    _resumed = null;
     _poll?.cancel();
     _waiting?.complete();
     super.dispose();

@@ -345,7 +345,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshing => 'Refreshing…';
 
   @override
-  String get refreshRequested => 'Refresh requested';
+  String refreshProgress(int done, int total) {
+    return 'Refreshing $done of $total';
+  }
 
   @override
   String get refreshFailed => 'Couldn\'t refresh the feeds. Try again.';

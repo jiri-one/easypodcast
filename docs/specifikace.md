@@ -62,7 +62,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   import založí, aby zůstala historie i počty přehraných dílů.
 - Feedy čte jen server, aplikace ne. Server je stahuje každou hodinu, podmíněně přes `ETag`
   a `Last-Modified`, po chybách s delší prodlevou. Potažením seznamu dolů nebo ikonou ⟳
-  v záhlaví se stáhnou hned.
+  v záhlaví se vyžádá ruční obnovení nebo se aplikace připojí k probíhajícímu. Záhlaví
+  ukazuje počet feedů, u kterých pokus o stažení skončil, a celkový počet.
 - Zrušení odběru jen zastaví stahování feedu. Díly i jejich stav zůstanou a nové přidání stejné
   adresy odběr obnoví.
 - Seznam podcastů je řazený podle počtu přehraných dílů, po přepnutí abecedně.
@@ -238,7 +239,8 @@ API (náčrt, JSON):
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
 | `POST /api/podcasts`, `DELETE /api/podcasts/{id}` | přidat a zrušit odběr (díly i stav zůstanou) |
 | `GET /api/directory` | hledání podcastů v adresáři, odebírané označené (O14) |
-| `POST /api/refresh` | stáhnout feedy hned |
+| `POST /api/refresh` | spustit ruční obnovení nebo se připojit k probíhajícímu, vrátit jeho stav |
+| `GET /api/refresh` | stav ručního obnovení (`running`, `done`, `total`) |
 | `GET` a `POST /api/opml` | export a import |
 | `GET /health` | pro Gatus |
 

@@ -193,7 +193,14 @@ class DemoApiClient implements ApiClient {
   }
 
   @override
-  Future<void> refresh({Duration? timeout}) async => _library.refreshFeeds();
+  Future<RefreshStatus?> refresh({Duration? timeout}) async {
+    _library.refreshFeeds();
+    return null;
+  }
+
+  @override
+  Future<RefreshStatus> refreshStatus() async =>
+      (running: false, done: 0, total: 0);
 
   @override
   Future<String> exportOpml({Duration? timeout}) async =>

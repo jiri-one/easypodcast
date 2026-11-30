@@ -81,6 +81,25 @@ void main() {
       wire.last.expectStatus(200);
     });
 
+    test('manual refresh completes and reloads a subscribed feed', () async {
+      await login();
+      final podcast = await api.subscribe(fixture('manual-refresh'));
+      var progress = (await api.refresh())!;
+      wire.last.expectStatus(202);
+      expect(progress.running, isTrue);
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        progress = await api.refreshStatus();
+      } while (progress.running);
+      expect(progress, (running: false, done: 0, total: 0));
+      final refreshed = (await api.podcasts())!.value.singleWhere(
+        (item) => item.id == podcast.id,
+      );
+      expect(refreshed.lastSuccessAt!.isAfter(podcast.lastSuccessAt!), isTrue);
+      expect((await api.episodes(podcast.id))!.value, hasLength(3));
+      await api.unsubscribe(podcast.id);
+    });
+
     test('subscribe, list ETags and 304, and episode description', () async {
       await login();
       final alreadySubscribed = (await api.podcasts())!.value.any(

@@ -7,6 +7,7 @@ import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/episode_text.dart';
 import 'package:easypodcast/ui/library_views.dart';
+import 'package:easypodcast/ui/feed_refresh.dart';
 import 'package:easypodcast/ui/settings_pages.dart';
 import 'package:easypodcast/ui/theme.dart';
 import 'package:flutter/gestures.dart';
@@ -16,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/demo_api.dart';
 import 'fixtures/demo_library.dart';
+import 'fixtures/demo_sync.dart';
 import 'ui_test_support.dart';
 
 const _settings = PageStorageKey('settings-list');
@@ -115,63 +117,112 @@ void main() {
     }
   });
 
-  testWidgets('a failing feed keeps its date while its refresh is pending', (
-    tester,
-  ) async {
-    final library = _StaleFeedLibrary();
-    final app = await _phone(tester, library: library);
-    final l = app.strings;
-    final podcast = library.podcast(7)!;
-    final date = l.loadedOn(dateText(l, podcast.lastSuccessAt!));
-    Finder subtitle(String text) => find.widgetWithText(EinkHeader, text);
-    try {
-      await app.section(LibrarySection.podcasts);
-      final podcasts = find.byType(PodcastList);
-      await app.section(LibrarySection.settings);
-      expect(podcasts, findsNothing);
-      await app.back();
-      expect(podcasts, findsOneWidget);
-      await app.scrollToRow(podcast.title, podcasts);
-
-      expect(subtitle(date), findsOneWidget);
-      expect(find.textContaining(podcast.lastError!), findsOneWidget);
-      await app.tap(find.byTooltip(l.refresh));
-      expect(library.refreshes, 1);
-      expect(subtitle(l.refreshing), findsOneWidget);
-      expect(subtitle(date), findsNothing);
-      for (final seconds in [2, 4, 8]) {
-        await tester.pump(Duration(seconds: seconds));
-        await tester.pump();
-      }
-      expect(subtitle(l.refreshRequested), findsNothing);
-      expect(subtitle(date), findsOneWidget);
-      library.finishRefresh();
-      await tester.pumpAndSettle();
-      final updated = library.podcast(podcast.id)!.lastSuccessAt!;
-      expect(subtitle(l.loadedAt(clockText(l, updated))), findsOneWidget);
-      expect(find.textContaining(podcast.lastError!), findsNothing);
-    } finally {
-      await app.finish();
-    }
-  });
-
-  testWidgets('a refresh that loads nothing new says it was requested', (
-    tester,
-  ) async {
-    final app = await _phone(tester, library: _StaleFeedLibrary());
-    final l = app.strings;
-    try {
-      await app.section(LibrarySection.newEpisodes);
-      await app.tap(find.byTooltip(l.refresh));
-      for (final seconds in [2, 4, 8]) {
-        await tester.pump(Duration(seconds: seconds));
-        await tester.pump();
-      }
-      expect(
-        find.widgetWithText(EinkHeader, l.refreshRequested),
-        findsOneWidget,
+  testWidgets(
+    'manual refresh follows progress across headers and resumes polling',
+    (tester) async {
+      final library = _StaleFeedLibrary();
+      final api = _ProgressApi(library);
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: (demo) => AppServices(
+          settings: demo.settings,
+          api: api,
+          library: demo.library,
+          sync: demo.sync,
+          player: demo.player,
+          downloads: demo.downloads,
+        ),
       );
+      final l = app.strings;
+      final header = find.byType(EinkHeader);
+      Future<void> poll() async {
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+      }
+
+      try {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await app.section(LibrarySection.newEpisodes);
+        await app.tap(find.byTooltip(l.refresh));
+        expect(find.text(l.refreshing), findsOneWidget);
+        expect(tester.widget<EinkHeader>(header).progress, isNull);
+        await app.tap(find.byTooltip(l.refresh));
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(EpisodeList)),
+        );
+        await gesture.moveBy(const Offset(0, 25));
+        await gesture.moveBy(const Offset(0, 150));
+        await gesture.up();
+        expect(library.refreshes, 1);
+
+        api.status = (running: true, done: 1, total: 3);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await poll();
+        expect(api.polls, 0);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
+        expect(tester.widget<EinkHeader>(header).progress, 1 / 3);
+        final unchangedHeader = tester.widget<EinkHeader>(header);
+        await poll();
+        expect(api.polls, 2);
+        expect(tester.widget<EinkHeader>(header), same(unchangedHeader));
+
+        await app.section(LibrarySection.podcasts);
+        await app.scrollToRow(
+          library.podcast(7)!.title,
+          find.byType(PodcastList),
+        );
+        expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
+        library.finishRefresh();
+        api.status = (running: false, done: 0, total: 0);
+        await poll();
+        final updated = library.podcast(7)!.lastSuccessAt!;
+        expect(find.text(l.loadedAt(clockText(l, updated))), findsOneWidget);
+        expect(tester.widget<EinkHeader>(header).progress, isNull);
+
+        await app.tap(find.byTooltip(l.refresh));
+        api.failStatus = true;
+        await poll();
+        expect(find.text(l.refreshFailed), findsOneWidget);
+      } finally {
+        await app.finish();
+      }
+    },
+  );
+
+  testWidgets('legacy refresh syncs once without polling', (tester) async {
+    final library = _StaleFeedLibrary();
+    final api = DemoApiClient(library);
+    final sync = _RefreshSync(api, library);
+    final app = await _phone(
+      tester,
+      library: library,
+      configure: (demo) => AppServices(
+        settings: demo.settings,
+        api: api,
+        library: library,
+        sync: sync,
+        player: demo.player,
+        downloads: demo.downloads,
+      ),
+    );
+    final refresh = FeedRefresh(app.services);
+    try {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final before = sync.pulls;
+      await refresh.request();
+      expect(refresh.running, isFalse);
+      expect(refresh.failed, isFalse);
+      expect(library.refreshes, 1);
+      expect(sync.pulls, before + 1);
     } finally {
+      refresh.dispose();
       await app.finish();
     }
   });
@@ -215,7 +266,7 @@ void main() {
         await gesture.up();
         expect(library.refreshes, 1);
         await tester.pumpAndSettle();
-        expect(find.widgetWithText(EinkHeader, l.refreshing), findsOneWidget);
+        expect(find.widgetWithText(EinkHeader, l.refreshing), findsNothing);
 
         library.finishRefresh();
         await tester.pump(const Duration(seconds: 2));
@@ -274,6 +325,70 @@ void main() {
     (Size(392, 785), 1.8),
     (palmaSize, palmaTextScale),
   ]) {
+    testWidgets(
+      'refresh progress keeps both headers the same height at ${size.width} dp',
+      (tester) async {
+        final library = _StaleFeedLibrary()..finishRefresh();
+        final api = _ProgressApi(library)
+          ..status = (running: true, done: 123, total: 456);
+        final app = await UiHarness.open(
+          tester,
+          size: size,
+          textScale: textScale,
+          library: library,
+          configure: (demo) => AppServices(
+            settings: demo.settings,
+            api: api,
+            library: library,
+            sync: demo.sync,
+            player: demo.player,
+            downloads: demo.downloads,
+          ),
+        );
+        final l = app.strings;
+        final header = find.byType(EinkHeader);
+        Future<double> height() async {
+          await tester.pumpAndSettle();
+          return tester.getSize(header).height;
+        }
+
+        try {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await app.section(LibrarySection.newEpisodes);
+          final newHeight = await height();
+          await app.section(LibrarySection.podcasts);
+          await app.scrollToRow(
+            library.podcast(7)!.title,
+            find.byType(PodcastList),
+          );
+          final podcastHeight = await height();
+          await app.tap(find.byTooltip(l.refresh));
+          await tester.pump(const Duration(seconds: 2));
+          expect(await height(), podcastHeight);
+          expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
+          expect(tester.widget<EinkHeader>(header).progress, 123 / 456);
+          final bar = find.descendant(
+            of: header,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is FractionallySizedBox &&
+                  widget.widthFactor == 123 / 456,
+            ),
+          );
+          expect(tester.getSize(bar).height, 4);
+          await app.back();
+          await app.section(LibrarySection.newEpisodes);
+          expect(await height(), newHeight);
+          expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+
     testWidgets('header buttons grow with the text at ${size.width} dp', (
       tester,
     ) async {
@@ -623,6 +738,38 @@ class _EmptyLibrary extends DemoLibrary {
 
   @override
   List<Episode> newEpisodes({required DateTime since}) => const [];
+}
+
+class _RefreshSync extends DemoSyncService {
+  _RefreshSync(super.api, super.library) : super(loggedIn: true);
+
+  int pulls = 0;
+
+  @override
+  Future<void> syncNow() {
+    pulls++;
+    return super.syncNow();
+  }
+}
+
+class _ProgressApi extends DemoApiClient {
+  _ProgressApi(super.library);
+  RefreshStatus status = (running: true, done: 0, total: 0);
+  int polls = 0;
+  bool failStatus = false;
+
+  @override
+  Future<RefreshStatus> refresh({Duration? timeout}) async {
+    await super.refresh(timeout: timeout);
+    return (running: true, done: 0, total: 0);
+  }
+
+  @override
+  Future<RefreshStatus> refreshStatus() async {
+    polls++;
+    if (failStatus) throw OfflineException();
+    return status;
+  }
 }
 
 class _StaleFeedLibrary extends DemoLibrary {

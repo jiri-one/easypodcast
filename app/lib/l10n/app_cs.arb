@@ -107,7 +107,7 @@
   "sleepEndHelp": "Přehrávání se zastaví po dohrání dílu.",
   "refresh": "Obnovit",
   "refreshing": "Obnovuji…",
-  "refreshRequested": "Obnovení vyžádáno",
+  "refreshProgress": "Obnovuji {done} z {total}",
   "refreshFailed": "Feedy se nepodařilo obnovit. Zkus to znovu.",
   "today": "Dnes",
   "yesterday": "Včera",

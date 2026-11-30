@@ -110,7 +110,13 @@
   "sleepEndHelp": "Playback will stop at the end of the episode.",
   "refresh": "Refresh",
   "refreshing": "Refreshing…",
-  "refreshRequested": "Refresh requested",
+  "refreshProgress": "Refreshing {done} of {total}",
+  "@refreshProgress": {
+    "placeholders": {
+      "done": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
   "refreshFailed": "Couldn't refresh the feeds. Try again.",
   "today": "Today",
   "yesterday": "Yesterday",

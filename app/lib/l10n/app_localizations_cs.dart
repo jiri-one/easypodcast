@@ -343,7 +343,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get refreshing => 'Obnovuji…';
 
   @override
-  String get refreshRequested => 'Obnovení vyžádáno';
+  String refreshProgress(int done, int total) {
+    return 'Obnovuji $done z $total';
+  }
 
   @override
   String get refreshFailed => 'Feedy se nepodařilo obnovit. Zkus to znovu.';

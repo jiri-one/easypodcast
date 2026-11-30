@@ -62,6 +62,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/state", a.authenticated(a.state))
 	mux.HandleFunc("POST /api/state", a.authenticated(a.updateState))
 	mux.HandleFunc("POST /api/refresh", a.authenticated(a.refreshAll))
+	mux.HandleFunc("GET /api/refresh", a.authenticated(a.refreshStatus))
 	mux.HandleFunc("GET /api/opml", a.authenticated(a.exportOPML))
 	mux.HandleFunc("POST /api/opml", a.authenticated(a.importOPML))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -529,11 +530,15 @@ func (a *api) updateState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) refreshAll(w http.ResponseWriter, _ *http.Request) {
-	select {
-	case a.refresh.force <- struct{}{}:
-	default:
-	}
-	w.WriteHeader(http.StatusAccepted)
+	data, _ := json.Marshal(a.refresh.requestRefresh())
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, data)
+}
+
+func (a *api) refreshStatus(w http.ResponseWriter, _ *http.Request) {
+	data, _ := json.Marshal(a.refresh.status())
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, data)
 }
 
 func (a *api) exportOPML(w http.ResponseWriter, r *http.Request) {

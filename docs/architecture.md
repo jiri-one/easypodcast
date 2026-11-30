@@ -170,7 +170,8 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
 | `GET /api/episodes/{id}/state` | – | 200 `{"state": EpisodeState or null}` |
-| `POST /api/refresh` | – | 202, starts fetching all subscribed feeds now |
+| `POST /api/refresh` | – | 202 `{"running", "done", "total"}`, queues or joins a manual pass over all subscribed feeds |
+| `GET /api/refresh` | – | 200 `{"running", "done", "total"}`, current manual refresh status |
 | `GET /api/opml` | – | 200 OPML of subscribed podcasts |
 | `POST /api/opml` | OPML document as the body | 200 `{"added", "existing", "failed": [{"feed_url", "error"}]}` |
 | `GET /health` | – | 200 `{"status": "ok"}` if the database is reachable and its recorded migrations match this binary, otherwise 503 |
@@ -223,6 +224,9 @@ gets 413.
   GUID, without GUID by enclosure URL; changed fields are updated; episodes gone from the feed are
   marked `removed_from_feed`, never deleted. `episodes_version` changes with every change of the
   list. Feed order is stored per podcast to preserve the order of items with tied or missing dates.
+  Manual requests join any queued or running manual pass. Its status lives in memory. The total
+  is zero until the feeds are listed, and done counts finished attempts including failures and
+  skips. Both counts are zero when idle. Scheduled passes do not report progress.
 - Directory search: one GET per search to an iTunes-Search-compatible URL with `term`, `media=podcast`, `entity=podcast` and `limit=25` set and its other parameters (such as `country`) kept, through the feed HTTP client (public addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot), with an 8-second limit, a 1 MiB body limit and no caching. Items without a usable HTTP(S) feed URL or a title and repeated feed URLs are dropped. The search text is never logged.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.

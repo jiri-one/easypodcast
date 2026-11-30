@@ -741,11 +741,11 @@ abstract class AppLocalizations {
   /// **'Refreshing…'**
   String get refreshing;
 
-  /// No description provided for @refreshRequested.
+  /// No description provided for @refreshProgress.
   ///
   /// In en, this message translates to:
-  /// **'Refresh requested'**
-  String get refreshRequested;
+  /// **'Refreshing {done} of {total}'**
+  String refreshProgress(int done, int total);
 
   /// No description provided for @refreshFailed.
   ///

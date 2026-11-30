@@ -95,6 +95,7 @@ func TestHTTPAPI(t *testing.T) {
 		t.Fatal(got)
 	}
 	call("GET", "/api/podcasts", "", "", "", 401)
+	call("GET", "/api/refresh", "", "", "", 401)
 	call("GET", "/api/directory?q=berry", "", "", "", 401)
 	call("DELETE", "/api/podcasts/1/new-episodes", "", "", "", 401)
 	for range 5 {
@@ -294,7 +295,14 @@ func TestHTTPAPI(t *testing.T) {
 		t.Fatal("wrong played count")
 	}
 
-	call("POST", "/api/refresh", "", "", "", 202)
+	for range 2 {
+		if got := response[refreshStatus](t, call("POST", "/api/refresh", "", "", "", 202)); got != (refreshStatus{Running: true}) {
+			t.Fatalf("queued: %+v", got)
+		}
+	}
+	if got := response[refreshStatus](t, call("GET", "/api/refresh", "", "", "", 200)); got != (refreshStatus{Running: true}) {
+		t.Fatalf("GET queued: %+v", got)
+	}
 	select {
 	case <-refresh.force:
 	default:

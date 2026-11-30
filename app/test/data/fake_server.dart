@@ -459,7 +459,14 @@ class FakeApiClient implements HttpApiClient {
   }
 
   @override
-  Future<void> refresh({Duration? timeout}) async => _check();
+  Future<RefreshStatus?> refresh({Duration? timeout}) async {
+    _check();
+    return null;
+  }
+
+  @override
+  Future<RefreshStatus> refreshStatus() async =>
+      (running: false, done: 0, total: 0);
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {

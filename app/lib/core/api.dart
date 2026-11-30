@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'models.dart';
 
+typedef RefreshStatus = ({bool running, int done, int total});
+
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message, {this.serverId});
 
@@ -169,7 +171,8 @@ abstract interface class ApiClient {
 
   Future<EpisodeState?> episodeState(int episodeId, {Duration? timeout});
 
-  Future<void> refresh({Duration? timeout});
+  Future<RefreshStatus?> refresh({Duration? timeout});
+  Future<RefreshStatus> refreshStatus();
 
   Future<String> exportOpml({Duration? timeout});
 
