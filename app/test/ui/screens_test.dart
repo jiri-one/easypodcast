@@ -73,6 +73,15 @@ void main() {
               lessThanOrEqualTo(bar.top),
               reason: name,
             );
+            final progress = tester.getRect(
+              find.byKey(const ValueKey('mini-progress')),
+            );
+            for (final part in [TextButton, FilledButton]) {
+              final top = tester.getTopLeft(
+                find.descendant(of: mini, matching: find.byType(part)),
+              );
+              expect(top.dy, greaterThan(progress.bottom), reason: name);
+            }
           }
         }
 

@@ -12,6 +12,8 @@ import 'playback_actions.dart';
 import 'playback_position.dart';
 import 'theme.dart';
 
+const _miniProgressHeight = 8.0;
+
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({
     super.key,
@@ -66,9 +68,11 @@ class MiniPlayer extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 72),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+                  padding: const EdgeInsets.fromLTRB(
+                    8,
+                    _miniProgressHeight + 2,
+                    8,
+                    4,
                   ),
                   child: LayoutBuilder(
                     builder: (context, bounds) => Row(
@@ -117,25 +121,17 @@ class MiniPlayer extends StatelessWidget {
                     key: ValueKey(episode.id),
                     sparse: true,
                     builder: (context, elapsed, duration) => SizedBox(
-                      height: 3,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          const Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: 1,
-                              child: ColoredBox(color: Colors.black),
-                            ),
-                          ),
-                          FractionallySizedBox(
-                            key: const ValueKey('mini-progress'),
-                            alignment: Alignment.centerLeft,
-                            widthFactor: playedFraction(elapsed, duration),
-                            child: const ColoredBox(color: Colors.black),
-                          ),
-                        ],
+                      height: _miniProgressHeight,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          border: Border.symmetric(horizontal: BorderSide()),
+                        ),
+                        child: FractionallySizedBox(
+                          key: const ValueKey('mini-progress'),
+                          alignment: Alignment.centerLeft,
+                          widthFactor: playedFraction(elapsed, duration),
+                          child: const ColoredBox(color: Colors.black),
+                        ),
                       ),
                     ),
                   ),
