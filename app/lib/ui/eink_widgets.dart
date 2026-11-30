@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -199,6 +200,42 @@ class EinkHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+class ProgressRing extends StatelessWidget {
+  const ProgressRing(this.progress, {super.key});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(IconTheme.of(context).size ?? 24),
+    painter: _ProgressRingPainter(progress),
+  );
+}
+
+class _ProgressRingPainter extends CustomPainter {
+  const _ProgressRingPainter(this.progress);
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // The circle and stroke of Material's outlined icons, so the empty ring matches ⓘ.
+    final ring = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: size.width * 9 / 24,
+    );
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width / 12;
+    canvas.drawOval(ring, stroke);
+    stroke.strokeWidth = size.width / 6;
+    canvas.drawArc(ring, -math.pi / 2, 2 * math.pi * progress, false, stroke);
+  }
+
+  @override
+  bool shouldRepaint(_ProgressRingPainter old) => old.progress != progress;
 }
 
 class EinkRow extends StatelessWidget {

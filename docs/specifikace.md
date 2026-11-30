@@ -63,7 +63,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Feedy čte jen server, aplikace ne. Server je stahuje každou hodinu, podmíněně přes `ETag`
   a `Last-Modified`, po chybách s delší prodlevou. Potažením seznamu dolů nebo ikonou ⟳
   v záhlaví se vyžádá ruční obnovení nebo se aplikace připojí k probíhajícímu. Záhlaví
-  ukazuje počet feedů, u kterých pokus o stažení skončil, a celkový počet.
+  ukazuje počet feedů, u kterých pokus o stažení skončil, a celkový počet. Ikona ⟳ se mezitím
+  mění v kroužek, který se plní.
 - Zrušení odběru jen zastaví stahování feedu. Díly i jejich stav zůstanou a nové přidání stejné
   adresy odběr obnoví.
 - Seznam podcastů je řazený podle počtu přehraných dílů, po přepnutí abecedně.

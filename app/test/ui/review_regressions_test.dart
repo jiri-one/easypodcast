@@ -143,6 +143,9 @@ void main() {
         await app.tap(find.byTooltip(l.refresh));
         expect(find.text(l.refreshing), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, isNull);
+        final ring = find.byType(ProgressRing);
+        expect(tester.widget<ProgressRing>(ring).progress, 0);
+        expect(find.byIcon(Icons.refresh), findsNothing);
         await app.tap(find.byTooltip(l.refresh));
         final gesture = await tester.startGesture(
           tester.getCenter(find.byType(EpisodeList)),
@@ -162,6 +165,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, 1 / 3);
+        expect(tester.widget<ProgressRing>(ring).progress, 1 / 3);
         expect(refreshFocus.hasPrimaryFocus, isTrue);
         final unchangedHeader = tester.widget<EinkHeader>(header);
         await poll();
@@ -175,6 +179,7 @@ void main() {
           find.byType(PodcastList),
         );
         expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
+        expect(tester.widget<ProgressRing>(ring).progress, 1 / 3);
         library.finishRefresh();
         api.status = (running: false, done: 0, total: 0);
         await poll();
@@ -182,6 +187,8 @@ void main() {
         final updated = library.podcast(7)!.lastSuccessAt!;
         expect(find.text(l.loadedAt(clockText(l, updated))), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, isNull);
+        expect(ring, findsNothing);
+        expect(find.byIcon(Icons.refresh), findsOneWidget);
 
         await app.tap(find.byTooltip(l.refresh));
         api.failStatus = true;

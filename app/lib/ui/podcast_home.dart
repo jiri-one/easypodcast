@@ -618,19 +618,20 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final canRefresh =
         podcast?.subscribed == true ||
         (page == null && _section == LibrarySection.newEpisodes);
+    final progress = _refresh.total > 0 ? _refresh.done / _refresh.total : null;
     return EinkHeader(
       page == null ? _section.label(context) : _title(context, page),
       onBack: onBack,
       onMenu: onMenu,
       expanded: expanded,
       subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
-      progress: canRefresh && _refresh.total > 0
-          ? _refresh.done / _refresh.total
-          : null,
+      progress: canRefresh ? progress : null,
       actions: [
         if (canRefresh)
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: _refresh.running
+                ? ProgressRing(progress ?? 0)
+                : const Icon(Icons.refresh),
             tooltip: strings.refresh,
             onPressed: () => _refresh.request(podcastId: podcast?.id),
           ),
