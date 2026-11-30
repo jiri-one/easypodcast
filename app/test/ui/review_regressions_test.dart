@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/services.dart';
@@ -166,6 +168,10 @@ void main() {
         expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, 1 / 3);
         expect(tester.widget<ProgressRing>(ring).progress, 1 / 3);
+        expect(
+          ring,
+          paints..arc(startAngle: -math.pi / 2, sweepAngle: 2 * math.pi / 3),
+        );
         expect(refreshFocus.hasPrimaryFocus, isTrue);
         final unchangedHeader = tester.widget<EinkHeader>(header);
         await poll();
@@ -364,6 +370,10 @@ void main() {
             ),
           );
           expect(tester.getSize(bar).height, 4);
+          expect(
+            tester.getSize(find.byType(ProgressRing)).height,
+            closeTo(24 * textScale, 0.01),
+          );
           await app.back();
           await app.section(LibrarySection.newEpisodes);
           expect(await height(), newHeight);
