@@ -76,6 +76,7 @@ void main() {
             final progress = tester.getRect(
               find.byKey(const ValueKey('mini-progress')),
             );
+            expect(progress.height, 8, reason: name);
             for (final part in [TextButton, FilledButton]) {
               final top = tester.getTopLeft(
                 find.descendant(of: mini, matching: find.byType(part)),
