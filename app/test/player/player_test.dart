@@ -950,6 +950,10 @@ void main() {
         'Stažené',
         'Podcasty',
       ]);
+      final episodes = await handler.getChildren('podcast:1');
+      expect(episodes.first.extras, {
+        'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT': 'Nepřehrané',
+      });
       await handler.play();
       final state = handler.playbackState.value;
       expect(state.controls.map((control) => control.label), [
@@ -966,9 +970,8 @@ void main() {
     },
   );
 
-  testWidgets('Android Auto lists at most the newest 100 unfinished episodes', (
-    _,
-  ) async {
+  testWidgets('Android Auto lists at most the newest 100 unfinished episodes '
+      'under an Unplayed heading', (_) async {
     openPlayer();
     library.podcastEpisodes = [
       for (var id = 105; id >= 1; id--)
@@ -986,6 +989,12 @@ void main() {
     expect(items.map((item) => item.id), [
       for (var id = 103; id >= 4; id--) 'episode:$id',
     ]);
+    expect(
+      items.map((item) => item.extras),
+      everyElement({
+        'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT': 'Unplayed',
+      }),
+    );
   });
 
   testWidgets(
@@ -1022,7 +1031,10 @@ void main() {
       expect(episodes.map((item) => item.artUri), [
         for (final id in [3, 2, 1]) Uri.parse('content://covers/$id'),
       ]);
-      expect(episodes[1].extras, started);
+      expect(episodes[1].extras, {
+        ...started,
+        'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT': 'Unplayed',
+      });
       final podcasts = await handler.getChildren('podcasts');
       expect(podcasts.single.artUri, Uri.parse('content://covers/podcast-1'));
 

@@ -3,6 +3,7 @@
   "appTitle": "EasyPodcast",
   "inProgress": "In progress",
   "inProgressShort": "In progress",
+  "unplayedHeading": "Unplayed",
   "queue": "Queue",
   "newEpisodes": "New episodes",
   "podcasts": "Podcasts",

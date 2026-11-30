@@ -21,6 +21,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get inProgressShort => 'Rozehrané';
 
   @override
+  String get unplayedHeading => 'Nepřehrané';
+
+  @override
   String get queue => 'Fronta';
 
   @override

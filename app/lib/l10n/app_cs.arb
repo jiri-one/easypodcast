@@ -3,6 +3,7 @@
   "appTitle": "EasyPodcast",
   "inProgress": "Rozposlouchané",
   "inProgressShort": "Rozehrané",
+  "unplayedHeading": "Nepřehrané",
   "queue": "Fronta",
   "newEpisodes": "Nové díly",
   "podcasts": "Podcasty",

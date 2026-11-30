@@ -21,6 +21,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inProgressShort => 'In progress';
 
   @override
+  String get unplayedHeading => 'Unplayed';
+
+  @override
   String get queue => 'Queue';
 
   @override

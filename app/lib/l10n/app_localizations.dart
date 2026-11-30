@@ -117,6 +117,12 @@ abstract class AppLocalizations {
   /// **'In progress'**
   String get inProgressShort;
 
+  /// No description provided for @unplayedHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Unplayed'**
+  String get unplayedHeading;
+
   /// No description provided for @queue.
   ///
   /// In en, this message translates to:

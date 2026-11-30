@@ -97,6 +97,8 @@ class EpisodeAudioHandler extends BaseAudioHandler {
   static const _podcasts = 'podcasts';
   static const _episodePrefix = 'episode:';
   static const _podcastPrefix = 'podcast:';
+  static const _groupTitle =
+      'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT';
   // androidx.media MediaConstants, which Android Auto reads as a progress bar.
   static const _completionStatus = 'android.media.extra.PLAYBACK_STATUS';
   static const _partiallyPlayed = 1;
@@ -206,14 +208,18 @@ class EpisodeAudioHandler extends BaseAudioHandler {
         );
     }
     final id = _parseId(parentMediaId, _podcastPrefix);
-    return id == null
-        ? []
-        : _listItems(
-            _library
-                .episodesOf(id)
-                .where((episode) => _player._isUnfinished(episode.id))
-                .take(100),
-          );
+    if (id == null) return [];
+    final heading = _strings.unplayedHeading;
+    final items = await _listItems(
+      _library
+          .episodesOf(id)
+          .where((episode) => _player._isUnfinished(episode.id))
+          .take(100),
+    );
+    return [
+      for (final item in items)
+        item.copyWith(extras: {...?item.extras, _groupTitle: heading}),
+    ];
   }
 
   @override
