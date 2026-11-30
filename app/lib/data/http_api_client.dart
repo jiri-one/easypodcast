@@ -413,14 +413,17 @@ class HttpApiClient implements ApiClient {
   Future<RefreshStatus> refreshStatus() async =>
       _refreshStatus(await _send('GET', '/api/refresh'));
 
-  RefreshStatus _refreshStatus(http.Response response) {
-    final body = _object(response);
-    return (
-      running: body['running'] as bool,
-      done: body['done'] as int,
-      total: body['total'] as int,
-    );
-  }
+  // A FormatException, unlike a failed cast, reaches FeedRefresh's error message.
+  RefreshStatus _refreshStatus(http.Response response) =>
+      switch (_json(response)) {
+        {
+          'running': final bool running,
+          'done': final int done,
+          'total': final int total,
+        } =>
+          (running: running, done: done, total: total),
+        _ => throw const FormatException('Invalid refresh status'),
+      };
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {

@@ -358,6 +358,8 @@ void main() {
       expect(await api.refreshStatus(), progress);
       expect(requests.last.method, 'GET');
       expect(requests.last.url.path, '/api/refresh');
+      handler = (_) async => json({'running': true});
+      await expectLater(api.refreshStatus(), throwsFormatException);
     },
   );
 

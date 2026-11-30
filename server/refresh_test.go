@@ -618,6 +618,7 @@ func TestManualRefreshClearsStatusOnListingFailureAndShutdown(t *testing.T) {
 		t.Fatalf("status after listing error: %+v", got)
 	}
 	r.requestRefresh()
+	<-r.force
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r.run(ctx)

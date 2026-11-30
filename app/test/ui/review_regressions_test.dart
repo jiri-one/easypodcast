@@ -122,10 +122,11 @@ void main() {
     (tester) async {
       final library = _StaleFeedLibrary();
       final api = _ProgressApi(library);
+      final sync = _RefreshSync(api, library);
       final app = await _phone(
         tester,
         library: library,
-        configure: _withApi(api),
+        configure: _withApi(api, sync: sync),
       );
       final l = app.strings;
       final header = find.byType(EinkHeader);
@@ -166,6 +167,7 @@ void main() {
         await poll();
         expect(api.polls, 2);
         expect(tester.widget<EinkHeader>(header), same(unchangedHeader));
+        expect(sync.pulls, 0);
 
         await app.section(LibrarySection.podcasts);
         await app.scrollToRow(
@@ -176,6 +178,7 @@ void main() {
         library.finishRefresh();
         api.status = (running: false, done: 0, total: 0);
         await poll();
+        expect(sync.pulls, 1);
         final updated = library.podcast(7)!.lastSuccessAt!;
         expect(find.text(l.loadedAt(clockText(l, updated))), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, isNull);
@@ -320,6 +323,8 @@ void main() {
           tester,
           size: size,
           textScale: textScale,
+          // Only the longer English text needs the one-line subtitle.
+          locale: const Locale('en'),
           library: library,
           configure: _withApi(api),
         );
