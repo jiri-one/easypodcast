@@ -2,30 +2,24 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../core/api.dart';
 import '../core/services.dart';
 import '../core/sync.dart';
 
 class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
   FeedRefresh(this.services) {
-    final binding = WidgetsBinding.instance;
-    final state = binding.lifecycleState;
-    if (state != null) didChangeAppLifecycleState(state);
-    binding.addObserver(this);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   final AppServices services;
   bool running = false;
   bool failed = false;
+  int done = 0;
+  int total = 0;
   int? _podcastId;
-  RefreshStatus? _status;
-  Completer<void>? _resumed;
-
-  int get total => _status?.total ?? 0;
-  int get done => _status?.done ?? 0;
   bool _disposed = false;
   Timer? _poll;
   Completer<void>? _waiting;
+  Completer<void>? _resumed;
 
   DateTime? lastLoadedFor(int? podcastId) {
     if (podcastId != null) {
@@ -54,19 +48,16 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
       var status = await services.api.refresh();
       while (status != null && status.running && _active) {
         if ((status.done, status.total) != (done, total)) {
-          _status = status;
+          done = status.done;
+          total = status.total;
           notifyListeners();
         }
         await _wait(const Duration(seconds: 2));
-        while (_active && _resumed != null) {
-          await _resumed!.future;
-        }
+        await _resumed?.future;
         if (!_active) return;
         status = await services.api.refreshStatus();
       }
-      while (_active && _resumed != null) {
-        await _resumed!.future;
-      }
+      await _resumed?.future;
       if (!_active) return;
       await services.sync.syncNow();
       if (!_active) return;
@@ -75,8 +66,9 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
     } on Exception {
       failed = _active;
     } finally {
-      _status = null;
       running = false;
+      done = 0;
+      total = 0;
       if (!_disposed) notifyListeners();
     }
   }

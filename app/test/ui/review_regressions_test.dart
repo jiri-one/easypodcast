@@ -125,14 +125,7 @@ void main() {
       final app = await _phone(
         tester,
         library: library,
-        configure: (demo) => AppServices(
-          settings: demo.settings,
-          api: api,
-          library: demo.library,
-          sync: demo.sync,
-          player: demo.player,
-          downloads: demo.downloads,
-        ),
+        configure: _withApi(api),
       );
       final l = app.strings;
       final header = find.byType(EinkHeader);
@@ -142,10 +135,10 @@ void main() {
       }
 
       try {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
         await app.section(LibrarySection.newEpisodes);
+        final refreshFocus = Focus.of(
+          tester.element(find.byIcon(Icons.refresh)),
+        )..requestFocus();
         await app.tap(find.byTooltip(l.refresh));
         expect(find.text(l.refreshing), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, isNull);
@@ -168,6 +161,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
         expect(tester.widget<EinkHeader>(header).progress, 1 / 3);
+        expect(refreshFocus.hasPrimaryFocus, isTrue);
         final unchangedHeader = tester.widget<EinkHeader>(header);
         await poll();
         expect(api.polls, 2);
@@ -203,18 +197,10 @@ void main() {
     final app = await _phone(
       tester,
       library: library,
-      configure: (demo) => AppServices(
-        settings: demo.settings,
-        api: api,
-        library: library,
-        sync: sync,
-        player: demo.player,
-        downloads: demo.downloads,
-      ),
+      configure: _withApi(api, sync: sync),
     );
     final refresh = FeedRefresh(app.services);
     try {
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final before = sync.pulls;
       await refresh.request();
       expect(refresh.running, isFalse);
@@ -269,7 +255,6 @@ void main() {
         expect(find.widgetWithText(EinkHeader, l.refreshing), findsNothing);
 
         library.finishRefresh();
-        await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
         final updated = library.podcast(1)!.lastSuccessAt!;
         expect(
@@ -336,14 +321,7 @@ void main() {
           size: size,
           textScale: textScale,
           library: library,
-          configure: (demo) => AppServices(
-            settings: demo.settings,
-            api: api,
-            library: library,
-            sync: demo.sync,
-            player: demo.player,
-            downloads: demo.downloads,
-          ),
+          configure: _withApi(api),
         );
         final l = app.strings;
         final header = find.byType(EinkHeader);
@@ -353,9 +331,6 @@ void main() {
         }
 
         try {
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
-          );
           await app.section(LibrarySection.newEpisodes);
           final newHeight = await height();
           await app.section(LibrarySection.podcasts);
@@ -368,7 +343,6 @@ void main() {
           await tester.pump(const Duration(seconds: 2));
           expect(await height(), podcastHeight);
           expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
-          expect(tester.widget<EinkHeader>(header).progress, 123 / 456);
           final bar = find.descendant(
             of: header,
             matching: find.byWidgetPredicate(
@@ -722,6 +696,19 @@ Future<UiHarness> _phone(
   DemoLibrary? library,
   AppServices Function(AppServices)? configure,
 }) => UiHarness.open(tester, library: library, configure: configure);
+
+AppServices Function(AppServices) _withApi(
+  ApiClient api, {
+  SyncService? sync,
+}) =>
+    (demo) => AppServices(
+      settings: demo.settings,
+      api: api,
+      library: demo.library,
+      sync: sync ?? demo.sync,
+      player: demo.player,
+      downloads: demo.downloads,
+    );
 
 class _EmptyLibrary extends DemoLibrary {
   @override

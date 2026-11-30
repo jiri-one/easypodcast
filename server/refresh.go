@@ -59,7 +59,10 @@ func (r *refresher) requestRefresh() refreshStatus {
 	defer r.manualMu.Unlock()
 	if !r.manual.Running {
 		r.manual = refreshStatus{Running: true}
-		r.force <- struct{}{}
+		select {
+		case r.force <- struct{}{}:
+		default:
+		}
 	}
 	return r.manual
 }
@@ -77,15 +80,7 @@ func (r *refresher) clearManual() {
 }
 
 func (r *refresher) run(ctx context.Context) {
-	defer func() {
-		r.manualMu.Lock()
-		defer r.manualMu.Unlock()
-		select {
-		case <-r.force:
-		default:
-		}
-		r.manual = refreshStatus{}
-	}()
+	defer r.clearManual()
 	ticker := time.NewTicker(min(time.Minute, max(time.Second, r.interval/10)))
 	defer ticker.Stop()
 	r.refreshDue(ctx, false)

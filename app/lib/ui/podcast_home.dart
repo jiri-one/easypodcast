@@ -646,13 +646,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   String? _refreshSubtitle(BuildContext context, Podcast? podcast) {
     final strings = context.strings;
-    final id = podcast?.id;
     if (_refresh.running) {
       return _refresh.total == 0
           ? strings.refreshing
           : strings.refreshProgress(_refresh.done, _refresh.total);
     }
-    final last = _refresh.lastLoadedFor(id);
+    final last = _refresh.lastLoadedFor(podcast?.id);
     if (last == null) return null;
     return DateUtils.isSameDay(last.toLocal(), DateTime.now())
         ? strings.loadedAt(clockText(strings, last))

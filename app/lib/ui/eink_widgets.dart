@@ -178,18 +178,17 @@ class EinkHeader extends StatelessWidget {
         ),
       ),
     );
-    final fraction = progress;
-    if (fraction == null) return header;
+    // One tree with or without the bar, so the buttons keep their focus.
     return Stack(
       children: [
         header,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 4,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
+        if (progress case final fraction?)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 4,
+            child: IgnorePointer(
               child: FractionallySizedBox(
                 alignment: Alignment.centerLeft,
                 widthFactor: fraction,
@@ -197,7 +196,6 @@ class EinkHeader extends StatelessWidget {
               ),
             ),
           ),
-        ),
       ],
     );
   }

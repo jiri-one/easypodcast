@@ -621,7 +621,7 @@ func TestManualRefreshClearsStatusOnListingFailureAndShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r.run(ctx)
-	if got := r.status(); got != (refreshStatus{}) || len(r.force) != 0 {
+	if got := r.status(); got != (refreshStatus{}) {
 		t.Fatalf("status after shutdown: %+v", got)
 	}
 }

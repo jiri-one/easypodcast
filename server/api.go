@@ -529,16 +529,12 @@ func (a *api) updateState(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *api) refreshAll(w http.ResponseWriter, _ *http.Request) {
-	data, _ := json.Marshal(a.refresh.requestRefresh())
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusAccepted, data)
+func (a *api) refreshAll(w http.ResponseWriter, r *http.Request) {
+	jsonReply(w, r, http.StatusAccepted, a.refresh.requestRefresh())
 }
 
-func (a *api) refreshStatus(w http.ResponseWriter, _ *http.Request) {
-	data, _ := json.Marshal(a.refresh.status())
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, data)
+func (a *api) refreshStatus(w http.ResponseWriter, r *http.Request) {
+	jsonReply(w, r, http.StatusOK, a.refresh.status())
 }
 
 func (a *api) exportOPML(w http.ResponseWriter, r *http.Request) {
