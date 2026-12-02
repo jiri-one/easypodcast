@@ -490,7 +490,9 @@ class _AboutPodcastPageState extends State<AboutPodcastPage>
         if (podcast.author.isNotEmpty) Text(podcast.author, style: detailStyle),
       ],
     );
-    final cover = widget.desktopPanel ? validCoverUrl(podcast.imageUrl) : null;
+    final covers = widget.desktopPanel
+        ? coverUrls(null, podcast)
+        : const <String>[];
     final children = [
       if (menu)
         button
@@ -500,21 +502,7 @@ class _AboutPodcastPageState extends State<AboutPodcastPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (cover == null)
-                heading
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 16,
-                  children: [
-                    SizedBox.square(
-                      dimension: MediaQuery.textScalerOf(context)
-                          .scale(einkBodyFontSize * 6),
-                      child: CoverArt(urls: [cover]),
-                    ),
-                    Expanded(child: heading),
-                  ],
-                ),
+              CoverHeading(urls: covers, child: heading),
               if (podcast.description.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 PlainLinks(podcast.description, style: buttonLabelStyle),

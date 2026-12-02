@@ -5,8 +5,6 @@ import 'eink_widgets.dart';
 import 'library_views.dart';
 import 'theme.dart';
 
-String withKeys(String label, String keys) => '$label ($keys)';
-
 typedef DesktopMenuItem = ({
   String label,
   IconData icon,
@@ -43,11 +41,7 @@ class DesktopHeader extends StatelessWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: _SectionTabs(
-                    sections: sections,
-                    current: current,
-                    onSection: onSection,
-                  ),
+                  child: _tabs(context),
                 ),
               ),
             ),
@@ -57,21 +51,8 @@ class DesktopHeader extends StatelessWidget {
       ),
     ),
   );
-}
 
-class _SectionTabs extends StatelessWidget {
-  const _SectionTabs({
-    required this.sections,
-    required this.current,
-    required this.onSection,
-  });
-
-  final List<LibrarySection> sections;
-  final LibrarySection? current;
-  final ValueChanged<LibrarySection> onSection;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget _tabs(BuildContext context) => DecoratedBox(
     position: DecorationPosition.foreground,
     decoration: const BoxDecoration(
       border: Border.fromBorderSide(BorderSide(width: 1.5)),
@@ -98,20 +79,13 @@ class _SectionTabs extends StatelessWidget {
         selected: selected,
         child: TextButton(
           onPressed: () => onSection(section),
-          style: choiceButtonStyle(selected: selected).copyWith(
-            shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
-            side: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.focused)
-                  ? BorderSide(
-                      color: selected ? Colors.white : Colors.black,
-                      width: 3,
-                    )
-                  : BorderSide.none,
-            ),
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            ),
-          ),
+          style: choiceButtonStyle(selected: selected, outlined: false)
+              .copyWith(
+                shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                ),
+              ),
           child: Text(
             label,
             style: detailStyle.copyWith(fontWeight: FontWeight.w700),
@@ -144,10 +118,9 @@ class HeaderIconButton extends StatelessWidget {
       tooltip: tooltip,
       icon: icon,
       style: selected
-          ? IconButton.styleFrom(
-              backgroundColor: Colors.black,
-              foregroundColor: Colors.white,
-            )
+          ? choiceButtonStyle(
+              selected: true,
+            ).copyWith(padding: const WidgetStatePropertyAll(EdgeInsets.all(8)))
           : null,
     ),
   );
@@ -267,36 +240,27 @@ Future<void> showShortcutHelp(BuildContext context, {required bool wide}) {
   final strings = context.strings;
   final entries = shortcutEntries(strings, wide: wide);
   final half = (entries.length + 1) ~/ 2;
-  final theme = Theme.of(context);
   final em = MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
   return showEinkDialog<void>(
     context: context,
-    builder: (context) => Theme(
+    builder: (context) => EinkDialogPanel(
+      title: strings.keyboardShortcuts,
       // Wider than other dialogs: fewer labels wrap, and a wide window shows
       // every key at once.
-      data: theme.copyWith(
-        dialogTheme: theme.dialogTheme.copyWith(
-          constraints: BoxConstraints(
-            maxWidth: wide ? 56 * em : double.infinity,
-          ),
-        ),
-      ),
-      child: EinkDialogPanel(
-        title: strings.keyboardShortcuts,
-        children: [
-          if (wide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 32,
-              children: [
-                Expanded(child: ShortcutTable(entries.sublist(0, half))),
-                Expanded(child: ShortcutTable(entries.sublist(half))),
-              ],
-            )
-          else
-            ShortcutTable(entries),
-        ],
-      ),
+      constraints: BoxConstraints(maxWidth: wide ? 56 * em : double.infinity),
+      children: [
+        if (wide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 32,
+            children: [
+              Expanded(child: ShortcutTable(entries.sublist(0, half))),
+              Expanded(child: ShortcutTable(entries.sublist(half))),
+            ],
+          )
+        else
+          ShortcutTable(entries),
+      ],
     ),
   );
 }

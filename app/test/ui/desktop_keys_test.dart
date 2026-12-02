@@ -43,31 +43,9 @@ void main() {
         desktopFont: font,
       );
 
-  Future<void> press(
-    WidgetTester tester,
-    LogicalKeyboardKey key, {
-    bool alt = false,
-    bool control = false,
-    bool shift = false,
-  }) async {
-    final modifiers = [
-      if (control) LogicalKeyboardKey.controlLeft,
-      if (alt) LogicalKeyboardKey.altLeft,
-      if (shift) LogicalKeyboardKey.shiftLeft,
-    ];
-    for (final modifier in modifiers) {
-      await tester.sendKeyDownEvent(modifier);
-    }
-    await tester.sendKeyEvent(key);
-    for (final modifier in modifiers.reversed) {
-      await tester.sendKeyUpEvent(modifier);
-    }
-    await tester.pumpAndSettle();
-  }
-
-  EpisodePage? detail(WidgetTester tester) {
-    final page = find.byType(EpisodePage);
-    return page.evaluate().isEmpty ? null : tester.widget<EpisodePage>(page);
+  T? shown<T extends Widget>(WidgetTester tester) {
+    final found = find.byType(T);
+    return found.evaluate().isEmpty ? null : tester.widget<T>(found);
   }
 
   testWidgets('Linux keys control playback, selection, and Back', (
@@ -84,33 +62,34 @@ void main() {
       expect(find.byType(DesktopPlayer), findsOneWidget);
       expect(find.text(l.downloads), findsNothing);
       expect(find.text(l.sleep), findsNothing);
-      expect(detail(tester)?.badge, l.inPlayer);
-      await press(tester, LogicalKeyboardKey.space);
+      expect(shown<EpisodePage>(tester)?.badge, l.inPlayer);
+      await app.press(LogicalKeyboardKey.space);
       expect(player.isPlaying, isTrue);
-      await press(tester, LogicalKeyboardKey.arrowRight);
+      await app.press(LogicalKeyboardKey.arrowRight);
       expect(player.position.value, initial + const Duration(seconds: 30));
-      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await app.press(LogicalKeyboardKey.arrowLeft);
       expect(player.position.value, initial + const Duration(seconds: 15));
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(detail(tester)?.episode.id, first);
-      expect(detail(tester)?.badge, isNull);
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(detail(tester)?.episode.id, 204);
-      await press(tester, LogicalKeyboardKey.arrowUp);
-      expect(detail(tester)?.episode.id, first);
-      await press(tester, LogicalKeyboardKey.escape);
-      expect(detail(tester)?.badge, l.inPlayer);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(shown<EpisodePage>(tester)?.episode.id, first);
+      expect(shown<EpisodePage>(tester)?.badge, isNull);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(shown<EpisodePage>(tester)?.episode.id, 204);
+      await app.press(LogicalKeyboardKey.arrowUp);
+      expect(shown<EpisodePage>(tester)?.episode.id, first);
+      await app.press(LogicalKeyboardKey.escape);
+      expect(shown<EpisodePage>(tester)?.badge, l.inPlayer);
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      for (final key in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        await tester.sendKeyDownEvent(key);
+        await tester.sendKeyRepeatEvent(key);
+        await tester.sendKeyUpEvent(key);
+      }
       await tester.pumpAndSettle();
       expect(player.isPlaying, isFalse);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(detail(tester)?.episode.id, 204);
+      expect(shown<EpisodePage>(tester)?.episode.id, first);
     } finally {
       await app.finish();
     }
@@ -125,16 +104,16 @@ void main() {
     final l = app.strings;
     bool queued(int id) => library.projectedQueue.any((item) => item.id == id);
     try {
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      final id = detail(tester)!.episode.id;
+      await app.press(LogicalKeyboardKey.arrowDown);
+      final id = shown<EpisodePage>(tester)!.episode.id;
       expect(library.stateOf(id).isInProgress, isTrue);
 
-      await press(tester, LogicalKeyboardKey.delete);
+      await app.press(LogicalKeyboardKey.delete);
       expect(find.text(l.dismissTitle), findsOneWidget);
       await app.dialog(l.cancel);
       expect(library.stateOf(id).isDismissed, isFalse);
 
-      await press(tester, LogicalKeyboardKey.f10, shift: true);
+      await app.press(LogicalKeyboardKey.f10, shift: true);
       expect(
         find.descendant(
           of: find.byType(EinkDialogPanel),
@@ -145,18 +124,18 @@ void main() {
       await app.dialog(l.close);
 
       expect(queued(id), isFalse);
-      await press(tester, LogicalKeyboardKey.keyQ);
+      await app.press(LogicalKeyboardKey.keyQ);
       expect(queued(id), isTrue);
-      await press(tester, LogicalKeyboardKey.keyQ);
+      await app.press(LogicalKeyboardKey.keyQ);
       expect(queued(id), isFalse);
 
-      await press(tester, LogicalKeyboardKey.enter);
+      await app.press(LogicalKeyboardKey.enter);
       expect(player.current?.id, id);
       expect(player.isPlaying, isTrue);
 
-      await press(tester, LogicalKeyboardKey.keyM);
+      await app.press(LogicalKeyboardKey.keyM);
       expect(library.stateOf(id).isPlayed, isTrue);
-      await press(tester, LogicalKeyboardKey.keyM);
+      await app.press(LogicalKeyboardKey.keyM);
       expect(library.stateOf(id).isPlayed, isFalse);
     } finally {
       await app.finish();
@@ -170,25 +149,25 @@ void main() {
     final library = app.services.library;
     List<int> queue() => [for (final item in library.projectedQueue) item.id];
     try {
-      await press(tester, LogicalKeyboardKey.digit2, alt: true);
+      await app.press(LogicalKeyboardKey.digit2, alt: true);
       expect(find.byType(EpisodeQueue), findsOneWidget);
       final order = queue();
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(detail(tester)?.episode.id, order.first);
-      await press(tester, LogicalKeyboardKey.arrowDown, alt: true);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(shown<EpisodePage>(tester)?.episode.id, order.first);
+      await app.press(LogicalKeyboardKey.arrowDown, alt: true);
       expect(queue(), [order[1], order[0], ...order.skip(2)]);
-      expect(detail(tester)?.episode.id, order.first);
-      await press(tester, LogicalKeyboardKey.arrowUp, alt: true);
+      expect(shown<EpisodePage>(tester)?.episode.id, order.first);
+      await app.press(LogicalKeyboardKey.arrowUp, alt: true);
       expect(queue(), order);
 
-      await press(tester, LogicalKeyboardKey.digit4, alt: true);
+      await app.press(LogicalKeyboardKey.digit4, alt: true);
       expect(find.byType(PodcastList), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.digit3, alt: true);
+      await app.press(LogicalKeyboardKey.digit3, alt: true);
       expect(
         tester.widget<EpisodeList>(find.byType(EpisodeList)).kind,
         EpisodeListKind.newEpisodes,
       );
-      await press(tester, LogicalKeyboardKey.digit1, alt: true);
+      await app.press(LogicalKeyboardKey.digit1, alt: true);
       expect(
         find.byKey(EpisodeRowKey(library.inProgress.first.id)),
         findsOneWidget,
@@ -203,12 +182,7 @@ void main() {
   ) async {
     final app = await open(tester);
     final podcasts = PodcastList.sorted(app.services, 'en');
-    Podcast? about() {
-      final page = find.byType(AboutPodcastPage);
-      return page.evaluate().isEmpty
-          ? null
-          : tester.widget<AboutPodcastPage>(page).podcast;
-    }
+    Podcast? about() => shown<AboutPodcastPage>(tester)?.podcast;
 
     bool selected(int index) =>
         tester
@@ -216,30 +190,30 @@ void main() {
             .selected ==
         true;
     try {
-      await press(tester, LogicalKeyboardKey.digit4, alt: true);
+      await app.press(LogicalKeyboardKey.digit4, alt: true);
       expect(about(), isNull);
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.arrowDown);
       expect(about()?.id, podcasts[1].id);
       expect(selected(1), isTrue);
       expect(selected(0), isFalse);
 
-      await press(tester, LogicalKeyboardKey.enter);
+      await app.press(LogicalKeyboardKey.enter);
       expect(
         find.widgetWithText(EinkHeader, podcasts[1].title),
         findsOneWidget,
       );
       expect(about()?.id, podcasts[1].id);
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      final episode = detail(tester)!.episode;
+      await app.press(LogicalKeyboardKey.arrowDown);
+      final episode = shown<EpisodePage>(tester)!.episode;
       expect(episode.podcastId, podcasts[1].id);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(about()?.id, podcasts[1].id);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(PodcastList), findsOneWidget);
       expect(selected(1), isTrue);
 
-      await press(tester, LogicalKeyboardKey.f10, shift: true);
+      await app.press(LogicalKeyboardKey.f10, shift: true);
       expect(
         find.descendant(
           of: find.byType(EinkDialogPanel),
@@ -263,22 +237,22 @@ void main() {
     );
     bool typing() => tester.widget<TextField>(field).focusNode!.hasFocus;
     try {
-      await press(tester, LogicalKeyboardKey.keyF, control: true);
+      await app.press(LogicalKeyboardKey.keyF, control: true);
       expect(typing(), isTrue);
       await tester.enterText(field, 'poslední');
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      await press(tester, LogicalKeyboardKey.space);
+      await app.press(LogicalKeyboardKey.space);
       expect(app.services.player.isPlaying, isFalse);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.arrowDown);
       expect(typing(), isFalse);
-      expect(detail(tester)?.badge, isNull);
-      final first = detail(tester)!.episode.id;
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(detail(tester)!.episode.id, isNot(first));
-      await press(tester, LogicalKeyboardKey.escape);
-      expect(detail(tester)?.badge, app.strings.inPlayer);
-      await press(tester, LogicalKeyboardKey.escape);
+      expect(shown<EpisodePage>(tester)?.badge, isNull);
+      final first = shown<EpisodePage>(tester)!.episode.id;
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(shown<EpisodePage>(tester)!.episode.id, isNot(first));
+      await app.press(LogicalKeyboardKey.escape);
+      expect(shown<EpisodePage>(tester)?.badge, app.strings.inPlayer);
+      await app.press(LogicalKeyboardKey.escape);
       expect(field, findsNothing);
     } finally {
       await app.finish();
@@ -291,13 +265,13 @@ void main() {
     final app = await open(tester);
     final l = app.strings;
     try {
-      await press(tester, LogicalKeyboardKey.f1);
+      await app.press(LogicalKeyboardKey.f1);
       expect(find.byType(ShortcutTable), findsNWidgets(2));
       expect(find.text('Ctrl+Q'), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(ShortcutTable), findsNothing);
 
-      await press(tester, LogicalKeyboardKey.f10);
+      await app.press(LogicalKeyboardKey.f10);
       final add = find.widgetWithText(MenuItemButton, l.addPodcast);
       expect(add, findsOneWidget);
       final focused = FocusManager.instance.primaryFocus!.context!;
@@ -305,21 +279,52 @@ void main() {
         focused.findAncestorWidgetOfExactType<MenuItemButton>(),
         same(tester.widget<MenuItemButton>(add)),
       );
-      await press(tester, LogicalKeyboardKey.f10);
+      await app.press(LogicalKeyboardKey.f10);
       expect(add, findsNothing);
 
-      await press(tester, LogicalKeyboardKey.keyN, control: true);
+      await app.press(LogicalKeyboardKey.keyN, control: true);
       expect(find.byType(AddPodcastPage), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(AddPodcastPage), findsNothing);
 
-      await press(tester, LogicalKeyboardKey.comma, control: true);
+      await app.press(LogicalKeyboardKey.comma, control: true);
       expect(find.byType(SettingsPage), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(SettingsPage), findsNothing);
 
-      await press(tester, LogicalKeyboardKey.keyQ, control: true);
+      await app.press(LogicalKeyboardKey.keyQ, control: true);
       expect(binding.exits, [AppExitType.cancelable]);
+    } finally {
+      await app.finish();
+    }
+  });
+
+  testWidgets('a podcast added from Settings takes the arrows', (tester) async {
+    final app = await open(tester, size: paperlikeSize);
+    final library = app.services.library;
+    final podcast = library.podcasts.first;
+    final first = library.episodesOf(podcast.id).first;
+    final page = find.byType(AddPodcastPage);
+    try {
+      await app.press(LogicalKeyboardKey.comma, control: true);
+      await app.press(LogicalKeyboardKey.keyN, control: true);
+      await tester.enterText(
+        find.descendant(of: page, matching: find.byType(TextField)).last,
+        podcast.feedUrl,
+      );
+      await app.tap(
+        find.descendant(
+          of: page,
+          matching: find.widgetWithText(EinkButton, app.strings.addPodcast),
+        ),
+        within: page,
+      );
+      expect(find.widgetWithText(EinkHeader, podcast.title), findsOneWidget);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(
+        tester.widget<EinkRow>(find.byKey(EpisodeRowKey(first.id))).selected,
+        isTrue,
+      );
     } finally {
       await app.finish();
     }
@@ -337,30 +342,30 @@ void main() {
     try {
       expect(find.byType(DesktopHeader), findsNothing);
       expect(find.byType(MiniPlayer), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.arrowDown);
       expect(selected(), isTrue);
       expect(find.byType(EpisodePage), findsNothing);
-      await press(tester, LogicalKeyboardKey.enter);
-      expect(detail(tester)?.episode.id, second.id);
-      expect(detail(tester)?.desktopPanel, isFalse);
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.enter);
+      expect(shown<EpisodePage>(tester)?.episode.id, second.id);
+      expect(shown<EpisodePage>(tester)?.desktopPanel, isFalse);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(EpisodePage), findsNothing);
       expect(selected(), isTrue);
 
-      await press(tester, LogicalKeyboardKey.f1);
+      await app.press(LogicalKeyboardKey.f1);
       expect(find.byType(ShortcutTable), findsOneWidget);
       expect(find.text('F10'), findsNothing);
       expect(
         tester.getSize(find.byType(ShortcutTable)).width,
         greaterThan(600),
       );
-      await press(tester, LogicalKeyboardKey.escape);
+      await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(ShortcutTable), findsNothing);
 
-      await press(tester, LogicalKeyboardKey.f10);
+      await app.press(LogicalKeyboardKey.f10);
       expect(find.byType(MenuItemButton), findsNothing);
-      await press(tester, LogicalKeyboardKey.digit2, alt: true);
+      await app.press(LogicalKeyboardKey.digit2, alt: true);
       expect(find.byType(EpisodeQueue), findsOneWidget);
     } finally {
       await app.finish();

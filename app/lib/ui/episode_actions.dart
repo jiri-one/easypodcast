@@ -72,8 +72,9 @@ class EpisodeActions {
     final strings = context.strings;
     final id = episode.id;
     final state = _library.stateOf(id);
-    final queue = _library.projectedQueue;
-    final queueIndex = queue.indexWhere((item) => item.id == id);
+    final queueIndex = _library.projectedQueue.indexWhere(
+      (item) => item.id == id,
+    );
     final queued = queueIndex >= 0;
     return [
       EpisodeAction(
@@ -98,22 +99,13 @@ class EpisodeActions {
         (_) => toggleQueue(),
         alternatives: [strings.removeFromQueue, strings.addToQueue],
       ),
-      if (queueMoves && queued && !_library.queueSaving) ...[
-        if (queueIndex > 0)
-          EpisodeAction(
-            strings.moveQueueUp,
-            (_) => _changeQueue(() => _library.moveInQueue(id, queueIndex - 1)),
-          ),
-        if (queueIndex < queue.length - 1)
-          EpisodeAction(
-            strings.moveQueueDown,
-            (_) => _changeQueue(() => _library.moveInQueue(id, queueIndex + 1)),
-          ),
-        if (queueIndex > 0)
-          EpisodeAction(
-            strings.moveQueueFirst,
-            (_) => _changeQueue(() => _library.moveInQueue(id, 0)),
-          ),
+      if (queueMoves) ...[
+        if (queueMove(-1) case final up?)
+          EpisodeAction(strings.moveQueueUp, (_) => up()),
+        if (queueMove(1) case final down?)
+          EpisodeAction(strings.moveQueueDown, (_) => down()),
+        if (queueMove(-queueIndex) case final first? when queueIndex > 0)
+          EpisodeAction(strings.moveQueueFirst, (_) => first()),
       ],
       EpisodeAction(
         state.isPlayed ? strings.markUnplayed : strings.markPlayed,
@@ -170,11 +162,25 @@ class EpisodeActions {
     if (selected != null && context.mounted) await selected.run(context);
   }
 
-  Future<void> toggleQueue() async {
-    if (_library.queueSaving) return;
+  Future<void> toggleQueue() {
     final id = episode.id;
     final queued = _library.projectedQueue.any((item) => item.id == id);
-    await (queued ? _library.dequeue(id) : _library.enqueue(id));
+    return _changeQueue(
+      () => queued ? _library.dequeue(id) : _library.enqueue(id),
+    );
+  }
+
+  Future<void> Function()? queueMove(int delta) {
+    final queue = _library.projectedQueue;
+    final index = queue.indexWhere((item) => item.id == episode.id);
+    final target = index + delta;
+    if (_library.queueSaving ||
+        index < 0 ||
+        target < 0 ||
+        target >= queue.length) {
+      return null;
+    }
+    return () => _changeQueue(() => _library.moveInQueue(episode.id, target));
   }
 
   Future<void> togglePlayed() => _library.stateOf(episode.id).isPlayed
@@ -265,6 +271,7 @@ class EpisodeActions {
   }
 
   Future<void> dismiss(BuildContext context) async {
+    if (_library.stateOf(episode.id).isFinished) return;
     final strings = context.strings;
     final position = _currentPosition();
     final file = _hasFile(episode.id);

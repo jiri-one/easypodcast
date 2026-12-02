@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../core/player.dart';
 import '../core/sync.dart';
+import '../l10n/app_localizations.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
@@ -33,8 +34,6 @@ class MiniPlayer extends StatelessWidget {
     if (episode == null) return problem ?? const SizedBox.shrink();
     final strings = context.strings;
     final playing = playback.playing(episode.id);
-    final checking =
-        !playing && playback.services.player.checkingPosition != null;
     final playPause = FilledButton(
       onPressed: () => playback.toggle(),
       style: const ButtonStyle(
@@ -88,11 +87,8 @@ class MiniPlayer extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              checking
-                                  ? strings.checkingPosition
-                                  : !playing && playback.loading(episode.id)
-                                  ? strings.loadingPlayback
-                                  : episode.title,
+                              _waitingText(strings, playback, episode) ??
+                                  episode.title,
                               style: buttonLabelStyle.merge(underlineStyle),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -379,6 +375,29 @@ class PlayerPage extends StatelessWidget {
   }
 }
 
+class CoverHeading extends StatelessWidget {
+  const CoverHeading({super.key, required this.urls, required this.child});
+
+  final List<String> urls;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => urls.isEmpty
+      ? child
+      : Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 16,
+          children: [
+            SizedBox.square(
+              dimension: MediaQuery.textScalerOf(context)
+                  .scale(einkBodyFontSize * 6),
+              child: CoverArt(urls: urls),
+            ),
+            Expanded(child: child),
+          ],
+        );
+}
+
 class CoverArt extends StatelessWidget {
   const CoverArt({super.key, required this.urls, this.bottomGap = 0});
 
@@ -454,6 +473,18 @@ class _SkipControl extends StatelessWidget {
       ),
     );
   }
+}
+
+String? _waitingText(
+  AppLocalizations strings,
+  PlaybackActions playback,
+  Episode episode,
+) {
+  if (playback.playing(episode.id)) return null;
+  if (playback.services.player.checkingPosition != null) {
+    return strings.checkingPosition;
+  }
+  return playback.loading(episode.id) ? strings.loadingPlayback : null;
 }
 
 String playLabel(
@@ -535,13 +566,9 @@ class DesktopPlayer extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final em = scaler.scale(einkBodyFontSize);
     final covers = coverUrls(episode, podcast);
-    final status = episode == null || playing
+    final status = episode == null
         ? null
-        : services.player.checkingPosition != null
-        ? strings.checkingPosition
-        : playback.loading(episode.id)
-        ? strings.loadingPlayback
-        : null;
+        : _waitingText(strings, playback, episode);
     Widget button(
       String label,
       String tooltip, {
@@ -564,13 +591,13 @@ class DesktopPlayer extends StatelessWidget {
     final buttons = [
       button(
         strings.skipBackValue(settings.skipBackSeconds),
-        '${strings.skipBack} (←)',
+        withKeys(strings.skipBack, '←'),
         icon: Icons.fast_rewind,
         onPressed: episode == null ? null : playback.skipBack,
       ),
       button(
         playing ? strings.pause : strings.play,
-        '${strings.shortcutPlayPause} (${strings.keySpace})',
+        withKeys(strings.shortcutPlayPause, strings.keySpace),
         icon: playing ? Icons.pause : Icons.play_arrow,
         primary: true,
         alternatives: [strings.play, strings.pause],
@@ -578,7 +605,7 @@ class DesktopPlayer extends StatelessWidget {
       ),
       button(
         strings.skipForwardValue(settings.skipForwardSeconds),
-        '${strings.skipForward} (→)',
+        withKeys(strings.skipForward, '→'),
         icon: Icons.fast_forward,
         onPressed: episode == null ? null : playback.skipForward,
       ),

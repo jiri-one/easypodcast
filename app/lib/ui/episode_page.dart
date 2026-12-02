@@ -172,20 +172,7 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
-          child: covers.isEmpty
-              ? heading
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 16,
-                  children: [
-                    SizedBox.square(
-                      dimension: MediaQuery.textScalerOf(context)
-                          .scale(einkBodyFontSize * 6),
-                      child: CoverArt(urls: covers),
-                    ),
-                    Expanded(child: heading),
-                  ],
-                ),
+          child: CoverHeading(urls: covers, child: heading),
         ),
         SizedBox(height: desktop ? 16 : 10),
         Padding(

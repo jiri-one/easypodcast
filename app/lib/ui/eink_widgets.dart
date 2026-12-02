@@ -50,6 +50,8 @@ mixin ActionTapGuard<T extends StatefulWidget> on State<T> {
   }
 }
 
+String withKeys(String label, String keys) => '$label ($keys)';
+
 const headingStyle = TextStyle(
   fontSize: 22,
   height: 1.2,
@@ -510,12 +512,14 @@ class EinkDialogPanel extends StatelessWidget {
     this.message,
     this.children = const [],
     this.actions,
+    this.constraints,
   });
 
   final String title;
   final String? message;
   final List<Widget> children;
   final List<Widget>? actions;
+  final BoxConstraints? constraints;
 
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
@@ -530,6 +534,7 @@ class EinkDialogPanel extends StatelessWidget {
             ? const Alignment(0, -0.6)
             : Alignment.center,
         insetAnimationDuration: Duration.zero,
+        constraints: constraints,
         child: Semantics(
           scopesRoute: true,
           namesRoute: true,

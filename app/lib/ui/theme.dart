@@ -37,26 +37,31 @@ const _inputBorder = OutlineInputBorder(
   borderRadius: BorderRadius.all(Radius.circular(8)),
 );
 
-ButtonStyle choiceButtonStyle({required bool selected}) =>
-    _choiceStyle((_) => selected);
-
-ButtonStyle _choiceStyle(bool Function(Set<WidgetState>) isSelected) =>
-    _buttons.copyWith(
-      backgroundColor: WidgetStateProperty.resolveWith(
-        (states) => isSelected(states) ? Colors.black : Colors.white,
-      ),
-      foregroundColor: WidgetStateProperty.resolveWith(
-        (states) => isSelected(states) ? Colors.white : Colors.black,
-      ),
-      side: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? BorderSide(
-                color: isSelected(states) ? Colors.white : Colors.black,
-                width: 3,
-              )
-            : _border,
-      ),
+ButtonStyle choiceButtonStyle({required bool selected, bool outlined = true}) =>
+    _choiceStyle(
+      (_) => selected,
+      resting: outlined ? _border : BorderSide.none,
     );
+
+ButtonStyle _choiceStyle(
+  bool Function(Set<WidgetState>) isSelected, {
+  BorderSide resting = _border,
+}) => _buttons.copyWith(
+  backgroundColor: WidgetStateProperty.resolveWith(
+    (states) => isSelected(states) ? Colors.black : Colors.white,
+  ),
+  foregroundColor: WidgetStateProperty.resolveWith(
+    (states) => isSelected(states) ? Colors.white : Colors.black,
+  ),
+  side: WidgetStateProperty.resolveWith(
+    (states) => states.contains(WidgetState.focused)
+        ? BorderSide(
+            color: isSelected(states) ? Colors.white : Colors.black,
+            width: 3,
+          )
+        : resting,
+  ),
+);
 
 ThemeData einkTheme({String? fontFamily}) {
   final textButton = _buttons.copyWith(

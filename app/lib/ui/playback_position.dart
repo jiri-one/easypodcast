@@ -8,7 +8,6 @@ import '../core/models.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
 import 'playback_actions.dart';
-import 'theme.dart';
 
 class PlaybackPositionView extends StatefulWidget {
   const PlaybackPositionView({
@@ -264,17 +263,12 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
           : '−${positionText(remaining, padMinutes: true)}';
       if (widget.inline) {
         // Each time keeps the width of its longest value, so the track stays put.
-        final longest = known ? positionText(duration, padMinutes: true) : null;
-        Widget time(String text, String? widest, {Key? key}) => Stack(
+        final longest = known ? positionText(duration, padMinutes: true) : '';
+        Widget time(String text, String widest, {Key? key}) => IndexedStack(
           alignment: AlignmentDirectional.centerEnd,
+          index: 1,
           children: [
-            if (widest != null)
-              ExcludeSemantics(
-                child: Opacity(
-                  opacity: 0,
-                  child: Text(widest, style: _inlineTimeStyle),
-                ),
-              ),
+            Text(widest, style: _inlineTimeStyle),
             Text(text, key: key, style: _inlineTimeStyle),
           ],
         );
@@ -283,7 +277,7 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
           children: [
             time(position, longest, key: PlaybackTimeline.positionKey),
             Expanded(child: track),
-            time(left, longest == null ? null : '−$longest'),
+            time(left, known ? '−$longest' : ''),
           ],
         );
       }
@@ -312,10 +306,8 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
   );
 }
 
-const _inlineTimeStyle = TextStyle(
-  fontSize: einkBodyFontSize,
-  height: 1.25,
-  fontFeatures: [FontFeature.tabularFigures()],
+final _inlineTimeStyle = detailStyle.copyWith(
+  fontFeatures: const [FontFeature.tabularFigures()],
 );
 
 class _SeekTrack extends CustomPainter {

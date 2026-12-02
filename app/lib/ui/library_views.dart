@@ -607,7 +607,7 @@ class PodcastList extends StatelessWidget {
           leading: PodcastThumbnail(podcast.imageUrl),
           topAligned: true,
           desktop: desktop,
-          selected: selectedId == null ? null : podcast.id == selectedId,
+          selected: desktop ? podcast.id == selectedId : null,
           onPressed: () => onOpen(podcast),
           details: [
             Text(

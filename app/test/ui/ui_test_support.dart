@@ -234,6 +234,27 @@ class UiHarness {
     await tester.pumpAndSettle();
   }
 
+  Future<void> press(
+    LogicalKeyboardKey key, {
+    bool alt = false,
+    bool control = false,
+    bool shift = false,
+  }) async {
+    final modifiers = [
+      if (control) LogicalKeyboardKey.controlLeft,
+      if (alt) LogicalKeyboardKey.altLeft,
+      if (shift) LogicalKeyboardKey.shiftLeft,
+    ];
+    for (final modifier in modifiers) {
+      await tester.sendKeyDownEvent(modifier);
+    }
+    await tester.sendKeyEvent(key);
+    for (final modifier in modifiers.reversed) {
+      await tester.sendKeyUpEvent(modifier);
+    }
+    await tester.pumpAndSettle();
+  }
+
   Future<void> mini(String label) => tap(
     find.descendant(of: find.byType(MiniPlayer), matching: find.text(label)),
   );
@@ -546,8 +567,7 @@ Future<void> tourDesktop(
   await visit('pc-search');
   await app.section(LibrarySection.podcasts);
   await visit('pc-podcasts');
-  await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-  await tester.pumpAndSettle();
+  await app.press(LogicalKeyboardKey.arrowDown);
   await visit('pc-podcast-preview');
   await app.row(l.addPodcast);
   await visit('pc-add');
@@ -584,19 +604,13 @@ Future<void> tourDesktop(
 
 Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
   final l = app.strings;
-  final tester = app.tester;
-  Future<void> key(LogicalKeyboardKey key) async {
-    await tester.sendKeyEvent(key);
-    await tester.pumpAndSettle();
-  }
-
   await visit('narrow-home');
-  await key(LogicalKeyboardKey.arrowDown);
-  await key(LogicalKeyboardKey.arrowDown);
+  await app.press(LogicalKeyboardKey.arrowDown);
+  await app.press(LogicalKeyboardKey.arrowDown);
   await visit('narrow-cursor');
-  await key(LogicalKeyboardKey.enter);
+  await app.press(LogicalKeyboardKey.enter);
   await visit('narrow-episode');
-  await key(LogicalKeyboardKey.escape);
+  await app.press(LogicalKeyboardKey.escape);
   await app.mini(l.play);
   await app.mini(app.episode(101));
   await visit('narrow-player');
@@ -613,7 +627,7 @@ Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
   await app.section(LibrarySection.settings);
   await visit('narrow-settings');
   await app.back();
-  await key(LogicalKeyboardKey.f1);
+  await app.press(LogicalKeyboardKey.f1);
   await visit('narrow-shortcuts');
   await app.dialog(l.close);
 }

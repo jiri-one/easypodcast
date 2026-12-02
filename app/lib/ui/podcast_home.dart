@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../core/services.dart';
+import '../l10n/app_localizations.dart';
 import 'account_pages.dart';
 import 'app_root.dart';
 import 'desktop_views.dart';
@@ -223,13 +224,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
     _rowMenuOpen = true;
     try {
       await _guarded(
-        () => EpisodeActions(episode: episode, playback: _playback).showMenu(
-          context,
-          queueMoves:
-              _section == LibrarySection.queue &&
-              _podcastPage == null &&
-              _settingsPage == null,
-        ),
+        () => EpisodeActions(
+          episode: episode,
+          playback: _playback,
+        ).showMenu(context, queueMoves: _sectionInView == LibrarySection.queue),
       );
     } finally {
       _rowMenuOpen = false;
@@ -315,30 +313,19 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  bool get _listInView {
-    if (_settingsPage != null || _menuOpen) return false;
-    if (_wide) return true;
-    final top = _pages.lastOrNull;
-    return top == null || top.screen == _Screen.podcast;
-  }
+  _Page? get _listPage =>
+      _wide ? _settingsPage ?? _podcastPage : _pages.lastOrNull;
 
-  int? get _listPodcastId {
-    if (_wide) return _podcastPage?.id;
-    final top = _pages.lastOrNull;
-    return top?.screen == _Screen.podcast ? top?.id : null;
-  }
-
-  bool get _podcastsInView =>
-      _listInView &&
-      _listPodcastId == null &&
-      _section == LibrarySection.podcasts;
+  LibrarySection? get _sectionInView =>
+      _listPage == null && !_menuOpen ? _section : null;
 
   List<Episode> _activeEpisodeList() {
-    if (!_listInView) return const [];
-    final podcastId = _listPodcastId;
-    return podcastId == null
-        ? _sectionEpisodes()
-        : _podcastEpisodes(podcastId).episodes;
+    if (_menuOpen) return const [];
+    return switch (_listPage) {
+      null => _sectionEpisodes(),
+      (screen: _Screen.podcast, :final id?) => _podcastEpisodes(id).episodes,
+      _ => const [],
+    };
   }
 
   List<Episode> _sectionEpisodes() {
@@ -358,14 +345,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
   int? get _listSelection => _wide ? _selectedEpisodeId : _episodeCursor;
 
   Podcast? get _cursorPodcast => switch (_podcastCursor) {
-    final int id when _podcastsInView => widget.services.library.podcast(id),
+    final int id when _sectionInView == LibrarySection.podcasts =>
+      widget.services.library.podcast(id),
     _ => null,
   };
 
   Episode? get _currentEpisode {
-    final top = _pages.lastOrNull;
-    if (top?.screen == _Screen.episode) {
-      return widget.services.library.episode(top!.id!);
+    if (_selectedEpisodeId case final id?) {
+      return widget.services.library.episode(id);
     }
     if (_wide || _episodeCursor == null) return null;
     return _activeEpisodeList()
@@ -411,7 +398,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     ..ensureVisualUpdate();
 
   VoidCallback? _moveAction(int delta) {
-    if (_podcastsInView) {
+    if (_sectionInView == LibrarySection.podcasts) {
       final podcasts = PodcastList.sorted(
         widget.services,
         context.strings.localeName,
@@ -433,13 +420,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final episodes = _activeEpisodeList();
     if (episodes.isEmpty) return null;
     return () {
-      final wide = _wide;
       final current = _listSelection;
       final index = episodes.indexWhere((episode) => episode.id == current);
       final target = episodes[(index + delta).clamp(0, episodes.length - 1)];
       _focusLists();
       if (target.id != current) {
-        if (wide) {
+        if (_wide) {
           _openEpisode(target);
         } else {
           setState(() => _episodeCursor = target.id);
@@ -450,36 +436,29 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   VoidCallback? _queueMoveAction(int delta) {
-    final library = widget.services.library;
+    if (_sectionInView != LibrarySection.queue) return null;
     final episode = _currentEpisode;
-    if (episode == null ||
-        !_listInView ||
-        _listPodcastId != null ||
-        _section != LibrarySection.queue ||
-        library.queueSaving) {
-      return null;
-    }
-    final queue = library.projectedQueue;
-    final index = queue.indexWhere((item) => item.id == episode.id);
-    final target = index + delta;
-    if (index < 0 || target < 0 || target >= queue.length) return null;
+    if (episode == null) return null;
+    final move = EpisodeActions(
+      episode: episode,
+      playback: _playback,
+    ).queueMove(delta);
+    if (move == null) return null;
     return () {
-      unawaited(_guarded(() => library.moveInQueue(episode.id, target)));
+      unawaited(_guarded(move));
       _reveal(EpisodeRowKey(episode.id), delta);
     };
   }
 
   VoidCallback? _enterAction() {
-    final top = _pages.lastOrNull;
-    if (top?.screen == _Screen.episode) {
-      final episode = widget.services.library.episode(top!.id!);
+    final episode = _currentEpisode;
+    if (_selectedEpisodeId != null) {
       return episode == null
           ? null
           : () => unawaited(_playback.toggle(episode));
     }
     if (_cursorPodcast case final podcast?) return () => _openPodcast(podcast);
-    if (_currentEpisode case final episode?) return () => _openEpisode(episode);
-    return null;
+    return episode == null ? null : () => _openEpisode(episode);
   }
 
   VoidCallback? _episodeAction(Future<void> Function(EpisodeActions) action) {
@@ -510,16 +489,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
     }
     final action = _keyAction(event);
     if (action == null) return KeyEventResult.ignored;
-    // A held key repeats only moves, so Space or Q cannot flip back and forth.
-    const repeating = [
-      LogicalKeyboardKey.arrowUp,
-      LogicalKeyboardKey.arrowDown,
-      LogicalKeyboardKey.arrowLeft,
-      LogicalKeyboardKey.arrowRight,
-    ];
-    if (event is! KeyRepeatEvent || repeating.contains(event.logicalKey)) {
-      action();
-    }
+    // A held key acts once: repeats would flip toggles and open a page per row.
+    if (event is KeyDownEvent) action();
     return KeyEventResult.handled;
   }
 
@@ -538,19 +509,16 @@ class _LibraryHomeState extends State<_LibraryHome> {
     ).accepts(event, keyboard);
 
     if (pressed(LogicalKeyboardKey.escape)) return _atHome ? null : _back;
-    if (pressed(LogicalKeyboardKey.keyQ, control: true)) return _quit;
-    if (pressed(LogicalKeyboardKey.f1)) return _showShortcuts;
+    for (final item in _menuItems(context.strings)) {
+      if (item.shortcut?.accepts(event, keyboard) ?? false) {
+        return item.onPressed;
+      }
+    }
     if (pressed(LogicalKeyboardKey.f5) ||
         pressed(LogicalKeyboardKey.keyR, control: true)) {
       return _refreshAll;
     }
     if (pressed(LogicalKeyboardKey.keyF, control: true)) return _openSearch;
-    if (pressed(LogicalKeyboardKey.keyN, control: true)) {
-      return () => _openAddPodcast('');
-    }
-    if (pressed(LogicalKeyboardKey.comma, control: true)) {
-      return () => _switchList(LibrarySection.settings);
-    }
     if (_wide && pressed(LogicalKeyboardKey.f10)) {
       return () => toggleMenu(_menu, _menuFirstItem);
     }
@@ -600,11 +568,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
       return _episodeAction((actions) => actions.togglePlayed());
     }
     if (pressed(LogicalKeyboardKey.delete)) {
-      final episode = _currentEpisode;
-      if (episode == null ||
-          widget.services.library.stateOf(episode.id).isFinished) {
-        return null;
-      }
       return _episodeAction((actions) => actions.dismiss(context));
     }
     if (pressed(LogicalKeyboardKey.f10, shift: true) ||
@@ -744,9 +707,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   Widget _desktopBody(BuildContext context) {
-    final podcast = _podcastPage;
-    final settings = _settingsPage;
-    final listPage = settings ?? podcast;
+    final listPage = _listPage;
     final last = _pages.lastOrNull;
     final detail = last == listPage ? null : last;
     final width = MediaQuery.sizeOf(context).width;
@@ -804,7 +765,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final strings = context.strings;
     final searching =
         _settingsPage == null && _section == LibrarySection.search;
-    final progress = _refresh.total > 0 ? _refresh.done / _refresh.total : null;
     final failed = _refresh.failedFor(null);
     final status = failed
         ? strings.refreshFailedShort
@@ -822,9 +782,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                 : detailStyle,
           ),
         HeaderIconButton(
-          icon: _refresh.running
-              ? ProgressRing(progress ?? 0)
-              : const Icon(Icons.refresh),
+          icon: _refreshIcon,
           tooltip: withKeys(strings.refreshAll, 'F5'),
           onPressed: _refreshAll,
         ),
@@ -839,68 +797,59 @@ class _LibraryHomeState extends State<_LibraryHome> {
         DesktopMenu(
           controller: _menu,
           firstItem: _menuFirstItem,
-          items: [
-            (
-              label: strings.addPodcast,
-              icon: Icons.add,
-              shortcut: const SingleActivator(
-                LogicalKeyboardKey.keyN,
-                control: true,
-              ),
-              onPressed: () => _openAddPodcast(''),
-            ),
-            (
-              label: strings.settings,
-              icon: Icons.settings_outlined,
-              shortcut: const SingleActivator(
-                LogicalKeyboardKey.comma,
-                control: true,
-              ),
-              onPressed: () => _switchList(LibrarySection.settings),
-            ),
-            (
-              label: strings.feedStatus,
-              icon: Icons.rss_feed,
-              shortcut: null,
-              onPressed: () => _open(_Screen.feeds),
-            ),
-            (
-              label: strings.opml,
-              icon: Icons.import_export,
-              shortcut: null,
-              onPressed: () => _open(_Screen.opml),
-            ),
-            (
-              label: strings.keyboardShortcuts,
-              icon: Icons.keyboard_outlined,
-              shortcut: const SingleActivator(LogicalKeyboardKey.f1),
-              onPressed: _showShortcuts,
-            ),
-            (
-              label: strings.quit,
-              icon: Icons.logout,
-              shortcut: const SingleActivator(
-                LogicalKeyboardKey.keyQ,
-                control: true,
-              ),
-              onPressed: _quit,
-            ),
-          ],
+          items: _menuItems(strings),
         ),
       ],
     );
   }
 
+  List<DesktopMenuItem> _menuItems(AppLocalizations strings) => [
+    (
+      label: strings.addPodcast,
+      icon: Icons.add,
+      shortcut: const SingleActivator(LogicalKeyboardKey.keyN, control: true),
+      onPressed: () => _openAddPodcast(''),
+    ),
+    (
+      label: strings.settings,
+      icon: Icons.settings_outlined,
+      shortcut: const SingleActivator(LogicalKeyboardKey.comma, control: true),
+      onPressed: () => _switchList(LibrarySection.settings),
+    ),
+    (
+      label: strings.feedStatus,
+      icon: Icons.rss_feed,
+      shortcut: null,
+      onPressed: () => _open(_Screen.feeds),
+    ),
+    (
+      label: strings.opml,
+      icon: Icons.import_export,
+      shortcut: null,
+      onPressed: () => _open(_Screen.opml),
+    ),
+    (
+      label: strings.keyboardShortcuts,
+      icon: Icons.keyboard_outlined,
+      shortcut: const SingleActivator(LogicalKeyboardKey.f1),
+      onPressed: _showShortcuts,
+    ),
+    (
+      label: strings.quit,
+      icon: Icons.logout,
+      shortcut: const SingleActivator(LogicalKeyboardKey.keyQ, control: true),
+      onPressed: _quit,
+    ),
+  ];
+
   Widget _detailPane(BuildContext context, _Page? detail, _Page? listPage) {
     if (detail != null) {
-      if (detail.screen == _Screen.episode) {
-        return _pageBody(context, detail, panel: true);
-      }
+      if (detail.screen == _Screen.episode) return _pageBody(context, detail);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           EinkHeader(_title(context, detail), onBack: _back),
-          Expanded(child: _pageBody(context, detail, panel: true)),
+          Expanded(child: _pageBody(context, detail)),
         ],
       );
     }
@@ -918,7 +867,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     }
     if (_playback.target case final episode?) {
       return EpisodePage(
-        key: ValueKey(('player', episode.id)),
+        key: ValueKey(episode.id),
         episode: episode,
         playback: _playback,
         desktopPanel: true,
@@ -944,20 +893,17 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final canRefresh =
         podcast?.subscribed == true ||
         (page == null && _section == LibrarySection.newEpisodes);
-    final progress = _refresh.total > 0 ? _refresh.done / _refresh.total : null;
     return EinkHeader(
       page == null ? _section.label(context) : _title(context, page),
       onBack: onBack,
       onMenu: onMenu,
       expanded: expanded,
       subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
-      progress: canRefresh ? progress : null,
+      progress: canRefresh ? _refreshProgress : null,
       actions: [
         if (canRefresh)
           IconButton(
-            icon: _refresh.running
-                ? ProgressRing(progress ?? 0)
-                : const Icon(Icons.refresh),
+            icon: _refreshIcon,
             tooltip: strings.refresh,
             onPressed: () => _refresh.request(podcastId: podcast?.id),
           ),
@@ -970,6 +916,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
       ],
     );
   }
+
+  double? get _refreshProgress =>
+      _refresh.total > 0 ? _refresh.done / _refresh.total : null;
+
+  Widget get _refreshIcon => _refresh.running
+      ? ProgressRing(_refreshProgress ?? 0)
+      : const Icon(Icons.refresh);
 
   String? _refreshSubtitle(BuildContext context, Podcast? podcast) {
     final strings = context.strings;
@@ -1051,7 +1004,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         onMenu: _openPodcastMenu,
         onAdd: () => _openAddPodcast(''),
         desktop: _linux,
-        selectedId: _linux ? _podcastCursor : null,
+        selectedId: _podcastCursor,
       ),
       LibrarySection.search => _searchBody(context),
       LibrarySection.downloads => DownloadsPage(
@@ -1191,7 +1144,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  Widget _pageBody(BuildContext context, _Page page, {bool panel = false}) {
+  Widget _pageBody(BuildContext context, _Page page) {
     final services = widget.services;
     final strings = context.strings;
     final id = page.id;
@@ -1203,7 +1156,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           key: ValueKey(episode.id),
           episode: episode,
           playback: _playback,
-          desktopPanel: panel,
+          desktopPanel: _wide,
         );
       case _Screen.podcast:
         return _podcastBody(context, id!);
@@ -1215,7 +1168,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                 key: ValueKey(id),
                 services: services,
                 podcast: podcast,
-                desktopPanel: panel,
+                desktopPanel: _wide,
               );
       case _Screen.player:
         return PlayerPage(
