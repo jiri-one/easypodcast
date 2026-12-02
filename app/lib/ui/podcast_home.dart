@@ -160,6 +160,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   void _clearCursors() {
     _podcastCursor = null;
     _episodeCursor = null;
+    _selectionRow = null;
   }
 
   void _switchList(LibrarySection section) {
@@ -512,7 +513,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   KeyEventResult _desktopKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent ||
-        _menu.isOpen && event.logicalKey != LogicalKeyboardKey.f10) {
+        _menu.isOpen &&
+            !const SingleActivator(LogicalKeyboardKey.f10)
+                .accepts(event, HardwareKeyboard.instance)) {
       return KeyEventResult.ignored;
     }
     // A held key acts once: repeats would flip toggles and open a page per row.
@@ -769,7 +772,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                           onBack: () => setState(() {
                             if (!_closePodcastSearchOn(listPage)) {
                               _pages.removeRange(
-                                _pages.indexOf(listPage),
+                                _pages.lastIndexOf(listPage),
                                 _pages.length,
                               );
                             }
@@ -795,8 +798,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   Widget _desktopHeader(BuildContext context) {
     final strings = context.strings;
-    final searching =
-        _settingsPage == null && _section == LibrarySection.search;
+    final searching = _sectionInView == LibrarySection.search;
     final failed = _refresh.failedFor(null);
     final status = failed
         ? strings.refreshFailedShort

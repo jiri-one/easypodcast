@@ -108,6 +108,8 @@ void main() {
       final id = shown<EpisodePage>(tester)!.episode.id;
       expect(library.stateOf(id).isInProgress, isTrue);
       expect(find.byTooltip(withKeys(l.addToQueue, 'Q')), findsOneWidget);
+      expect(find.byTooltip(withKeys(l.markPlayed, 'M')), findsOneWidget);
+      expect(find.byTooltip(withKeys(l.dismiss, 'Delete')), findsOneWidget);
 
       await app.press(LogicalKeyboardKey.delete);
       expect(find.text(l.dismissTitle), findsOneWidget);
@@ -135,6 +137,9 @@ void main() {
       expect(player.isPlaying, isTrue);
 
       await app.press(LogicalKeyboardKey.keyM);
+      expect(library.stateOf(id).isPlayed, isTrue);
+      expect(find.byTooltip(withKeys(l.dismiss, 'Delete')), findsNothing);
+      await app.press(LogicalKeyboardKey.delete);
       expect(library.stateOf(id).isPlayed, isTrue);
       await app.press(LogicalKeyboardKey.keyM);
       expect(library.stateOf(id).isPlayed, isFalse);
@@ -171,6 +176,7 @@ void main() {
       for (var i = 0; i < 12; i++) {
         await app.press(LogicalKeyboardKey.arrowDown);
       }
+      expect(opened(), rows()[13]);
       expect(
         find.byKey(EpisodeRowKey(opened()!)).hitTestable(),
         findsOneWidget,
@@ -339,6 +345,16 @@ void main() {
       expect(shown<EpisodePage>(tester)?.badge, app.strings.inPlayer);
       await app.press(LogicalKeyboardKey.escape);
       expect(field, findsNothing);
+
+      final podcast = app.services.library.podcasts.first.title;
+      await app.press(LogicalKeyboardKey.keyF, control: true);
+      await tester.enterText(field, podcast);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await app.tap(find.widgetWithText(EinkRow, podcast).first);
+      expect(field, findsNothing);
+      await app.tap(find.byTooltip(withKeys(app.strings.search, 'Ctrl+F')));
+      expect(tester.widget<TextField>(field).controller!.text, podcast);
     } finally {
       await app.finish();
     }
@@ -362,6 +378,7 @@ void main() {
       await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(ShortcutTable), findsNothing);
 
+      await app.press(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.f10);
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.f10);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.f10);
@@ -373,6 +390,8 @@ void main() {
         focused.findAncestorWidgetOfExactType<MenuItemButton>(),
         same(tester.widget<MenuItemButton>(add)),
       );
+      await app.press(LogicalKeyboardKey.f10, shift: true);
+      expect(find.byType(EinkDialogPanel), findsNothing);
       await app.press(LogicalKeyboardKey.f10);
       expect(add, findsNothing);
       await app.press(LogicalKeyboardKey.f10);
@@ -418,6 +437,8 @@ void main() {
         final first = library.episodesOf(podcast.id).first;
         final page = find.byType(AddPodcastPage);
         try {
+          await app.section(LibrarySection.podcasts);
+          await app.scrollToRow(podcast.title, find.byType(PodcastList));
           await app.press(LogicalKeyboardKey.comma, control: true);
           await app.press(LogicalKeyboardKey.keyN, control: true);
           await tester.enterText(
@@ -442,6 +463,8 @@ void main() {
                 .selected,
             isTrue,
           );
+          await app.tap(find.widgetWithIcon(IconButton, Icons.arrow_back));
+          expect(find.byType(SettingsPage), findsOneWidget);
         } finally {
           await app.finish();
         }

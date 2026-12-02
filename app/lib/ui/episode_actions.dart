@@ -128,7 +128,7 @@ class EpisodeActions {
           state.isDismissed ? (_) => _library.markNew(id) : dismiss,
           alternatives: [strings.markUnplayed, strings.dismiss],
           hidden: state.isPlayed,
-          keys: linuxDesktop && !state.isDismissed ? 'Delete' : null,
+          keys: linuxDesktop && !state.isFinished ? 'Delete' : null,
         ),
       if (downloadsAvailable &&
           (!state.isDismissed || download.status != DownloadStatus.none))
