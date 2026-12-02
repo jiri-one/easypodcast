@@ -88,6 +88,9 @@ void main() {
       expect(resizable(tester), isTrue);
       await app.windowEvent('maximize');
       expect(resizable(tester), isFalse);
+      await app.windowEvent('enter-full-screen');
+      await app.windowEvent('leave-full-screen');
+      expect(resizable(tester), isFalse);
       await app.tap(find.byTooltip(l.restoreWindow));
       expect(app.windowCalls.last, 'unmaximize');
       await app.windowEvent('unmaximize');
