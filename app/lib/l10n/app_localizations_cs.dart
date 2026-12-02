@@ -42,6 +42,12 @@ class AppLocalizationsCs extends AppLocalizations {
   String get changeList => 'Přepnout seznam';
 
   @override
+  String get previousList => 'Předchozí seznam';
+
+  @override
+  String get nextList => 'Další seznam';
+
+  @override
   String get player => 'Přehrávač';
 
   @override

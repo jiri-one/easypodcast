@@ -190,6 +190,11 @@ class _LibraryHomeState extends State<_LibraryHome> {
     if (section == LibrarySection.search) _globalSearch.focus.requestFocus();
   }
 
+  void _stepList(int step) {
+    final list = _section == LibrarySection.search ? _searchOrigin : _section;
+    _switchList(_tabs[(_tabs.indexOf(list) + step) % _tabs.length]);
+  }
+
   void _open(_Screen screen, [int? id]) => setState(() {
     final page = (screen: screen, id: id);
     if (_pages.lastOrNull != page) _pages.add(page);
@@ -547,7 +552,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
         return item.onPressed;
       }
     }
-    if (pressed(LogicalKeyboardKey.f5)) return _refreshAll;
+    if (pressed(LogicalKeyboardKey.f5) ||
+        pressed(LogicalKeyboardKey.keyR, control: true)) {
+      return _refreshAll;
+    }
+    // Layouts put ? on different keys, and GTK reports it with Shift held.
+    if (const CharacterActivator('?', control: true).accepts(event, keyboard)) {
+      return _showShortcuts;
+    }
     if (pressed(LogicalKeyboardKey.keyF, control: true)) return _openSearch;
     if (_wide && pressed(LogicalKeyboardKey.f10)) {
       return () => toggleMenu(_menu, _menuFirstItem);
@@ -559,6 +571,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
         !keyboard.isShiftPressed &&
         !keyboard.isMetaPressed) {
       return () => _switchList(_tabs[tab]);
+    }
+    if (pressed(LogicalKeyboardKey.pageUp, control: true)) {
+      return () => _stepList(-1);
+    }
+    if (pressed(LogicalKeyboardKey.pageDown, control: true)) {
+      return () => _stepList(1);
     }
 
     final focused = FocusManager.instance.primaryFocus;

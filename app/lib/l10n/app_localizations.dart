@@ -159,6 +159,18 @@ abstract class AppLocalizations {
   /// **'Switch list'**
   String get changeList;
 
+  /// No description provided for @previousList.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous list'**
+  String get previousList;
+
+  /// No description provided for @nextList.
+  ///
+  /// In en, this message translates to:
+  /// **'Next list'**
+  String get nextList;
+
   /// No description provided for @player.
   ///
   /// In en, this message translates to:

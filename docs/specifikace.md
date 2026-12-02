@@ -148,13 +148,13 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   Ctrl+Q: přehrávání se pozastaví a pozice se odešle, než se aplikace ukončí.
 - Klávesy v obou rozvrženích: mezerník přehrává a pozastavuje, šipky vlevo a vpravo skáčou,
   nahoru a dolů vybírají v seznamu, Enter otevře vybranou položku a otevřený díl přehraje, Esc
-  vrací zpět, Alt+1 až Alt+4 přepínají seznamy, Q přidá do fronty nebo z ní odebere, M označí
-  díl jako přehraný nebo nepřehraný, Delete ho vyřadí, Alt+šipky ho posouvají ve frontě,
-  Shift+F10 nebo klávesa Menu otevře akce dílu, Ctrl+F hledání, F5 obnoví všechny podcasty,
-  Ctrl+N přidá podcast, Ctrl+, otevře nastavení, F10 nabídku širokého okna, F1 přehled kláves
-  a Ctrl+Q aplikaci ukončí. Při psaní do pole fungují jen Esc, F1, F5, F10, zkratky s Ctrl
-  a Alt+1 až Alt+4; šipka dolů z hledání přejde do výsledků. Popisky tlačítek ukazují jejich
-  klávesy.
+  vrací zpět, Ctrl+Page Up a Ctrl+Page Down přepnou na předchozí nebo další seznam, Alt+1 až
+  Alt+4 přímo na jeden z nich, Q přidá do fronty nebo z ní odebere, M označí díl jako přehraný
+  nebo nepřehraný, Delete ho vyřadí, Alt+šipky ho posouvají ve frontě, Shift+F10 nebo klávesa
+  Menu otevře akce dílu, Ctrl+F hledání, F5 nebo Ctrl+R obnoví všechny podcasty, Ctrl+N přidá
+  podcast, Ctrl+, otevře nastavení, F10 nabídku širokého okna, F1 nebo Ctrl+? přehled kláves a
+  Ctrl+Q aplikaci ukončí. Při psaní do pole fungují jen Esc, F1, F5, F10, zkratky s Ctrl a Alt+1
+  až Alt+4; šipka dolů z hledání přejde do výsledků. Popisky tlačítek ukazují jejich klávesy.
 - Aplikace po spuštění zůstane přihlášená (desktopová verze PinePods se vracela na přihlašovací
   obrazovku, #934).
 - Webová verze: O16.

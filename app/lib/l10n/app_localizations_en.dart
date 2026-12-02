@@ -42,6 +42,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changeList => 'Switch list';
 
   @override
+  String get previousList => 'Previous list';
+
+  @override
+  String get nextList => 'Next list';
+
+  @override
   String get player => 'Player';
 
   @override

@@ -10,6 +10,8 @@
   "downloads": "Stažené",
   "settings": "Nastavení",
   "changeList": "Přepnout seznam",
+  "previousList": "Předchozí seznam",
+  "nextList": "Další seznam",
   "player": "Přehrávač",
   "seekPlayback": "Pozice přehrávání",
   "seekUnavailable": "Pozici teď nejde změnit.",

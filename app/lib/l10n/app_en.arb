@@ -10,6 +10,8 @@
   "downloads": "Downloads",
   "settings": "Settings",
   "changeList": "Switch list",
+  "previousList": "Previous list",
+  "nextList": "Next list",
   "player": "Player",
   "seekPlayback": "Playback position",
   "seekUnavailable": "The playback position can’t be changed yet.",
