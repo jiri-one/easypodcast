@@ -63,6 +63,10 @@ void main() {
           l.pendingChanges(2) + metadataSeparator + l.sendNow,
         );
         expect(pending, findsOneWidget);
+        expect(
+          find.ancestor(of: pending, matching: find.byType(UnderlinedText)),
+          paints..rect(),
+        );
         expect(find.text(l.offline), findsOneWidget);
         setPhase(SyncPhase.error);
         await tester.pumpAndSettle();

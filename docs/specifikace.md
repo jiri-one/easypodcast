@@ -138,10 +138,10 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Okno široké aspoň 42 em (u písma Liberation Sans 18 asi 1150 px) má nahoře lištu se seznamy
   Rozposlouchané, Fronta, Nové díly a Podcasty, časem načtení feedů, obnovením všech podcastů,
   hledáním a nabídkou (přidání podcastu, nastavení, stav feedů, OPML, klávesové zkratky,
-  ukončení). Pod ní je seznam a vedle detail vybraného dílu s obalem. Bez výběru detail ukáže
-  otevřený podcast, jinak podcast pod kurzorem v Podcastech, jinak díl v přehrávači, jinak
-  hlavní klávesy. Dole je lišta přehrávače s časovou osou na jednom řádku. Užší okno (třeba na
-  Paperliku) má rozvržení telefonu.
+  ukončení). Pod ní je seznam a vedle detail vybraného dílu s obalem a akcemi pod sebou ve
+  stejně širokých tlačítkách. Bez výběru detail ukáže otevřený podcast, jinak podcast pod
+  kurzorem v Podcastech, jinak díl v přehrávači, jinak hlavní klávesy. Dole je lišta přehrávače
+  s časovou osou na jednom řádku. Užší okno (třeba na Paperliku) má rozvržení telefonu.
 - Okno nemá systémový titulek: horní lišta aplikace v obou rozvrženích nese tlačítka
   minimalizovat, maximalizovat a zavřít. Za její volné místo nebo nadpis stránky jde okno
   přetáhnout, dvojklik ho maximalizuje a okraje okna mění jeho velikost. Zavření funguje jako

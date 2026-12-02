@@ -71,9 +71,8 @@ class _PlainLinksState extends State<PlainLinks> {
       final recognizer = TapGestureRecognizer()..onTap = () => _open(uri);
       _recognizers.add(recognizer);
       _spans.add(
-        TextSpan(
+        UnderlinedSpan(
           text: text,
-          style: underlineStyle,
           recognizer: recognizer,
           mouseCursor: SystemMouseCursors.click,
         ),
@@ -110,7 +109,7 @@ class _PlainLinksState extends State<PlainLinks> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text.rich(TextSpan(children: _spans), style: widget.style),
+      UnderlinedText.rich(TextSpan(children: _spans), style: widget.style),
       if (_failed) EinkError(context.strings.linkFailed, inset: true),
     ],
   );

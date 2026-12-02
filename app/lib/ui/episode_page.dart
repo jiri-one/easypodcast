@@ -161,10 +161,16 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       ],
     );
     final covers = desktop ? coverUrls(episode, podcast) : const <String>[];
-    final buttons = [
-      for (final action in actions)
-        action.button(() => unawaited(_change(() => action.run(this.context)))),
-    ];
+    final buttons = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: desktop ? 8 : 6,
+      children: [
+        for (final action in actions)
+          action.button(
+            () => unawaited(_change(() => action.run(this.context))),
+          ),
+      ],
+    );
 
     return PageList(
       key: PageStorageKey(('episode', id)),
@@ -178,12 +184,11 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
           child: desktop
-              ? Wrap(spacing: 8, runSpacing: 8, children: buttons)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: buttons,
-                ),
+              ? Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: IntrinsicWidth(child: buttons),
+                )
+              : buttons,
         ),
         if (_error case final String error) EinkError(error, inset: true),
         Padding(

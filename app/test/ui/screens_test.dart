@@ -52,6 +52,17 @@ void main() {
           final loggedIn = app.services.sync.isLoggedIn;
           final mini = find.byType(MiniPlayer);
           if (wide) {
+            final actions = find.descendant(
+              of: find.byType(EpisodePage),
+              matching: find.byType(EinkButton),
+            );
+            for (var i = 1; i < actions.evaluate().length; i++) {
+              final above = tester.getRect(actions.at(i - 1));
+              final rect = tester.getRect(actions.at(i));
+              expect(rect.left, above.left, reason: name);
+              expect(rect.width, above.width, reason: name);
+              expect(rect.top, greaterThan(above.bottom), reason: name);
+            }
             expect(mini, findsNothing, reason: name);
             expect(
               find.byType(DesktopPlayer),
@@ -606,6 +617,7 @@ void _checkTextLayout(String screen) {
       ),
       reason: reason,
     );
+    expect(_fontUnderline(paragraph.text), isFalse, reason: reason);
   }
   expect(
     find.descendant(of: find.byType(FittedBox), matching: find.byType(Text)),
@@ -613,6 +625,11 @@ void _checkTextLayout(String screen) {
     reason: screen,
   );
 }
+
+// It cuts through the letters; UnderlinedText draws below them.
+bool _fontUnderline(InlineSpan span) =>
+    span.style?.decoration?.contains(TextDecoration.underline) == true ||
+    span is TextSpan && (span.children?.any(_fontUnderline) ?? false);
 
 Future<UiHarness> _phone(
   WidgetTester tester, {

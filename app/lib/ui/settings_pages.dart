@@ -302,13 +302,11 @@ class ServerStatusLine extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               padding: WidgetStatePropertyAll(EdgeInsets.zero),
             ),
-            child: Text.rich(
+            child: UnderlinedText.rich(
               TextSpan(
                 text:
                     strings.pendingChanges(status.pending) + metadataSeparator,
-                children: [
-                  TextSpan(text: strings.sendNow, style: underlineStyle),
-                ],
+                children: [UnderlinedSpan(text: strings.sendNow)],
               ),
               style: detailStyle,
             ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart' show DragToMoveArea;
@@ -82,7 +83,105 @@ const buttonLabelStyle = TextStyle(
   height: 1.2,
   fontWeight: FontWeight.w400,
 );
-const underlineStyle = TextStyle(decoration: TextDecoration.underline);
+
+class UnderlinedSpan extends TextSpan {
+  const UnderlinedSpan({
+    required String super.text,
+    super.recognizer,
+    super.mouseCursor,
+  });
+}
+
+/// Underlines its [UnderlinedSpan]s at the descender line, where the font's
+/// own underline would cut through the letters.
+class UnderlinedText extends StatelessWidget {
+  UnderlinedText(
+    String text, {
+    super.key,
+    this.style,
+    this.maxLines,
+    this.overflow,
+  }) : span = UnderlinedSpan(text: text);
+
+  const UnderlinedText.rich(
+    this.span, {
+    super.key,
+    this.style,
+    this.maxLines,
+    this.overflow,
+  });
+
+  final InlineSpan span;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  Widget build(BuildContext context) => _Underlines(
+    child: Text.rich(
+      span,
+      style: style,
+      maxLines: maxLines,
+      overflow: overflow,
+    ),
+  );
+}
+
+class _Underlines extends SingleChildRenderObjectWidget {
+  const _Underlines({required Text super.child});
+
+  @override
+  RenderProxyBox createRenderObject(BuildContext context) =>
+      _RenderUnderlines();
+}
+
+class _RenderUnderlines extends RenderProxyBox {
+  static final _word = RegExp(r'\S+');
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final paragraph = child! as RenderParagraph;
+    final style = paragraph.text.style!;
+    final thickness = paragraph.textScaler.scale(style.fontSize!) / 16;
+    final paint = Paint()..color = style.color!;
+    var start = 0;
+    paragraph.text.visitChildren((span) {
+      if (span is UnderlinedSpan) {
+        TextSelection range(int from, int to) =>
+            TextSelection(baseOffset: start + from, extentOffset: start + to);
+        final boxes = [
+          // Word by word, so the space where a line wraps stays bare.
+          for (final word in _word.allMatches(span.text!))
+            ...paragraph.getBoxesForSelection(range(word.start, word.end)),
+          // An ellipsis after a space belongs to no word.
+          if (paragraph.didExceedMaxLines)
+            ?paragraph
+                .getBoxesForSelection(range(0, span.text!.length))
+                .lastOrNull,
+        ];
+        final lines = <double, Rect>{};
+        for (final box in boxes) {
+          final rect = box.toRect();
+          lines.update(rect.bottom, rect.expandToInclude, ifAbsent: () => rect);
+        }
+        for (final line in lines.values) {
+          context.canvas.drawRect(
+            Rect.fromLTRB(
+              line.left,
+              line.bottom - thickness,
+              line.right,
+              line.bottom,
+            ).shift(offset),
+            paint,
+          );
+        }
+      }
+      start += span is TextSpan ? span.text?.length ?? 0 : 1;
+      return true;
+    });
+  }
+}
 
 class EinkHeader extends StatelessWidget {
   const EinkHeader(
@@ -311,12 +410,9 @@ class EinkRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ?overline,
-              Text(
-                title,
-                style: rowTitleStyle.copyWith(
-                  decoration: underlined ? TextDecoration.underline : null,
-                ),
-              ),
+              underlined
+                  ? UnderlinedText(title, style: rowTitleStyle)
+                  : Text(title, style: rowTitleStyle),
               ...details,
             ],
           ),

@@ -86,10 +86,10 @@ class MiniPlayer extends StatelessWidget {
                                 EdgeInsets.symmetric(horizontal: 4),
                               ),
                             ),
-                            child: Text(
+                            child: UnderlinedText(
                               _waitingText(strings, playback, episode) ??
                                   episode.title,
-                              style: buttonLabelStyle.merge(underlineStyle),
+                              style: buttonLabelStyle,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -235,7 +235,7 @@ class PlayerPage extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             padding: WidgetStatePropertyAll(EdgeInsets.zero),
           ),
-          child: Text(episode.title, style: headingStyle.merge(underlineStyle)),
+          child: UnderlinedText(episode.title, style: headingStyle),
         ),
         if (services.player.lastPlaybackError != null || playback.failed)
           PlaybackProblem(playback: playback),
@@ -343,9 +343,9 @@ class PlayerPage extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               padding: WidgetStatePropertyAll(EdgeInsets.zero),
             ),
-            child: Text(
+            child: UnderlinedText(
               strings.nextInQueue(next.title),
-              style: buttonLabelStyle.merge(underlineStyle),
+              style: buttonLabelStyle,
             ),
           ),
       ],
@@ -636,11 +636,11 @@ class DesktopPlayer extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      UnderlinedText(
                         episode.title,
-                        style: buttonLabelStyle
-                            .merge(underlineStyle)
-                            .copyWith(fontWeight: FontWeight.w700),
+                        style: buttonLabelStyle.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
