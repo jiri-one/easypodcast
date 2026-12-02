@@ -13,9 +13,11 @@ import 'downloads/downloads.dart';
 import 'player/player.dart';
 import 'ui/app_root.dart';
 import 'ui/cover_image.dart';
+import 'ui/window_chrome.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final windowChrome = await useWindowChrome();
   final settings = await Settings.load();
   final data = await openDataLayer(settings);
   final downloads = await openDownloads(
@@ -46,6 +48,7 @@ Future<void> main() async {
         player: player,
         downloads: downloads,
       ),
+      windowChrome: windowChrome,
     ),
   );
 }

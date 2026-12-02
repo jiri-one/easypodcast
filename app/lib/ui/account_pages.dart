@@ -115,7 +115,7 @@ class _LoginPageState extends State<LoginPage> {
       body: SafeArea(
         child: Column(
           children: [
-            EinkHeader(strings.signInTitle),
+            EinkHeader(strings.signInTitle, titleBar: true),
             Expanded(
               child: Align(
                 alignment: Alignment.topCenter,

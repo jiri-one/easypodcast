@@ -10,6 +10,7 @@ import '../core/library.dart';
 import '../core/services.dart';
 import '../l10n/app_localizations.dart';
 import 'theme.dart';
+import 'window_chrome.dart';
 
 extension UiLocalizations on BuildContext {
   AppLocalizations get strings => AppLocalizations.of(this);
@@ -92,6 +93,7 @@ class EinkHeader extends StatelessWidget {
     this.onMenu,
     this.expanded = false,
     this.actions = const [],
+    this.titleBar = false,
   });
 
   final String title;
@@ -101,9 +103,11 @@ class EinkHeader extends StatelessWidget {
   final VoidCallback? onMenu;
   final bool expanded;
   final List<Widget> actions;
+  final bool titleBar;
 
   @override
   Widget build(BuildContext context) {
+    final chrome = titleBar && hasWindowChrome(context);
     final label = Text(
       title,
       style: headingStyle,
@@ -114,6 +118,8 @@ class EinkHeader extends StatelessWidget {
     final titleLine = menu == null
         ? Semantics(header: true, child: label)
         : Row(
+            // Leaves the space after the chevron to move the window.
+            mainAxisSize: chrome ? MainAxisSize.min : MainAxisSize.max,
             children: [
               Flexible(child: label),
               const SizedBox(width: 4),
@@ -136,30 +142,31 @@ class EinkHeader extends StatelessWidget {
               ),
             ],
           );
-    final header = DecoratedBox(
-      decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        // Header icons grow with the title; the menu's chevron keeps its button's own size.
-        child: IconTheme.merge(
-          data: IconThemeData(size: MediaQuery.textScalerOf(context).scale(24)),
-          child: Row(
-            children: [
-              if (onBack != null)
-                IconButton(
-                  onPressed: onBack,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back),
-                )
-              else if (menu == null)
-                const SizedBox(width: 12),
-              Expanded(
-                child: menu == null
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: content,
-                      )
-                    : Semantics(
+    final heading = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: content,
+    );
+    final bar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      // Header icons grow with the title; the menu's chevron keeps its button's own size.
+      child: IconTheme.merge(
+        data: IconThemeData(size: MediaQuery.textScalerOf(context).scale(24)),
+        child: Row(
+          children: [
+            if (onBack != null)
+              IconButton(
+                onPressed: onBack,
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back),
+              )
+            else if (menu == null)
+              const SizedBox(width: 12),
+            Expanded(
+              child: menu == null
+                  ? (chrome ? windowDragArea(context, heading) : heading)
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Semantics(
                         expanded: expanded,
                         label: context.strings.changeList,
                         child: TextButton(
@@ -173,15 +180,20 @@ class EinkHeader extends StatelessWidget {
                           child: content,
                         ),
                       ),
-              ),
-              if (actions.isNotEmpty)
-                Column(mainAxisSize: MainAxisSize.min, children: actions)
-              else if (menu == null)
-                const SizedBox(width: 12),
-            ],
-          ),
+                    ),
+            ),
+            if (actions.isNotEmpty)
+              Column(mainAxisSize: MainAxisSize.min, children: actions)
+            else if (menu == null)
+              const SizedBox(width: 12),
+            if (chrome) const WindowControls(),
+          ],
         ),
       ),
+    );
+    final header = DecoratedBox(
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
+      child: chrome ? titleBarSurface(bar) : bar,
     );
     // One tree with or without the bar, so the buttons keep their focus.
     return Stack(

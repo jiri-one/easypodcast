@@ -228,6 +228,18 @@ class AppLocalizationsCs extends AppLocalizations {
   String get quit => 'Ukončit';
 
   @override
+  String get minimizeWindow => 'Minimalizovat okno';
+
+  @override
+  String get maximizeWindow => 'Maximalizovat okno';
+
+  @override
+  String get restoreWindow => 'Obnovit velikost okna';
+
+  @override
+  String get closeWindow => 'Zavřít okno';
+
+  @override
   String get refreshAll => 'Obnovit všechny podcasty';
 
   @override

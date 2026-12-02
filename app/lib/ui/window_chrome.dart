@@ -1,0 +1,133 @@
+import 'dart:async';
+import 'dart:ui' show AppExitType;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
+
+import 'eink_widgets.dart';
+
+Future<bool> useWindowChrome() async {
+  if (!linuxDesktop) return false;
+  await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+  // window_manager drops Flutter's close handler, which let the player pause
+  // and send its position.
+  await windowManager.setPreventClose(true);
+  return true;
+}
+
+void quitApp() =>
+    unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+
+class WindowChrome extends StatefulWidget {
+  const WindowChrome({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<WindowChrome> createState() => _WindowChromeState();
+}
+
+class _WindowChromeState extends State<WindowChrome> with WindowListener {
+  var _maximized = false;
+  var _fullScreen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  @override
+  void onWindowClose() => quitApp();
+
+  @override
+  void onWindowMaximize() => setState(() => _maximized = true);
+
+  @override
+  void onWindowUnmaximize() => setState(() => _maximized = false);
+
+  @override
+  void onWindowEnterFullScreen() => setState(() => _fullScreen = true);
+
+  @override
+  void onWindowLeaveFullScreen() => setState(() => _fullScreen = false);
+
+  @override
+  Widget build(BuildContext context) => _WindowState(
+    maximized: _maximized,
+    child: DragToResizeArea(
+      resizeEdgeSize: 4,
+      enableResizeEdges: _maximized || _fullScreen ? const [] : null,
+      child: widget.child,
+    ),
+  );
+}
+
+class _WindowState extends InheritedWidget {
+  const _WindowState({required this.maximized, required super.child});
+
+  final bool maximized;
+
+  @override
+  bool updateShouldNotify(_WindowState oldWidget) =>
+      maximized != oldWidget.maximized;
+}
+
+bool hasWindowChrome(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<_WindowState>() != null;
+
+Widget windowDragArea(BuildContext context, Widget child) =>
+    hasWindowChrome(context) ? DragToMoveArea(child: child) : child;
+
+// Behind the content: around it, the double click would delay every button.
+Widget titleBarSurface(Widget child) => Stack(
+  children: [
+    const Positioned.fill(child: DragToMoveArea(child: SizedBox.expand())),
+    child,
+  ],
+);
+
+class WindowControls extends StatelessWidget {
+  const WindowControls({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = context.strings;
+    final maximized = context
+        .dependOnInheritedWidgetOfExactType<_WindowState>()!
+        .maximized;
+    // A step below the header's own icons, as in a title bar.
+    final size = MediaQuery.textScalerOf(context).scale(18);
+    Widget button(IconData icon, String tooltip, VoidCallback onPressed) =>
+        IconButton(
+          onPressed: onPressed,
+          tooltip: tooltip,
+          icon: Icon(icon, size: size),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button(Icons.remove, strings.minimizeWindow, windowManager.minimize),
+        maximized
+            ? button(
+                Icons.filter_none,
+                strings.restoreWindow,
+                windowManager.unmaximize,
+              )
+            : button(
+                Icons.crop_square,
+                strings.maximizeWindow,
+                windowManager.maximize,
+              ),
+        button(Icons.close, withKeys(strings.closeWindow, 'Ctrl+Q'), quitApp),
+      ],
+    );
+  }
+}

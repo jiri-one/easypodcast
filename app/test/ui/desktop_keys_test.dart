@@ -1,4 +1,4 @@
-import 'dart:ui' show AppExitResponse, AppExitType;
+import 'dart:ui' show AppExitType;
 
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/account_pages.dart';
@@ -16,22 +16,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ui_test_support.dart';
 
-// The stock test binding answers exit requests itself, before any channel.
-class _ExitBinding extends AutomatedTestWidgetsFlutterBinding {
-  final exits = <AppExitType>[];
-
-  @override
-  Future<AppExitResponse> exitApplication(
-    AppExitType exitType, [
-    int exitCode = 0,
-  ]) async {
-    exits.add(exitType);
-    return AppExitResponse.cancel;
-  }
-}
-
 void main() {
-  final binding = _ExitBinding();
+  final binding = ExitBinding();
   late String font;
   setUpAll(() async => font = await loadTestFonts());
 

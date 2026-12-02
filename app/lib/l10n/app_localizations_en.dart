@@ -229,6 +229,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quit => 'Quit';
 
   @override
+  String get minimizeWindow => 'Minimize window';
+
+  @override
+  String get maximizeWindow => 'Maximize window';
+
+  @override
+  String get restoreWindow => 'Restore window size';
+
+  @override
+  String get closeWindow => 'Close window';
+
+  @override
   String get refreshAll => 'Refresh all podcasts';
 
   @override

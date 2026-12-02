@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import 'eink_widgets.dart';
 import 'library_views.dart';
 import 'theme.dart';
+import 'window_chrome.dart';
 
 typedef DesktopMenuItem = ({
   String label,
@@ -27,9 +28,9 @@ class DesktopHeader extends StatelessWidget {
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
-    child: Padding(
+  Widget build(BuildContext context) {
+    final chrome = hasWindowChrome(context);
+    final bar = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: IconTheme.merge(
         data: IconThemeData(size: MediaQuery.textScalerOf(context).scale(24)),
@@ -46,11 +47,16 @@ class DesktopHeader extends StatelessWidget {
               ),
             ),
             ...actions,
+            if (chrome) const WindowControls(),
           ],
         ),
       ),
-    ),
-  );
+    );
+    return DecoratedBox(
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
+      child: chrome ? titleBarSurface(bar) : bar,
+    );
+  }
 
   Widget _tabs(BuildContext context) => DecoratedBox(
     position: DecorationPosition.foreground,

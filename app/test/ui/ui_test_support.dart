@@ -69,6 +69,20 @@ Future<String> loadTestFonts() async {
   throw StateError('Install Liberation Sans, Noto Sans, or DejaVu Sans.');
 }
 
+// The stock test binding answers exit requests itself, before any channel.
+class ExitBinding extends AutomatedTestWidgetsFlutterBinding {
+  final exits = <ui.AppExitType>[];
+
+  @override
+  Future<ui.AppExitResponse> exitApplication(
+    ui.AppExitType exitType, [
+    int exitCode = 0,
+  ]) async {
+    exits.add(exitType);
+    return ui.AppExitResponse.cancel;
+  }
+}
+
 class UiHarness {
   UiHarness._(this.tester, this.services, this.engine, this.desktop);
 
@@ -77,6 +91,7 @@ class UiHarness {
   final FakePlaybackEngine engine;
   final bool desktop;
   final surface = GlobalKey();
+  final windowCalls = <String>[];
 
   AppLocalizations get strings =>
       AppLocalizations.of(tester.element(find.byType(PodcastHome)));
@@ -87,6 +102,7 @@ class UiHarness {
     Locale locale = const Locale('cs'),
     double textScale = 1.8,
     String? desktopFont,
+    bool windowChrome = false,
     bool loggedIn = true,
     DemoLibrary? library,
     bool playerCover = false,
@@ -119,8 +135,16 @@ class UiHarness {
         (_) async => {'family': desktopFont, 'pointSize': 18},
       );
     }
+    const window = MethodChannel('window_manager');
+    if (windowChrome) {
+      messenger.setMockMethodCallHandler(window, (call) async {
+        app.windowCalls.add(call.method);
+        return call.method == 'isMaximized' ? false : null;
+      });
+    }
     addTearDown(() {
       messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(window, null);
       tester.platformDispatcher.clearLocalesTestValue();
       tester.platformDispatcher.clearTextScaleFactorTestValue();
       tester.view.resetPhysicalSize();
@@ -135,7 +159,7 @@ class UiHarness {
     await tester.pumpWidget(
       RepaintBoundary(
         key: app.surface,
-        child: EasyPodcastApp(services: services),
+        child: EasyPodcastApp(services: services, windowChrome: windowChrome),
       ),
     );
     await tester.pumpAndSettle();
@@ -253,6 +277,17 @@ class UiHarness {
     for (final modifier in modifiers.reversed) {
       await tester.sendKeyUpEvent(modifier);
     }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> windowEvent(String name) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'window_manager',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('onEvent', {'eventName': name}),
+      ),
+      null,
+    );
     await tester.pumpAndSettle();
   }
 

@@ -7,11 +7,17 @@ import '../l10n/app_localizations.dart';
 import '../platform/desktop_font.dart';
 import 'podcast_home.dart';
 import 'theme.dart';
+import 'window_chrome.dart';
 
 class EasyPodcastApp extends StatelessWidget {
-  const EasyPodcastApp({super.key, required this.services});
+  const EasyPodcastApp({
+    super.key,
+    required this.services,
+    this.windowChrome = false,
+  });
 
   final AppServices services;
+  final bool windowChrome;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +27,7 @@ class EasyPodcastApp extends StatelessWidget {
     return ServicesScope(
       services: services,
       child: !kIsWeb && defaultTargetPlatform == TargetPlatform.linux
-          ? const _LinuxApp()
+          ? _LinuxApp(windowChrome: windowChrome)
           : const _App(),
     );
   }
@@ -45,7 +51,9 @@ class ServicesScope extends InheritedWidget {
 }
 
 class _LinuxApp extends StatefulWidget {
-  const _LinuxApp();
+  const _LinuxApp({required this.windowChrome});
+
+  final bool windowChrome;
 
   @override
   State<_LinuxApp> createState() => _LinuxAppState();
@@ -70,15 +78,16 @@ class _LinuxAppState extends State<_LinuxApp> {
       if (snapshot.connectionState != ConnectionState.done) {
         return const ColoredBox(color: Colors.white);
       }
-      return _App(font: snapshot.data);
+      return _App(font: snapshot.data, windowChrome: widget.windowChrome);
     },
   );
 }
 
 class _App extends StatelessWidget {
-  const _App({this.font});
+  const _App({this.font, this.windowChrome = false});
 
   final DesktopFont? font;
+  final bool windowChrome;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -94,6 +103,7 @@ class _App extends StatelessWidget {
     scrollBehavior: const _EinkScrollBehavior(),
     builder: (context, child) {
       final desktop = font;
+      final app = ColoredBox(color: Colors.white, child: child!);
       return MediaQuery(
         data: MediaQuery.of(context).copyWith(
           disableAnimations: true,
@@ -103,7 +113,7 @@ class _App extends StatelessWidget {
         ),
         child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: einkSystemOverlayStyle,
-          child: ColoredBox(color: Colors.white, child: child!),
+          child: windowChrome ? WindowChrome(child: app) : app,
         ),
       );
     },

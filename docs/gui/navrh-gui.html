@@ -109,6 +109,7 @@ svg.s20{width:20px;height:20px}
 .tabs .on{background:#000;color:#fff}
 .dbar .ld{margin-left:auto;padding-right:8px}
 .dbar svg.i{width:41px;height:41px;margin:0 8px}
+.dbar svg.w{width:31px;height:31px}
 .dl{border-right:1px solid #000;overflow:hidden}
 .dl .r{padding:10px 16px}
 .dl .r .t{font-size:30.9px;line-height:1.2;margin-top:4px}
@@ -166,6 +167,9 @@ td:first-child{white-space:nowrap}
 <symbol id="menu" viewBox="0 0 24 24"><path d="M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z"/></symbol>
 <symbol id="rew" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6zm.5-6 8.5 6V6z"/></symbol>
 <symbol id="ffw" viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6zm9-12v12l8.5-6z"/></symbol>
+<symbol id="min" viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></symbol>
+<symbol id="max" viewBox="0 0 24 24"><path d="M18 4H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H6V6h12v12z"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
 </defs>
 </svg>
 
@@ -531,6 +535,9 @@ td:first-child{white-space:nowrap}
 <svg class="i"><use href="#refresh"/></svg>
 <svg class="i"><use href="#search"/></svg>
 <svg class="i"><use href="#menu"/></svg>
+<svg class="i w"><use href="#min"/></svg>
+<svg class="i w"><use href="#max"/></svg>
+<svg class="i w"><use href="#close"/></svg>
 </div>
 <div class="dl">
 <div class="r"><div class="pd"><span class="cv">MM</span>Mapa mluví</div><div class="t">Jak se kreslí mapa metra</div><div class="s"><b>hraje</b></div></div>
@@ -569,7 +576,7 @@ td:first-child{white-space:nowrap}
 </div>
 </div>
 <div class="dnote">
-<p><b>Co je vidět:</b> stejná aplikace v&nbsp;okně 1252&nbsp;×&nbsp;868 s&nbsp;písmem z&nbsp;GTK (Liberation Sans 18&nbsp;pt, 1&nbsp;em = 27,4&nbsp;px). Nahoře přepínač seznamů, čas posledního načtení feedů, Obnovit vše, Hledat a&nbsp;nabídka (Přidat podcast, Nastavení, Stav feedů, OPML, Klávesové zkratky, Ukončit). Vlevo seznam, vpravo vybraný díl s&nbsp;obrázkem a&nbsp;stejnými tlačítky jako v&nbsp;telefonu, dole přehrávač přes celou šířku s&nbsp;časovou osou. Bez výběru ukáže pravá strana otevřený podcast nebo podcast pod kurzorem, jinak díl v&nbsp;přehrávači s&nbsp;nápisem „V&nbsp;přehrávači“. Stažené a&nbsp;Spánek tu nejsou. Okno užší než 42&nbsp;em (Paperlike) má rozložení telefonu se stejnými klávesami.</p>
+<p><b>Co je vidět:</b> stejná aplikace v&nbsp;okně 1252&nbsp;×&nbsp;868 s&nbsp;písmem z&nbsp;GTK (Liberation Sans 18&nbsp;pt, 1&nbsp;em = 27,4&nbsp;px). Nahoře přepínač seznamů, čas posledního načtení feedů, Obnovit vše, Hledat, nabídka (Přidat podcast, Nastavení, Stav feedů, OPML, Klávesové zkratky, Ukončit) a&nbsp;tlačítka okna. Lišta nahrazuje systémový titulek: za volné místo nebo čas načtení jde okno přetáhnout, dvojklik ho maximalizuje a&nbsp;okraje okna mění velikost. Vlevo seznam, vpravo vybraný díl s&nbsp;obrázkem a&nbsp;stejnými tlačítky jako v&nbsp;telefonu, dole přehrávač přes celou šířku s&nbsp;časovou osou. Bez výběru ukáže pravá strana otevřený podcast nebo podcast pod kurzorem, jinak díl v&nbsp;přehrávači s&nbsp;nápisem „V&nbsp;přehrávači“. Stažené a&nbsp;Spánek tu nejsou. Okno užší než 42&nbsp;em (Paperlike) má rozložení telefonu se stejnými klávesami.</p>
 <p><b>Klik a&nbsp;klávesy:</b> klik na díl ho vybere (řádek zčerná) a&nbsp;ukáže ho vpravo; Přehrát ho pustí bez přepínání obrazovky. Podtržený název dole ukáže vpravo hrající díl. Mezerník přehraje a&nbsp;pozastaví, šipky vlevo a&nbsp;vpravo skočí o&nbsp;15&nbsp;s zpět a&nbsp;30&nbsp;s vpřed, nahoru a&nbsp;dolů vybírají díl nebo podcast, Enter otevře vybraný podcast a&nbsp;otevřený díl přehraje, Esc vede zpět. Alt+1 až Alt+4 přepnou seznam, Q přidá do fronty nebo z&nbsp;ní odebere, M označí přehrané, Delete vyřadí, Alt+šipky posouvají díl ve frontě a&nbsp;Shift+F10 otevře jeho akce. Ctrl+F hledá a&nbsp;šipka dolů z&nbsp;pole skočí do výsledků, F5 obnoví vše, Ctrl+N přidá podcast, Ctrl+, otevře nastavení, F10 nabídku, F1 přehled kláves a&nbsp;Ctrl+Q aplikaci ukončí. Bubliny nad tlačítky klávesy ukazují. Mediální klávesy fungují přes MPRIS a&nbsp;prvek s&nbsp;fokusem z&nbsp;klávesnice dostane rámeček 3&nbsp;px.</p>
 <p><b>Proč:</b> dva sloupce místo tří dávají seznamu i&nbsp;dílu místo pro velké písmo, přepínač nahoře je vidět celý a&nbsp;celá aplikace jde ovládat bez myši. Prohlížeč neumí ukázat písmo bez vyhlazování, v&nbsp;aplikaci bude ostřejší.</p>
 </div>

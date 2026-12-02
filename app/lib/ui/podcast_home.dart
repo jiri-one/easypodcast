@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show AppExitType;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +22,7 @@ import 'podcast_search.dart';
 import 'podcast_search_field.dart';
 import 'settings_pages.dart';
 import 'theme.dart';
+import 'window_chrome.dart';
 
 class PodcastHome extends StatelessWidget {
   const PodcastHome({super.key});
@@ -383,10 +383,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   void _showShortcuts() => unawaited(showShortcutHelp(context));
 
-  void _quit() => unawaited(
-    ServicesBinding.instance.exitApplication(AppExitType.cancelable),
-  );
-
   // Enter goes to the list only while no button or field holds the focus.
   void _focusLists() {
     final focused = FocusManager.instance.primaryFocus;
@@ -677,6 +673,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
               ? () => setState(() => _menuOpen = !_menuOpen)
               : null,
           expanded: menu,
+          titleBar: true,
         ),
         Expanded(
           child: Stack(
@@ -733,7 +730,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _header(context, player, onBack: _back),
+              _header(context, player, onBack: _back, titleBar: true),
               Expanded(child: _pageBody(context, player)),
             ],
           ),
@@ -809,11 +806,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onSection: _switchList,
       actions: [
         if (status != null)
-          Text(
-            status,
-            style: failed
-                ? detailStyle.copyWith(fontWeight: FontWeight.w700)
-                : detailStyle,
+          windowDragArea(
+            context,
+            Text(
+              status,
+              style: failed
+                  ? detailStyle.copyWith(fontWeight: FontWeight.w700)
+                  : detailStyle,
+            ),
           ),
         HeaderIconButton(
           icon: _refreshIcon,
@@ -872,7 +872,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       label: strings.quit,
       icon: Icons.logout,
       shortcut: const SingleActivator(LogicalKeyboardKey.keyQ, control: true),
-      onPressed: _quit,
+      onPressed: quitApp,
     ),
   ];
 
@@ -917,6 +917,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     VoidCallback? onBack,
     VoidCallback? onMenu,
     bool expanded = false,
+    bool titleBar = false,
   }) {
     final strings = context.strings;
     final podcast = switch (page) {
@@ -932,6 +933,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onBack: onBack,
       onMenu: onMenu,
       expanded: expanded,
+      titleBar: titleBar,
       subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
       progress: canRefresh ? _refreshProgress : null,
       actions: [
