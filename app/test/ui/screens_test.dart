@@ -623,16 +623,20 @@ void _checkTextLayout(String screen) {
   for (final underlined in [
     find.byType(DesktopPlayer),
     find.byType(MiniPlayer),
-    find.byType(PlainLinks),
+    find.byWidgetPredicate(
+      (widget) => widget is PlainLinks && widget.text.contains('://'),
+    ),
     find.byWidgetPredicate((widget) => widget is EinkRow && widget.underlined),
   ]) {
     for (final part in underlined.evaluate()) {
+      final text = find.descendant(
+        of: find.byElementPredicate((element) => element == part),
+        matching: find.byType(UnderlinedText),
+      );
+      expect(text, findsWidgets, reason: '$screen: ${part.widget.runtimeType}');
       expect(
-        find.descendant(
-          of: find.byElementPredicate((element) => element == part),
-          matching: find.byType(UnderlinedText),
-        ),
-        findsWidgets,
+        text.first,
+        paints..rect(),
         reason: '$screen: ${part.widget.runtimeType}',
       );
     }

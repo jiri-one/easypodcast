@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle;
 
 import 'package:easypodcast/ui/eink_widgets.dart';
@@ -60,30 +61,48 @@ void main() {
       box.toRect(),
   ];
 
-  Rect line(RenderParagraph paragraph, int start, int end) => under(
-    boxes(paragraph, start, end).reduce((a, b) => a.expandToInclude(b)),
-  );
+  Rect line(RenderParagraph paragraph, int start, int end) {
+    final tight = boxes(
+      paragraph,
+      start,
+      end,
+    ).reduce((a, b) => a.expandToInclude(b));
+    final max = boxes(
+      paragraph,
+      start,
+      end,
+      BoxHeightStyle.max,
+    ).reduce((a, b) => a.expandToInclude(b));
+    return under(tight, math.min(tight.bottom, max.bottom));
+  }
 
   testWidgets('only the marked span is underlined, below the letters', (
     tester,
   ) async {
+    const origin = Offset(12, 8);
     final paragraph = await pump(
       tester,
-      UnderlinedText.rich(
-        const TextSpan(
-          children: [
-            TextSpan(text: 'See '),
-            UnderlinedSpan(text: 'gyp.example/jog'),
-            TextSpan(text: ' now.'),
-          ],
+      Padding(
+        padding: const EdgeInsets.only(left: 12, top: 8),
+        child: UnderlinedText.rich(
+          const TextSpan(
+            children: [
+              TextSpan(text: 'See '),
+              UnderlinedSpan(text: 'gyp.example/jog'),
+              TextSpan(text: ' now.'),
+            ],
+          ),
+          style: style,
         ),
-        style: style,
       ),
     );
     final expected = line(paragraph, 4, 19);
-    final underlined = find.byType(UnderlinedText);
-    expect(underlined, paints..rect(rect: expected, color: Colors.white));
-    expect(underlined, paintsExactlyCountTimes(#drawRect, 1));
+    final padded = find.byType(Padding);
+    expect(
+      padded,
+      paints..rect(rect: expected.shift(origin), color: Colors.white),
+    );
+    expect(padded, paintsExactlyCountTimes(#drawRect, 1));
     final baseline = paragraph.getDryBaseline(
       paragraph.constraints,
       TextBaseline.alphabetic,
@@ -168,18 +187,14 @@ void main() {
       UnderlinedText('gyp quay jog', style: style.copyWith(height: 0.5)),
       width: 80,
     );
-    Rect inside(int start, int end) => under(
-      line(paragraph, start, end),
-      boxes(paragraph, start, end, BoxHeightStyle.max).single.bottom,
-    );
     final underlined = find.byType(UnderlinedText);
     expect(
       underlined,
       paints
         ..paragraph()
-        ..rect(rect: inside(0, 3))
-        ..rect(rect: inside(4, 8))
-        ..rect(rect: inside(9, 12)),
+        ..rect(rect: line(paragraph, 0, 3))
+        ..rect(rect: line(paragraph, 4, 8))
+        ..rect(rect: line(paragraph, 9, 12)),
     );
     expect(underlined, paintsExactlyCountTimes(#drawRect, 3));
   });
@@ -202,13 +217,24 @@ void main() {
       ),
     );
     final pieces = boxes(paragraph, 4, 4 + url.length);
+    final max = boxes(paragraph, 4, 4 + url.length, BoxHeightStyle.max);
     expect(pieces, hasLength(2));
     final underlined = find.byType(UnderlinedText);
     expect(
       underlined,
       paints
-        ..rect(rect: under(pieces.first))
-        ..rect(rect: under(pieces.last)),
+        ..rect(
+          rect: under(
+            pieces.first,
+            math.min(pieces.first.bottom, max.first.bottom),
+          ),
+        )
+        ..rect(
+          rect: under(
+            pieces.last,
+            math.min(pieces.last.bottom, max.last.bottom),
+          ),
+        ),
     );
     expect(underlined, paintsExactlyCountTimes(#drawRect, 2));
   });
