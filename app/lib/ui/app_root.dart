@@ -5,19 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import '../core/services.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/desktop_font.dart';
+import 'eink_widgets.dart';
 import 'podcast_home.dart';
 import 'theme.dart';
 import 'window_chrome.dart';
 
 class EasyPodcastApp extends StatelessWidget {
-  const EasyPodcastApp({
-    super.key,
-    required this.services,
-    this.windowChrome = false,
-  });
+  const EasyPodcastApp({super.key, required this.services});
 
   final AppServices services;
-  final bool windowChrome;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +23,7 @@ class EasyPodcastApp extends StatelessWidget {
     return ServicesScope(
       services: services,
       child: !kIsWeb && defaultTargetPlatform == TargetPlatform.linux
-          ? _LinuxApp(windowChrome: windowChrome)
+          ? const _LinuxApp()
           : const _App(),
     );
   }
@@ -51,9 +47,7 @@ class ServicesScope extends InheritedWidget {
 }
 
 class _LinuxApp extends StatefulWidget {
-  const _LinuxApp({required this.windowChrome});
-
-  final bool windowChrome;
+  const _LinuxApp();
 
   @override
   State<_LinuxApp> createState() => _LinuxAppState();
@@ -78,16 +72,15 @@ class _LinuxAppState extends State<_LinuxApp> {
       if (snapshot.connectionState != ConnectionState.done) {
         return const ColoredBox(color: Colors.white);
       }
-      return _App(font: snapshot.data, windowChrome: widget.windowChrome);
+      return _App(font: snapshot.data);
     },
   );
 }
 
 class _App extends StatelessWidget {
-  const _App({this.font, this.windowChrome = false});
+  const _App({this.font});
 
   final DesktopFont? font;
-  final bool windowChrome;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -113,7 +106,7 @@ class _App extends StatelessWidget {
         ),
         child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: einkSystemOverlayStyle,
-          child: windowChrome ? WindowChrome(child: app) : app,
+          child: linuxDesktop ? WindowChrome(child: app) : app,
         ),
       );
     },

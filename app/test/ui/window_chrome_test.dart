@@ -31,12 +31,10 @@ void main() {
     size: size,
     locale: const Locale('en'),
     desktopFont: font,
-    windowChrome: true,
     loggedIn: loggedIn,
   );
 
-  const minimize = 'Minimize window';
-  final close = withKeys('Close window', 'Ctrl+Q');
+  const drag = Offset(40, 0);
 
   bool resizable(WidgetTester tester) =>
       tester
@@ -60,11 +58,11 @@ void main() {
     });
 
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(await useWindowChrome(), isFalse);
+    await useWindowChrome();
     expect(calls, isEmpty);
 
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    expect(await useWindowChrome(), isTrue);
+    await useWindowChrome();
     expect(calls.map((call) => call.method), [
       'setTitleBarStyle',
       'setPreventClose',
@@ -77,23 +75,24 @@ void main() {
     tester,
   ) async {
     final app = await open(tester);
+    final l = app.strings;
     final header = find.byType(DesktopHeader);
     try {
       expect(
-        find.descendant(of: header, matching: find.byTooltip(minimize)),
+        find.descendant(of: header, matching: find.byTooltip(l.minimizeWindow)),
         findsOneWidget,
       );
-      await app.tap(find.byTooltip(minimize));
-      await app.tap(find.byTooltip('Maximize window'));
+      await app.tap(find.byTooltip(l.minimizeWindow));
+      await app.tap(find.byTooltip(l.maximizeWindow));
       expect(app.windowCalls, ['minimize', 'maximize']);
       expect(resizable(tester), isTrue);
       await app.windowEvent('maximize');
       expect(resizable(tester), isFalse);
-      await app.tap(find.byTooltip('Restore window size'));
+      await app.tap(find.byTooltip(l.restoreWindow));
       expect(app.windowCalls.last, 'unmaximize');
       await app.windowEvent('unmaximize');
       expect(resizable(tester), isTrue);
-      expect(find.byTooltip('Maximize window'), findsOneWidget);
+      expect(find.byTooltip(l.maximizeWindow), findsOneWidget);
 
       app.windowCalls.clear();
       final tabs = tester.getRect(
@@ -103,7 +102,7 @@ void main() {
         ),
       );
       final free = Offset(tabs.right + 20, tabs.center.dy);
-      await tester.dragFrom(free, const Offset(40, 0));
+      await tester.dragFrom(free, drag);
       expect(app.windowCalls, ['startDragging']);
       await tester.tapAt(free);
       await tester.pump(kDoubleTapMinTime);
@@ -114,39 +113,40 @@ void main() {
       // Only the free space waits for a second click.
       await tester.pump(doubleTapGuard);
       await tester.tap(
-        find.descendant(of: header, matching: find.text('Queue')),
+        find.descendant(of: header, matching: find.text(l.queue)),
       );
       await tester.pump();
       expect(find.byType(EpisodeQueue), findsOneWidget);
 
       app.windowCalls.clear();
       await app.press(LogicalKeyboardKey.f5);
-      final status = find.descendant(
-        of: header,
-        matching: find.textContaining(RegExp('fetched at|Refresh failed')),
+      await tester.drag(
+        find.descendant(
+          of: header,
+          matching: find.textContaining(
+            RegExp('fetched at|${l.refreshFailedShort}'),
+          ),
+        ),
+        drag,
       );
-      await tester.dragFrom(tester.getCenter(status), const Offset(40, 0));
       expect(app.windowCalls, ['startDragging']);
 
       await app.section(LibrarySection.podcasts);
       final podcast = app.services.library.podcasts.first;
       await app.scrollToRow(podcast.title, find.byType(PodcastList));
-      final pane = find.byType(EinkHeader).first;
-      expect(
-        find.descendant(of: pane, matching: find.text(podcast.title)),
-        findsOneWidget,
-      );
-      expect(find.byTooltip(minimize), findsOneWidget);
-      await tester.dragFrom(
-        tester.getCenter(
-          find.descendant(of: pane, matching: find.text(podcast.title)),
+      app.windowCalls.clear();
+      await tester.drag(
+        find.descendant(
+          of: find.byType(EinkHeader).first,
+          matching: find.text(podcast.title),
         ),
-        const Offset(40, 0),
+        drag,
       );
-      expect(app.windowCalls, ['startDragging']);
+      expect(app.windowCalls, isEmpty);
+      expect(find.byTooltip(l.minimizeWindow), findsOneWidget);
 
       binding.exits.clear();
-      await app.tap(find.byTooltip(close));
+      await app.tap(find.byTooltip(withKeys(l.closeWindow, 'Ctrl+Q')));
       await app.windowEvent('close');
       expect(binding.exits, [AppExitType.cancelable, AppExitType.cancelable]);
     } finally {
@@ -158,29 +158,33 @@ void main() {
     tester,
   ) async {
     final app = await open(tester, size: paperlikeSize);
-    Finder top() => find.byType(EinkHeader).first;
-    Future<void> drag(Finder finder) =>
-        tester.dragFrom(tester.getCenter(finder), const Offset(40, 0));
+    final l = app.strings;
+    final top = find.byType(EinkHeader).first;
     try {
       expect(
-        find.descendant(of: top(), matching: find.byTooltip(minimize)),
+        find.descendant(of: top, matching: find.byTooltip(l.minimizeWindow)),
         findsOneWidget,
       );
       final switcher = find.descendant(
-        of: top(),
+        of: top,
         matching: find.byType(TextButton),
       );
-      final beside = tester.getRect(switcher).centerRight + const Offset(20, 0);
-      await tester.dragFrom(beside, const Offset(40, 0));
+      await tester.dragFrom(
+        tester.getRect(switcher).centerRight + const Offset(20, 0),
+        drag,
+      );
       expect(app.windowCalls, ['startDragging']);
-      await app.tap(switcher);
-      expect(find.widgetWithText(EinkRow, 'Queue'), findsOneWidget);
+      await app.menu();
+      expect(find.widgetWithText(EinkRow, l.queue), findsOneWidget);
       await app.press(LogicalKeyboardKey.escape);
 
       await app.press(LogicalKeyboardKey.arrowDown);
       await app.press(LogicalKeyboardKey.enter);
       expect(find.byType(EpisodePage), findsOneWidget);
-      await drag(find.descendant(of: top(), matching: find.byType(Text)).first);
+      await tester.drag(
+        find.descendant(of: top, matching: find.byType(Text)).first,
+        drag,
+      );
       expect(app.windowCalls, ['startDragging', 'startDragging']);
       await app.press(LogicalKeyboardKey.escape);
 
@@ -188,7 +192,10 @@ void main() {
       await app.mini(app.episode(library.inProgress.first.id));
       expect(find.byType(PlayerPage), findsOneWidget);
       expect(
-        find.descendant(of: top(), matching: find.byTooltip(close)),
+        find.descendant(
+          of: top,
+          matching: find.byTooltip(withKeys(l.closeWindow, 'Ctrl+Q')),
+        ),
         findsOneWidget,
       );
     } finally {
@@ -198,13 +205,12 @@ void main() {
 
   testWidgets('the sign-in page carries the window controls', (tester) async {
     final app = await open(tester, loggedIn: false);
+    final l = app.strings;
     try {
       expect(find.byType(LoginPage), findsOneWidget);
-      expect(find.byTooltip(close), findsOneWidget);
-      await tester.dragFrom(
-        tester.getCenter(find.text(app.strings.signInTitle)),
-        const Offset(40, 0),
-      );
+      expect(find.byTooltip(withKeys(l.closeWindow, 'Ctrl+Q')), findsOneWidget);
+      await tester.drag(find.text(l.signInTitle), drag);
+      // Lets the double click's timer run out before the test ends.
       await tester.pumpAndSettle();
       expect(app.windowCalls, ['startDragging']);
     } finally {
@@ -212,13 +218,11 @@ void main() {
     }
   });
 
-  testWidgets('the phone header is unchanged without the window chrome', (
-    tester,
-  ) async {
+  testWidgets('the phone header is unchanged on Android', (tester) async {
     final app = await UiHarness.open(tester, locale: const Locale('en'));
     final header = find.byType(EinkHeader).first;
     try {
-      expect(find.byTooltip(minimize), findsNothing);
+      expect(find.byTooltip(app.strings.minimizeWindow), findsNothing);
       expect(
         tester
             .getSize(

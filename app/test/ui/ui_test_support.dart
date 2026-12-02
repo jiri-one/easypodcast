@@ -102,7 +102,6 @@ class UiHarness {
     Locale locale = const Locale('cs'),
     double textScale = 1.8,
     String? desktopFont,
-    bool windowChrome = false,
     bool loggedIn = true,
     DemoLibrary? library,
     bool playerCover = false,
@@ -129,14 +128,12 @@ class UiHarness {
         : TargetPlatform.android;
     final messenger = tester.binding.defaultBinaryMessenger;
     const channel = MethodChannel('easypodcast/desktop');
+    const window = MethodChannel('window_manager');
     if (desktop) {
       messenger.setMockMethodCallHandler(
         channel,
         (_) async => {'family': desktopFont, 'pointSize': 18},
       );
-    }
-    const window = MethodChannel('window_manager');
-    if (windowChrome) {
       messenger.setMockMethodCallHandler(window, (call) async {
         app.windowCalls.add(call.method);
         return call.method == 'isMaximized' ? false : null;
@@ -159,7 +156,7 @@ class UiHarness {
     await tester.pumpWidget(
       RepaintBoundary(
         key: app.surface,
-        child: EasyPodcastApp(services: services, windowChrome: windowChrome),
+        child: EasyPodcastApp(services: services),
       ),
     );
     await tester.pumpAndSettle();
@@ -232,7 +229,12 @@ class UiHarness {
             .first,
       );
 
-  Future<void> menu() => tap(find.byType(EinkHeader).first);
+  Future<void> menu() => tap(
+    find.descendant(
+      of: find.byType(EinkHeader).first,
+      matching: find.byType(TextButton),
+    ),
+  );
 
   Future<void> section(LibrarySection section) async {
     final label = section.label(tester.element(find.byType(PodcastHome)));

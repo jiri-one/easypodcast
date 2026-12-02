@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import '../l10n/app_localizations.dart';
 import 'eink_widgets.dart';
@@ -19,17 +20,18 @@ class DesktopHeader extends StatelessWidget {
     required this.sections,
     required this.current,
     required this.onSection,
+    required this.status,
     required this.actions,
   });
 
   final List<LibrarySection> sections;
   final LibrarySection? current;
   final ValueChanged<LibrarySection> onSection;
+  final Widget? status;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
-    final chrome = hasWindowChrome(context);
     final bar = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: IconTheme.merge(
@@ -46,15 +48,16 @@ class DesktopHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (status case final status?) DragToMoveArea(child: status),
             ...actions,
-            if (chrome) const WindowControls(),
+            const WindowControls(),
           ],
         ),
       ),
     );
     return DecoratedBox(
       decoration: const BoxDecoration(border: Border(bottom: BorderSide())),
-      child: chrome ? titleBarSurface(bar) : bar,
+      child: titleBarSurface(bar),
     );
   }
 

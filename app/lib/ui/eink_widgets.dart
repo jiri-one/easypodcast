@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import '../core/downloads.dart';
 import '../core/library.dart';
@@ -107,7 +108,7 @@ class EinkHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chrome = titleBar && hasWindowChrome(context);
+    final chrome = titleBar && linuxDesktop;
     final label = Text(
       title,
       style: headingStyle,
@@ -163,7 +164,7 @@ class EinkHeader extends StatelessWidget {
               const SizedBox(width: 12),
             Expanded(
               child: menu == null
-                  ? (chrome ? windowDragArea(context, heading) : heading)
+                  ? (chrome ? DragToMoveArea(child: heading) : heading)
                   : Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: Semantics(

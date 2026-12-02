@@ -7,13 +7,12 @@ import 'package:window_manager/window_manager.dart';
 
 import 'eink_widgets.dart';
 
-Future<bool> useWindowChrome() async {
-  if (!linuxDesktop) return false;
+Future<void> useWindowChrome() async {
+  if (!linuxDesktop) return;
   await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
   // window_manager drops Flutter's close handler, which let the player pause
   // and send its position.
   await windowManager.setPreventClose(true);
-  return true;
 }
 
 void quitApp() =>
@@ -80,12 +79,6 @@ class _WindowState extends InheritedWidget {
       maximized != oldWidget.maximized;
 }
 
-bool hasWindowChrome(BuildContext context) =>
-    context.getInheritedWidgetOfExactType<_WindowState>() != null;
-
-Widget windowDragArea(BuildContext context, Widget child) =>
-    hasWindowChrome(context) ? DragToMoveArea(child: child) : child;
-
 // Behind the content: around it, the double click would delay every button.
 Widget titleBarSurface(Widget child) => Stack(
   children: [
@@ -109,6 +102,13 @@ class WindowControls extends StatelessWidget {
         IconButton(
           onPressed: onPressed,
           tooltip: tooltip,
+          // Narrow, so the wide header's tabs still fit on the Dasung.
+          style: const ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(Size(36, 48)),
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+            ),
+          ),
           icon: Icon(icon, size: size),
         );
     return Row(

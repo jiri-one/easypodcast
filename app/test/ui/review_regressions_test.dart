@@ -309,6 +309,12 @@ void main() {
         find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
         findsOneWidget,
       );
+      // The widest status still leaves the tabs whole beside the window buttons.
+      final tabs = find.descendant(
+        of: header,
+        matching: find.byType(Scrollable),
+      );
+      expect(tester.state<ScrollableState>(tabs).position.maxScrollExtent, 0);
       await app.section(LibrarySection.newEpisodes);
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsOneWidget);
 

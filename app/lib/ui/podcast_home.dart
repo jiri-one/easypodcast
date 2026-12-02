@@ -673,7 +673,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
               ? () => setState(() => _menuOpen = !_menuOpen)
               : null,
           expanded: menu,
-          titleBar: true,
         ),
         Expanded(
           child: Stack(
@@ -730,7 +729,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _header(context, player, onBack: _back, titleBar: true),
+              _header(context, player, onBack: _back),
               Expanded(child: _pageBody(context, player)),
             ],
           ),
@@ -804,17 +803,15 @@ class _LibraryHomeState extends State<_LibraryHome> {
       sections: _tabs,
       current: searching || _settingsPage != null ? null : _section,
       onSection: _switchList,
-      actions: [
-        if (status != null)
-          windowDragArea(
-            context,
-            Text(
+      status: status == null
+          ? null
+          : Text(
               status,
               style: failed
                   ? detailStyle.copyWith(fontWeight: FontWeight.w700)
                   : detailStyle,
             ),
-          ),
+      actions: [
         HeaderIconButton(
           icon: _refreshIcon,
           tooltip: withKeys(strings.refreshAll, 'F5'),
@@ -917,7 +914,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
     VoidCallback? onBack,
     VoidCallback? onMenu,
     bool expanded = false,
-    bool titleBar = false,
   }) {
     final strings = context.strings;
     final podcast = switch (page) {
@@ -933,7 +929,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onBack: onBack,
       onMenu: onMenu,
       expanded: expanded,
-      titleBar: titleBar,
+      // In the phone layout this header is the top of the window.
+      titleBar: !_wide,
       subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
       progress: canRefresh ? _refreshProgress : null,
       actions: [
