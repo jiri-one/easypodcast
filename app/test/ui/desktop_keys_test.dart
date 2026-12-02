@@ -254,6 +254,13 @@ void main() {
       await app.press(LogicalKeyboardKey.keyF, control: true);
       expect(current(), isNull);
       expect(find.byType(PodcastSearchField), findsOneWidget);
+      await app.press(
+        LogicalKeyboardKey.question,
+        shift: true,
+        physicalKey: PhysicalKeyboardKey.slash,
+        platform: 'web',
+      );
+      expect(find.byType(ShortcutTable), findsNothing);
       await app.press(LogicalKeyboardKey.pageDown, control: true);
       expect(current(), LibrarySection.podcasts);
       expect(find.byType(PodcastSearchField), findsNothing);
@@ -264,18 +271,29 @@ void main() {
 
   testWidgets('Enter on a focused tab presses only the tab', (tester) async {
     final app = await open(tester);
+    final tab = find.byTooltip(withKeys(app.strings.queue, 'Alt+2'));
     try {
       await app.press(LogicalKeyboardKey.arrowDown);
-      final tab = find.byTooltip(withKeys(app.strings.queue, 'Alt+2'));
-      Focus.of(
-        tester.element(
-          find.descendant(of: tab, matching: find.text(app.strings.queue)),
-        ),
-      ).requestFocus();
-      await tester.pump();
-      await app.press(LogicalKeyboardKey.enter);
-      expect(find.byType(EpisodeQueue), findsOneWidget);
-      expect(app.services.player.isPlaying, isFalse);
+      for (final (key, alt) in [
+        (LogicalKeyboardKey.digit3, true),
+        (LogicalKeyboardKey.pageDown, false),
+      ]) {
+        Focus.of(
+          tester.element(
+            find.descendant(of: tab, matching: find.text(app.strings.queue)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await app.press(LogicalKeyboardKey.enter);
+        expect(find.byType(EpisodeQueue), findsOneWidget);
+        expect(app.services.player.isPlaying, isFalse);
+        await app.press(key, alt: alt, control: !alt);
+        await app.press(LogicalKeyboardKey.enter);
+        expect(
+          tester.widget<DesktopHeader>(find.byType(DesktopHeader)).current,
+          LibrarySection.newEpisodes,
+        );
+      }
     } finally {
       await app.finish();
     }
@@ -406,16 +424,22 @@ void main() {
       await tester.pumpAndSettle();
       await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(ShortcutTable), findsNothing);
-      // As GTK sends Ctrl+Shift+/; Linux key simulation has no code for ?.
-      await app.press(
-        LogicalKeyboardKey.question,
-        control: true,
-        shift: true,
-        physicalKey: PhysicalKeyboardKey.slash,
-        platform: 'web',
-      );
-      expect(find.byType(ShortcutTable), findsNWidgets(2));
-      await app.press(LogicalKeyboardKey.escape);
+      // As GTK sends Ctrl+Shift+/, or Ctrl+Shift+, on Czech QWERTZ; Linux
+      // key simulation has no code for ?.
+      for (final key in [
+        PhysicalKeyboardKey.slash,
+        PhysicalKeyboardKey.comma,
+      ]) {
+        await app.press(
+          LogicalKeyboardKey.question,
+          control: true,
+          shift: true,
+          physicalKey: key,
+          platform: 'web',
+        );
+        expect(find.byType(ShortcutTable), findsNWidgets(2));
+        await app.press(LogicalKeyboardKey.escape);
+      }
 
       await app.press(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.f10);
@@ -603,6 +627,13 @@ void main() {
       await app.press(LogicalKeyboardKey.f10);
       expect(find.byType(MenuItemButton), findsNothing);
       await app.press(LogicalKeyboardKey.digit2, alt: true);
+      expect(find.byType(EpisodeQueue), findsOneWidget);
+      await app.press(LogicalKeyboardKey.pageDown, control: true);
+      expect(
+        tester.widget<EpisodeList>(find.byType(EpisodeList)).kind,
+        EpisodeListKind.newEpisodes,
+      );
+      await app.press(LogicalKeyboardKey.pageUp, control: true);
       expect(find.byType(EpisodeQueue), findsOneWidget);
 
       await app.menu();

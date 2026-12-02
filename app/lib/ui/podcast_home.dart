@@ -190,9 +190,15 @@ class _LibraryHomeState extends State<_LibraryHome> {
     if (section == LibrarySection.search) _globalSearch.focus.requestFocus();
   }
 
+  // A header tab keeping focus would take the next Enter and switch back.
+  void _keyToList(LibrarySection list) {
+    _focusLists();
+    _switchList(list);
+  }
+
   void _stepList(int step) {
     final list = _section == LibrarySection.search ? _searchOrigin : _section;
-    _switchList(_tabs[(_tabs.indexOf(list) + step) % _tabs.length]);
+    _keyToList(_tabs[(_tabs.indexOf(list) + step) % _tabs.length]);
   }
 
   void _open(_Screen screen, [int? id]) => setState(() {
@@ -570,7 +576,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         !keyboard.isControlPressed &&
         !keyboard.isShiftPressed &&
         !keyboard.isMetaPressed) {
-      return () => _switchList(_tabs[tab]);
+      return () => _keyToList(_tabs[tab]);
     }
     if (pressed(LogicalKeyboardKey.pageUp, control: true)) {
       return () => _stepList(-1);
