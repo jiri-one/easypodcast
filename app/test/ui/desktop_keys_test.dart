@@ -107,6 +107,7 @@ void main() {
       await app.press(LogicalKeyboardKey.arrowDown);
       final id = shown<EpisodePage>(tester)!.episode.id;
       expect(library.stateOf(id).isInProgress, isTrue);
+      expect(find.byTooltip(withKeys(l.addToQueue, 'Q')), findsOneWidget);
 
       await app.press(LogicalKeyboardKey.delete);
       expect(find.text(l.dismissTitle), findsOneWidget);
@@ -142,6 +143,57 @@ void main() {
     }
   });
 
+  testWidgets('the arrows keep the row in view and go on after M', (
+    tester,
+  ) async {
+    final app = await open(tester);
+    List<int> rows() => [
+      for (final episode
+          in tester.widget<EpisodeList>(find.byType(EpisodeList)).episodes)
+        episode.id,
+    ];
+    int? opened() => shown<EpisodePage>(tester)?.episode.id;
+    try {
+      await app.press(LogicalKeyboardKey.digit3, alt: true);
+      final before = rows();
+      for (var i = 0; i < 3; i++) {
+        await app.press(LogicalKeyboardKey.arrowDown);
+      }
+      expect(opened(), before[2]);
+      await app.press(LogicalKeyboardKey.keyM);
+      expect(rows(), isNot(contains(before[2])));
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(opened(), before[3]);
+      await app.press(LogicalKeyboardKey.keyM);
+      await app.press(LogicalKeyboardKey.arrowUp);
+      expect(opened(), before[1]);
+
+      for (var i = 0; i < 12; i++) {
+        await app.press(LogicalKeyboardKey.arrowDown);
+      }
+      expect(
+        find.byKey(EpisodeRowKey(opened()!)).hitTestable(),
+        findsOneWidget,
+      );
+
+      final list = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byType(EpisodeList),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(
+        find.byKey(EpisodeRowKey(opened()!)).hitTestable(),
+        findsOneWidget,
+      );
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Alt+number switches lists and Alt+arrows reorder the queue', (
     tester,
   ) async {
@@ -149,7 +201,13 @@ void main() {
     final library = app.services.library;
     List<int> queue() => [for (final item in library.projectedQueue) item.id];
     try {
-      await app.press(LogicalKeyboardKey.digit2, alt: true);
+      // Stands for the ě that the Czech layout types on the 2 key; the test
+      // keyboard has no code for ě.
+      await app.press(
+        LogicalKeyboardKey.keyE,
+        alt: true,
+        physicalKey: PhysicalKeyboardKey.digit2,
+      );
       expect(find.byType(EpisodeQueue), findsOneWidget);
       final order = queue();
       await app.press(LogicalKeyboardKey.arrowDown);
@@ -172,6 +230,25 @@ void main() {
         find.byKey(EpisodeRowKey(library.inProgress.first.id)),
         findsOneWidget,
       );
+    } finally {
+      await app.finish();
+    }
+  });
+
+  testWidgets('Enter on a focused tab presses only the tab', (tester) async {
+    final app = await open(tester);
+    try {
+      await app.press(LogicalKeyboardKey.arrowDown);
+      final tab = find.byTooltip(withKeys(app.strings.queue, 'Alt+2'));
+      Focus.of(
+        tester.element(
+          find.descendant(of: tab, matching: find.text(app.strings.queue)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await app.press(LogicalKeyboardKey.enter);
+      expect(find.byType(EpisodeQueue), findsOneWidget);
+      expect(app.services.player.isPlaying, isFalse);
     } finally {
       await app.finish();
     }
@@ -222,6 +299,12 @@ void main() {
         findsOneWidget,
       );
       await app.dialog(app.strings.close);
+
+      await app.services.library.unsubscribe(podcasts[1].id);
+      await tester.pumpAndSettle();
+      expect(about(), isNull);
+      await app.press(LogicalKeyboardKey.enter);
+      expect(find.widgetWithText(EinkHeader, podcasts[1].title), findsNothing);
     } finally {
       await app.finish();
     }
@@ -243,7 +326,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       await app.press(LogicalKeyboardKey.space);
+      await app.press(LogicalKeyboardKey.digit2);
       expect(app.services.player.isPlaying, isFalse);
+      expect(find.byType(EpisodeQueue), findsNothing);
       await app.press(LogicalKeyboardKey.arrowDown);
       expect(typing(), isFalse);
       expect(shown<EpisodePage>(tester)?.badge, isNull);
@@ -268,10 +353,19 @@ void main() {
       await app.press(LogicalKeyboardKey.f1);
       expect(find.byType(ShortcutTable), findsNWidgets(2));
       expect(find.text('Ctrl+Q'), findsOneWidget);
+      tester.view.physicalSize = paperlikeSize;
+      await tester.pumpAndSettle();
+      expect(find.byType(ShortcutTable), findsOneWidget);
+      expect(find.text('F10'), findsNothing);
+      tester.view.physicalSize = dasungSize;
+      await tester.pumpAndSettle();
       await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(ShortcutTable), findsNothing);
 
-      await app.press(LogicalKeyboardKey.f10);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.f10);
+      await tester.pumpAndSettle();
       final add = find.widgetWithText(MenuItemButton, l.addPodcast);
       expect(add, findsOneWidget);
       final focused = FocusManager.instance.primaryFocus!.context!;
@@ -281,6 +375,12 @@ void main() {
       );
       await app.press(LogicalKeyboardKey.f10);
       expect(add, findsNothing);
+      await app.press(LogicalKeyboardKey.f10);
+      await app.press(LogicalKeyboardKey.space);
+      expect(app.services.player.isPlaying, isFalse);
+      expect(find.byType(AddPodcastPage), findsOneWidget);
+      await app.press(LogicalKeyboardKey.escape);
+      expect(find.byType(AddPodcastPage), findsNothing);
 
       await app.press(LogicalKeyboardKey.keyN, control: true);
       expect(find.byType(AddPodcastPage), findsOneWidget);
@@ -289,6 +389,15 @@ void main() {
 
       await app.press(LogicalKeyboardKey.comma, control: true);
       expect(find.byType(SettingsPage), findsOneWidget);
+      await app.tap(
+        find.descendant(
+          of: find.byType(DesktopPlayer),
+          matching: find.byType(TextButton),
+        ),
+      );
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(shown<EpisodePage>(tester)?.badge, isNull);
+      await app.press(LogicalKeyboardKey.escape);
       await app.press(LogicalKeyboardKey.escape);
       expect(find.byType(SettingsPage), findsNothing);
 
@@ -299,32 +408,98 @@ void main() {
     }
   });
 
-  testWidgets('a podcast added from Settings takes the arrows', (tester) async {
+  for (final size in [paperlikeSize, dasungSize]) {
+    testWidgets(
+      'a podcast added from Settings takes the arrows at ${size.width} px',
+      (tester) async {
+        final app = await open(tester, size: size);
+        final library = app.services.library;
+        final podcast = library.podcasts.first;
+        final first = library.episodesOf(podcast.id).first;
+        final page = find.byType(AddPodcastPage);
+        try {
+          await app.press(LogicalKeyboardKey.comma, control: true);
+          await app.press(LogicalKeyboardKey.keyN, control: true);
+          await tester.enterText(
+            find.descendant(of: page, matching: find.byType(TextField)).last,
+            podcast.feedUrl,
+          );
+          await app.tap(
+            find.descendant(
+              of: page,
+              matching: find.widgetWithText(EinkButton, app.strings.addPodcast),
+            ),
+            within: page,
+          );
+          expect(
+            find.widgetWithText(EinkHeader, podcast.title),
+            findsOneWidget,
+          );
+          await app.press(LogicalKeyboardKey.arrowDown);
+          expect(
+            tester
+                .widget<EinkRow>(find.byKey(EpisodeRowKey(first.id)))
+                .selected,
+            isTrue,
+          );
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+  }
+
+  testWidgets('Ctrl+F and Ctrl+, uncover their pages in a narrow window', (
+    tester,
+  ) async {
     final app = await open(tester, size: paperlikeSize);
-    final library = app.services.library;
-    final podcast = library.podcasts.first;
-    final first = library.episodesOf(podcast.id).first;
-    final page = find.byType(AddPodcastPage);
+    final field = find.descendant(
+      of: find.byType(PodcastSearchField),
+      matching: find.byType(TextField),
+    );
     try {
+      await app.press(LogicalKeyboardKey.keyF, control: true);
+      await tester.enterText(field, 'poslední');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await app.press(LogicalKeyboardKey.arrowDown);
+      await app.press(LogicalKeyboardKey.enter);
+      expect(find.byType(EpisodePage), findsOneWidget);
+      await app.press(LogicalKeyboardKey.keyF, control: true);
+      expect(find.byType(EpisodePage), findsNothing);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(find.text('poslední'), findsOneWidget);
+
       await app.press(LogicalKeyboardKey.comma, control: true);
       await app.press(LogicalKeyboardKey.keyN, control: true);
+      expect(find.byType(AddPodcastPage), findsOneWidget);
+      await app.press(LogicalKeyboardKey.comma, control: true);
+      expect(find.byType(AddPodcastPage), findsNothing);
+      expect(find.byType(SettingsPage), findsOneWidget);
+    } finally {
+      await app.finish();
+    }
+  });
+
+  testWidgets('an open page keeps its draft across 42 em', (tester) async {
+    final app = await open(tester, size: paperlikeSize);
+    const address = 'https://example.com/feed.xml';
+    try {
+      await app.press(LogicalKeyboardKey.keyN, control: true);
       await tester.enterText(
-        find.descendant(of: page, matching: find.byType(TextField)).last,
-        podcast.feedUrl,
+        find
+            .descendant(
+              of: find.byType(AddPodcastPage),
+              matching: find.byType(TextField),
+            )
+            .last,
+        address,
       );
-      await app.tap(
-        find.descendant(
-          of: page,
-          matching: find.widgetWithText(EinkButton, app.strings.addPodcast),
-        ),
-        within: page,
-      );
-      expect(find.widgetWithText(EinkHeader, podcast.title), findsOneWidget);
-      await app.press(LogicalKeyboardKey.arrowDown);
-      expect(
-        tester.widget<EinkRow>(find.byKey(EpisodeRowKey(first.id))).selected,
-        isTrue,
-      );
+      for (final size in [dasungSize, paperlikeSize]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text(address), findsOneWidget);
+      }
     } finally {
       await app.finish();
     }
@@ -367,6 +542,15 @@ void main() {
       expect(find.byType(MenuItemButton), findsNothing);
       await app.press(LogicalKeyboardKey.digit2, alt: true);
       expect(find.byType(EpisodeQueue), findsOneWidget);
+
+      await app.menu();
+      tester.view.physicalSize = dasungSize;
+      await tester.pumpAndSettle();
+      await app.press(LogicalKeyboardKey.arrowDown);
+      expect(
+        shown<EpisodePage>(tester)?.episode.id,
+        library.projectedQueue.first.id,
+      );
     } finally {
       await app.finish();
     }

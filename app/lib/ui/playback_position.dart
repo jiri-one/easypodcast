@@ -128,7 +128,6 @@ class PlaybackTimeline extends StatefulWidget {
   final PlaybackActions playback;
   final Episode episode;
 
-  /// Puts the times beside the track instead of below it.
   final bool inline;
 
   @override

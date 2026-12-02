@@ -15,8 +15,10 @@ extension UiLocalizations on BuildContext {
   AppLocalizations get strings => AppLocalizations.of(this);
 }
 
-bool get downloadsAvailable =>
-    kIsWeb || defaultTargetPlatform != TargetPlatform.linux;
+bool get linuxDesktop =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+bool get downloadsAvailable => !linuxDesktop;
 
 String actionError(BuildContext context, Object error) =>
     error is BulkDismissNeedsConnection

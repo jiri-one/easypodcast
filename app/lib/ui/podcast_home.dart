@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show AppExitType;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -93,6 +92,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
   final _menuFirstItem = FocusNode(debugLabel: 'menu first item');
   int? _podcastCursor;
   int? _episodeCursor;
+  ({int id, int row})? _selectionRow;
+  LogicalKeyboardKey? _heldKey;
+  final _pageKeys = <_Page, GlobalKey>{};
 
   static const _tabs = [
     LibrarySection.inProgress,
@@ -108,19 +110,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
     PhysicalKeyboardKey.digit4,
   ];
 
-  bool get _linux => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
-
-  // A list needs 22 em and a page 20 em beside it.
-  bool get _wide =>
-      _linux &&
-      MediaQuery.sizeOf(context).width >=
-          42 * MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
+  bool get _wide => linuxDesktop && wideWindow(context);
 
   bool get _atHome =>
       _section == LibrarySection.inProgress && _pages.isEmpty && !_menuOpen;
-
-  _Page? get _podcastPage =>
-      _pages.where((page) => page.screen == _Screen.podcast).firstOrNull;
 
   _Page? get _settingsPage =>
       _pages.where((page) => page.screen == _Screen.settings).firstOrNull;
@@ -129,6 +122,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
     for (final section in LibrarySection.values)
       if (downloadsAvailable || section != LibrarySection.downloads) section,
   ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The wide layout has no list switcher to close.
+    if (_wide) _menuOpen = false;
+  }
 
   @override
   void dispose() {
@@ -166,8 +166,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
     setState(() {
       _menuOpen = false;
       if (section == LibrarySection.settings) {
-        if (_settingsPage == null) {
+        final settings = _pages.indexWhere(
+          (page) => page.screen == _Screen.settings,
+        );
+        if (settings < 0) {
           _pages.add((screen: _Screen.settings, id: null));
+        } else {
+          _pages.removeRange(settings + 1, _pages.length);
         }
         return;
       }
@@ -201,7 +206,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   void _openEpisode(Episode episode) {
     final wide = _wide;
     setState(() {
-      if (wide) _pages.removeWhere((page) => page.screen != _Screen.podcast);
+      if (wide) _pages.removeWhere((page) => !_holdsList(page));
       _pages.add((screen: _Screen.episode, id: episode.id));
       _episodeCursor = episode.id;
     });
@@ -314,7 +319,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   _Page? get _listPage =>
-      _wide ? _settingsPage ?? _podcastPage : _pages.lastOrNull;
+      _wide ? _pages.where(_holdsList).lastOrNull : _pages.lastOrNull;
+
+  static bool _holdsList(_Page page) =>
+      page.screen == _Screen.podcast || page.screen == _Screen.settings;
 
   LibrarySection? get _sectionInView =>
       _listPage == null && !_menuOpen ? _section : null;
@@ -344,11 +352,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   int? get _listSelection => _wide ? _selectedEpisodeId : _episodeCursor;
 
-  Podcast? get _cursorPodcast => switch (_podcastCursor) {
-    final int id when _sectionInView == LibrarySection.podcasts =>
-      widget.services.library.podcast(id),
-    _ => null,
-  };
+  Podcast? get _cursorPodcast {
+    final id = _podcastCursor;
+    if (id == null || _sectionInView != LibrarySection.podcasts) return null;
+    final podcast = widget.services.library.podcast(id);
+    // Unsubscribing keeps the record but takes the row away.
+    return podcast != null && podcast.subscribed ? podcast : null;
+  }
 
   Episode? get _currentEpisode {
     if (_selectedEpisodeId case final id?) {
@@ -361,7 +371,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   void _openSearch() {
-    if (_section == LibrarySection.search && _settingsPage == null) {
+    if (_sectionInView == LibrarySection.search) {
       _globalSearch.focus.requestFocus();
     } else {
       _switchList(LibrarySection.search);
@@ -370,7 +380,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   void _refreshAll() => unawaited(_refresh.request());
 
-  void _showShortcuts() => unawaited(showShortcutHelp(context, wide: _wide));
+  void _showShortcuts() => unawaited(showShortcutHelp(context));
 
   void _quit() => unawaited(
     ServicesBinding.instance.exitApplication(AppExitType.cancelable),
@@ -382,20 +392,29 @@ class _LibraryHomeState extends State<_LibraryHome> {
     if (focused != _keys) focused?.unfocus();
   }
 
-  void _reveal(GlobalKey row, int delta) => WidgetsBinding.instance
+  void _reveal(GlobalKey row) => WidgetsBinding.instance
     ..addPostFrameCallback((_) {
       final context = row.currentContext;
       if (!mounted || context == null) return;
-      unawaited(
-        Scrollable.ensureVisible(
-          context,
-          alignmentPolicy: delta < 0
-              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
-              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        ),
-      );
+      // The row may sit below or above the view.
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        unawaited(Scrollable.ensureVisible(context, alignmentPolicy: policy));
+      }
     })
     ..ensureVisualUpdate();
+
+  // The wheel may have scrolled the target far away, where no row is built to
+  // reveal: start from the rows in view instead.
+  static T _inView<T>(T target, List<T> rows, GlobalKey Function(T) key) =>
+      key(target).currentContext != null
+      ? target
+      : rows.firstWhere(
+          (row) => key(row).currentContext != null,
+          orElse: () => target,
+        );
 
   VoidCallback? _moveAction(int delta) {
     if (_sectionInView == LibrarySection.podcasts) {
@@ -408,21 +427,34 @@ class _LibraryHomeState extends State<_LibraryHome> {
         final index = podcasts.indexWhere(
           (podcast) => podcast.id == _podcastCursor,
         );
-        final target = podcasts[(index + delta).clamp(0, podcasts.length - 1)];
+        final target = _inView(
+          podcasts[(index + delta).clamp(0, podcasts.length - 1)],
+          podcasts,
+          (podcast) => PodcastRowKey(podcast.id),
+        );
         _focusLists();
         setState(() {
           _podcastCursor = target.id;
           if (_wide) _pages.clear();
         });
-        _reveal(PodcastRowKey(target.id), delta);
+        _reveal(PodcastRowKey(target.id));
       };
     }
     final episodes = _activeEpisodeList();
     if (episodes.isEmpty) return null;
     return () {
       final current = _listSelection;
-      final index = episodes.indexWhere((episode) => episode.id == current);
-      final target = episodes[(index + delta).clamp(0, episodes.length - 1)];
+      var index = episodes.indexWhere((episode) => episode.id == current);
+      // Q, M or Delete took the row out of the list: go on from its place.
+      if (_selectionRow case (:final id, :final row)
+          when index < 0 && id == current) {
+        index = delta > 0 ? row - 1 : row;
+      }
+      final target = _inView(
+        episodes[(index + delta).clamp(0, episodes.length - 1)],
+        episodes,
+        (episode) => EpisodeRowKey(episode.id),
+      );
       _focusLists();
       if (target.id != current) {
         if (_wide) {
@@ -431,7 +463,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           setState(() => _episodeCursor = target.id);
         }
       }
-      _reveal(EpisodeRowKey(target.id), delta);
+      _reveal(EpisodeRowKey(target.id));
     };
   }
 
@@ -446,7 +478,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     if (move == null) return null;
     return () {
       unawaited(_guarded(move));
-      _reveal(EpisodeRowKey(episode.id), delta);
+      _reveal(EpisodeRowKey(episode.id));
     };
   }
 
@@ -479,18 +511,20 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   KeyEventResult _desktopKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    if (_menu.isOpen) {
-      if (event.logicalKey != LogicalKeyboardKey.f10) {
-        return KeyEventResult.ignored;
-      }
-      _menu.close();
-      return KeyEventResult.handled;
+    if (event is KeyUpEvent ||
+        _menu.isOpen && event.logicalKey != LogicalKeyboardKey.f10) {
+      return KeyEventResult.ignored;
+    }
+    // A held key acts once: repeats would flip toggles and open a page per row.
+    if (event is KeyRepeatEvent) {
+      return event.logicalKey == _heldKey
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
     }
     final action = _keyAction(event);
+    _heldKey = action == null ? null : event.logicalKey;
     if (action == null) return KeyEventResult.ignored;
-    // A held key acts once: repeats would flip toggles and open a page per row.
-    if (event is KeyDownEvent) action();
+    action();
     return KeyEventResult.handled;
   }
 
@@ -514,10 +548,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         return item.onPressed;
       }
     }
-    if (pressed(LogicalKeyboardKey.f5) ||
-        pressed(LogicalKeyboardKey.keyR, control: true)) {
-      return _refreshAll;
-    }
+    if (pressed(LogicalKeyboardKey.f5)) return _refreshAll;
     if (pressed(LogicalKeyboardKey.keyF, control: true)) return _openSearch;
     if (_wide && pressed(LogicalKeyboardKey.f10)) {
       return () => toggleMenu(_menu, _menuFirstItem);
@@ -579,6 +610,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   @override
   Widget build(BuildContext context) {
+    _pageKeys.removeWhere((page, _) => !_pages.contains(page));
     final desktop = _wide;
     return ListenableBuilder(
       listenable: _updates,
@@ -596,7 +628,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _back();
           },
-          child: _linux
+          child: linuxDesktop
               ? FocusScope(
                   node: _keys,
                   autofocus: true,
@@ -968,6 +1000,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
         : library.podcast(episode.podcastId)?.title ?? episode.title;
   }
 
+  List<Episode> _remembered(List<Episode> episodes) {
+    final id = _listSelection;
+    final row = episodes.indexWhere((episode) => episode.id == id);
+    if (id != null && row >= 0) _selectionRow = (id: id, row: row);
+    return episodes;
+  }
+
   int? get _selectedEpisodeId {
     final last = _pages.lastOrNull;
     return last?.screen == _Screen.episode ? last?.id : null;
@@ -984,12 +1023,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
       final canRefresh = kind == EpisodeListKind.newEpisodes;
       return EpisodeList(
         kind: kind,
-        episodes: _sectionEpisodes(),
+        episodes: _remembered(_sectionEpisodes()),
         playback: _playback,
         onOpen: _openEpisode,
         onMenu: _openEpisodeMenu,
         onRefresh: canRefresh ? _refresh.request : null,
-        desktop: _linux,
+        desktop: linuxDesktop,
         selectedId: _listSelection,
         actions: [
           if (canRefresh && _refresh.failedFor(null))
@@ -1003,7 +1042,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         onOpen: _openPodcast,
         onMenu: _openPodcastMenu,
         onAdd: () => _openAddPodcast(''),
-        desktop: _linux,
+        desktop: linuxDesktop,
         selectedId: _podcastCursor,
       ),
       LibrarySection.search => _searchBody(context),
@@ -1063,14 +1102,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
                     _globalSearch.played,
                   )),
                   kind: EpisodeListKind.search,
-                  episodes: results.episodes,
+                  episodes: _remembered(results.episodes),
                   descriptionMatchesFrom: results.titleMatches,
                   status: _globalSearch.descriptionStatus(strings),
                   footer: [directory],
                   playback: _playback,
                   onOpen: _openEpisode,
                   onMenu: _openEpisodeMenu,
-                  desktop: _linux,
+                  desktop: linuxDesktop,
                   selectedId: _listSelection,
                   headerSlivers: [
                     if (podcasts.isNotEmpty) ...[
@@ -1079,7 +1118,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                         podcasts,
                         onOpen: _openPodcast,
                         onMenu: _openPodcastMenu,
-                        desktop: _linux,
+                        desktop: linuxDesktop,
                       ),
                     ],
                     SliverToBoxAdapter(child: listHeading(strings.episodes)),
@@ -1100,7 +1139,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     return EpisodeList(
       key: PageStorageKey(('podcast', id)),
       kind: EpisodeListKind.podcast,
-      episodes: results.episodes,
+      episodes: _remembered(results.episodes),
       descriptionMatchesFrom: results.titleMatches,
       status: searching ? _podcastSearch.descriptionStatus(strings) : null,
       playback: _playback,
@@ -1109,7 +1148,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onRefresh: podcast.subscribed
           ? () => _refresh.request(podcastId: id)
           : null,
-      desktop: _linux,
+      desktop: linuxDesktop,
       selectedId: _listSelection,
       emptyMessage:
           searching &&
@@ -1144,7 +1183,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  Widget _pageBody(BuildContext context, _Page page) {
+  Widget _pageBody(BuildContext context, _Page page) => KeyedSubtree(
+    // Keeps a page's state, such as a typed address, when the window moves to
+    // the other side of 42 em.
+    key: _pageKeys.putIfAbsent(page, GlobalKey.new),
+    child: _pageContent(context, page),
+  );
+
+  Widget _pageContent(BuildContext context, _Page page) {
     final services = widget.services;
     final strings = context.strings;
     final id = page.id;
@@ -1174,7 +1220,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
         return PlayerPage(
           playback: _playback,
           onEpisode: _openEpisode,
-          sleepAvailable: !_linux,
+          sleepAvailable: !linuxDesktop,
         );
       case _Screen.add:
         return AddPodcastPage(

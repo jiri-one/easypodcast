@@ -239,6 +239,7 @@ class UiHarness {
     bool alt = false,
     bool control = false,
     bool shift = false,
+    PhysicalKeyboardKey? physicalKey,
   }) async {
     final modifiers = [
       if (control) LogicalKeyboardKey.controlLeft,
@@ -248,7 +249,7 @@ class UiHarness {
     for (final modifier in modifiers) {
       await tester.sendKeyDownEvent(modifier);
     }
-    await tester.sendKeyEvent(key);
+    await tester.sendKeyEvent(key, physicalKey: physicalKey);
     for (final modifier in modifiers.reversed) {
       await tester.sendKeyUpEvent(modifier);
     }

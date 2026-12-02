@@ -62,6 +62,31 @@ void main() {
     },
   );
 
+  testWidgets('a button does what its label said when a sync beat the paint', (
+    tester,
+  ) async {
+    final app = await _phone(tester);
+    final l = app.strings;
+    final library = app.services.library;
+    try {
+      await app.row(app.episode(204));
+      await tester.pump(doubleTapGuard);
+      await library.enqueue(204);
+      await tester.tap(find.text(l.addToQueue));
+      await tester.pumpAndSettle();
+      expect(library.queue.map((episode) => episode.id), contains(204));
+
+      await tester.ensureVisible(find.text(l.markPlayed));
+      await tester.pump(doubleTapGuard);
+      await library.markPlayed(204);
+      await tester.tap(find.text(l.markPlayed));
+      await tester.pumpAndSettle();
+      expect(library.stateOf(204).isPlayed, isTrue);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets(
     'new-episode menu adds and removes queue entries and dismisses older episodes',
     (tester) async {

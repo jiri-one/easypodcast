@@ -564,7 +564,6 @@ class DesktopPlayer extends StatelessWidget {
         ? null
         : services.library.podcast(episode.podcastId);
     final scaler = MediaQuery.textScalerOf(context);
-    final em = scaler.scale(einkBodyFontSize);
     final covers = coverUrls(episode, podcast);
     final status = episode == null
         ? null
@@ -683,31 +682,12 @@ class DesktopPlayer extends StatelessWidget {
                 liveRegion: true,
                 child: Text(strings.seekUnavailable, style: detailStyle),
               ),
-            LayoutBuilder(
-              builder: (context, bounds) {
-                if (bounds.maxWidth >= (speed ? 42 : 34) * em) {
-                  return Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(child: heading),
-                      ...buttons,
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: [
-                    heading,
-                    Row(
-                      spacing: 8,
-                      children: [
-                        for (final button in buttons) Expanded(child: button),
-                      ],
-                    ),
-                  ],
-                );
-              },
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(child: heading),
+                ...buttons,
+              ],
             ),
           ],
         ),

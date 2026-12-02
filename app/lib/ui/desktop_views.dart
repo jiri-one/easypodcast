@@ -154,7 +154,7 @@ class DesktopMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The pointer or the arrow keys move the focus; the focused item is inverted.
+    // Hover focuses a menu item, so focus alone marks the current item.
     Color ink(Set<WidgetState> states) =>
         states.contains(WidgetState.focused) ? Colors.white : Colors.black;
     final itemStyle = ButtonStyle(
@@ -236,14 +236,20 @@ List<(String, String)> shortcutEntries(
   (strings.quit, 'Ctrl+Q'),
 ];
 
-Future<void> showShortcutHelp(BuildContext context, {required bool wide}) {
-  final strings = context.strings;
-  final entries = shortcutEntries(strings, wide: wide);
-  final half = (entries.length + 1) ~/ 2;
-  final em = MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
-  return showEinkDialog<void>(
-    context: context,
-    builder: (context) => EinkDialogPanel(
+// A list needs 22 em and a page 20 em beside it.
+bool wideWindow(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >=
+    42 * MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
+
+Future<void> showShortcutHelp(BuildContext context) => showEinkDialog<void>(
+  context: context,
+  builder: (context) {
+    final strings = context.strings;
+    final wide = wideWindow(context);
+    final entries = shortcutEntries(strings, wide: wide);
+    final half = (entries.length + 1) ~/ 2;
+    final em = MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
+    return EinkDialogPanel(
       title: strings.keyboardShortcuts,
       // Wider than other dialogs: fewer labels wrap, and a wide window shows
       // every key at once.
@@ -261,9 +267,9 @@ Future<void> showShortcutHelp(BuildContext context, {required bool wide}) {
         else
           ShortcutTable(entries),
       ],
-    ),
-  );
-}
+    );
+  },
+);
 
 class ShortcutTable extends StatelessWidget {
   const ShortcutTable(this.entries, {super.key});

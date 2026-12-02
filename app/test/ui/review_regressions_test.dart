@@ -303,6 +303,8 @@ void main() {
       await tester.tap(refreshAll, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(library.refreshes, 1);
+      await app.press(LogicalKeyboardKey.f5);
+      expect(library.refreshes, 2);
       expect(
         find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
         findsOneWidget,
@@ -322,7 +324,7 @@ void main() {
       );
       await tester.tap(refresh, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      expect(library.refreshes, 2);
+      expect(library.refreshes, 3);
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsOneWidget);
     } finally {
       await app.finish();

@@ -19,6 +19,7 @@ class EpisodeAction {
     this.progress,
     this.error = false,
     this.hidden = false,
+    this.keys,
   });
 
   final String label;
@@ -29,18 +30,25 @@ class EpisodeAction {
   final int? progress;
   final bool error;
   final bool hidden;
+  final String? keys;
 
-  EinkButton button(VoidCallback onPressed) => EinkButton(
-    label,
-    onPressed: onPressed,
-    primary: primary,
-    icon: icon,
-    minHeight: primary ? 52 : 48,
-    alternatives: alternatives,
-    progress: progress,
-    error: error,
-    reserveSpaceOnly: hidden,
-  );
+  Widget button(VoidCallback onPressed) {
+    final button = EinkButton(
+      label,
+      onPressed: onPressed,
+      primary: primary,
+      icon: icon,
+      minHeight: primary ? 52 : 48,
+      alternatives: alternatives,
+      progress: progress,
+      error: error,
+      reserveSpaceOnly: hidden,
+    );
+    return switch (keys) {
+      final keys? => Tooltip(message: withKeys(label, keys), child: button),
+      null => button,
+    };
+  }
 }
 
 class EpisodeActions {
@@ -96,8 +104,9 @@ class EpisodeActions {
       ),
       EpisodeAction(
         queued ? strings.removeFromQueue : strings.addToQueue,
-        (_) => toggleQueue(),
+        (_) => _setQueued(!queued),
         alternatives: [strings.removeFromQueue, strings.addToQueue],
+        keys: linuxDesktop ? 'Q' : null,
       ),
       if (queueMoves) ...[
         if (queueMove(-1) case final up?)
@@ -109,8 +118,9 @@ class EpisodeActions {
       ],
       EpisodeAction(
         state.isPlayed ? strings.markUnplayed : strings.markPlayed,
-        (_) => togglePlayed(),
+        (_) => _setPlayed(!state.isPlayed),
         alternatives: [strings.markUnplayed, strings.markPlayed],
+        keys: linuxDesktop ? 'M' : null,
       ),
       if (!state.isPlayed || reserveStateSlots)
         EpisodeAction(
@@ -118,6 +128,7 @@ class EpisodeActions {
           state.isDismissed ? (_) => _library.markNew(id) : dismiss,
           alternatives: [strings.markUnplayed, strings.dismiss],
           hidden: state.isPlayed,
+          keys: linuxDesktop && !state.isDismissed ? 'Delete' : null,
         ),
       if (downloadsAvailable &&
           (!state.isDismissed || download.status != DownloadStatus.none))
@@ -162,13 +173,20 @@ class EpisodeActions {
     if (selected != null && context.mounted) await selected.run(context);
   }
 
-  Future<void> toggleQueue() {
-    final id = episode.id;
-    final queued = _library.projectedQueue.any((item) => item.id == id);
-    return _changeQueue(
-      () => queued ? _library.dequeue(id) : _library.enqueue(id),
-    );
-  }
+  // The keys toggle what the row shows now; a button does what its label said.
+  Future<void> toggleQueue() =>
+      _setQueued(!_library.projectedQueue.any((item) => item.id == episode.id));
+
+  Future<void> togglePlayed() =>
+      _setPlayed(!_library.stateOf(episode.id).isPlayed);
+
+  Future<void> _setQueued(bool queued) => _changeQueue(
+    () => queued ? _library.enqueue(episode.id) : _library.dequeue(episode.id),
+  );
+
+  Future<void> _setPlayed(bool played) => played
+      ? _finish(() => _library.markPlayed(episode.id))
+      : _library.markNew(episode.id);
 
   Future<void> Function()? queueMove(int delta) {
     final queue = _library.projectedQueue;
@@ -182,10 +200,6 @@ class EpisodeActions {
     }
     return () => _changeQueue(() => _library.moveInQueue(episode.id, target));
   }
-
-  Future<void> togglePlayed() => _library.stateOf(episode.id).isPlayed
-      ? _library.markNew(episode.id)
-      : _finish(() => _library.markPlayed(episode.id));
 
   Future<void> _changeQueue(Future<void> Function() change) async {
     if (!_library.queueSaving) await change();
