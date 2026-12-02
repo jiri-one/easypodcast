@@ -100,33 +100,42 @@ svg.s20{width:20px;height:20px}
 .eb{flex:none;border-top:2px solid #000;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .eb .full{grid-column:1 / 3}
 
-/* Linux: okno 1000 × 620, písmo z GTK (Liberation Sans 18 pt = 24 px) */
+/* Linux: okno Dasungu 1252 × 868, písmo z GTK (Liberation Sans 18 pt, 1 em = 27,4 px) */
 .dwrap{overflow-x:auto;padding:2px}
-.pc{box-sizing:content-box;width:1000px;height:620px;border:2px solid #000;display:grid;grid-template-columns:220px 360px 1fr;grid-template-rows:532px 88px;overflow:hidden;background:#fff;color:#000;font-family:"Liberation Sans",Arial,sans-serif;font-size:24px;line-height:1.25}
-.dn{border-right:1px solid #000;display:flex;flex-direction:column}
-.dn div{height:56px;flex:none;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid #000;white-space:nowrap}
-.dn .on{background:#000;color:#fff}
-.dn .last{margin-top:auto;border-top:1px solid #000;border-bottom:0}
+.pc{box-sizing:content-box;width:1252px;height:868px;border:2px solid #000;display:grid;grid-template-columns:603px 1fr;grid-template-rows:73px minmax(0,1fr) auto;overflow:hidden;background:#fff;color:#000;font-family:"Liberation Sans",Arial,sans-serif;font-size:27.4px;line-height:1.25}
+.dbar{grid-column:1 / -1;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #000}
+.tabs{display:flex;border:1.5px solid #000;border-radius:8px;overflow:hidden;font-weight:700}
+.tabs span{padding:6px 14px}
+.tabs .on{background:#000;color:#fff}
+.dbar .ld{margin-left:auto;padding-right:8px}
+.dbar svg.i{width:41px;height:41px;margin:0 8px}
 .dl{border-right:1px solid #000;overflow:hidden}
-.dl .hd{height:56px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid #000;font-size:28px;font-weight:700}
 .dl .r{padding:10px 16px}
-.dl .r .t{font-size:24px}
-.dl .r .s{font-size:20px}
+.dl .r .t{font-size:30.9px;line-height:1.2;margin-top:4px}
+.dl .r .s{font-style:italic;margin-top:2px}
 .dl .r.on{background:#000;color:#fff}
-.de{padding:14px 24px;overflow:hidden}
-.de .pod{font-size:20px}
-.de .et{font-size:28px;font-weight:700;line-height:1.2;margin-top:2px}
-.de .st{font-size:20px;margin:4px 0 14px}
-.de .stack{max-width:360px;gap:8px}
-.de .btn{font-size:24px;min-height:52px}
-.de .meta{font-size:20px;margin-top:16px}
-.de .desc{font-size:20px;margin-top:4px}
-.dpl{grid-column:1 / -1;border-top:2px solid #000;display:flex;align-items:center;gap:12px;padding:0 16px}
-.dpl .btn{min-height:56px;font-size:24px;padding:0 16px;white-space:nowrap}
-.dpl .now{flex:1;min-width:0;padding-left:6px}
-.dpl .now .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dpl .now .s{font-size:20px}
-.dnote{max-width:1004px;margin-top:14px;font-size:15px;line-height:1.45}
+.pd{display:flex;align-items:center;gap:10px;font-weight:700}
+.cv{flex:none;display:flex;align-items:center;justify-content:center;border:1px solid #000;background:#fff;color:#000;font-weight:700}
+.pd .cv{width:41px;height:41px;font-size:15px}
+.de{padding:16px 24px;overflow:hidden}
+.de .hd{display:flex;align-items:flex-start;gap:16px}
+.de .hd .cv{width:165px;height:165px;font-size:44px}
+.de .et{font-size:37.7px;font-weight:700;line-height:1.2;margin-top:4px}
+.de .st{margin-top:4px}
+.de .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.de .btn{font-size:30.9px;min-height:52px;padding:4px 16px}
+.de .meta{margin-top:16px}
+.de .desc{margin-top:4px}
+.dpl{grid-column:1 / -1;border-top:2px solid #000;padding:4px 16px 8px}
+.tl{display:flex;align-items:center;gap:16px;height:34px;padding:0 16px}
+.tl .tr{flex:1;height:8px;border:1.5px solid #000;border-radius:4px;position:relative}
+.tl .tr b{position:absolute;left:-1.5px;top:-1.5px;bottom:-1.5px;background:#000;border-radius:4px}
+.dpl .row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.dpl .row .cv{width:72px;height:72px;font-size:22px}
+.dpl .now{flex:1;min-width:0;padding:4px 4px 4px 2px}
+.dpl .now .t{font-size:30.9px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dpl .btn{min-height:56px;font-size:30.9px;padding:0 12px;white-space:nowrap}
+.dnote{max-width:1256px;margin-top:14px;font-size:15px;line-height:1.45}
 .dnote p+p{margin-top:6px}
 
 .leg{max-width:960px}
@@ -152,6 +161,11 @@ td:first-child{white-space:nowrap}
 <symbol id="plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
 <symbol id="aup" viewBox="0 0 24 24"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></symbol>
 <symbol id="adn" viewBox="0 0 24 24"><path d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z"/></symbol>
+<symbol id="rew" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6zm.5-6 8.5 6V6z"/></symbol>
+<symbol id="ffw" viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6zm9-12v12l8.5-6z"/></symbol>
 </defs>
 </svg>
 
@@ -508,30 +522,33 @@ td:first-child{white-space:nowrap}
 
 </div>
 
-<h2>Počítač (Linux, okno 1000&nbsp;×&nbsp;620)</h2>
+<h2>Počítač (Linux, okno 1252&nbsp;×&nbsp;868 na Dasungu)</h2>
 <div class="dwrap">
 <div class="pc">
-<div class="dn">
-<div class="on">Rozposlouchané</div>
-<div>Fronta</div>
-<div>Nové díly</div>
-<div>Podcasty</div>
-<div class="last">Nastavení</div>
+<div class="dbar">
+<div class="tabs"><span class="on">Rozposlouchané</span><span>Fronta</span><span>Nové díly</span><span>Podcasty</span></div>
+<span class="ld">načteno 7:42</span>
+<svg class="i"><use href="#refresh"/></svg>
+<svg class="i"><use href="#search"/></svg>
+<svg class="i"><use href="#menu"/></svg>
 </div>
 <div class="dl">
-<div class="hd">Rozposlouchané</div>
-<div class="r"><div class="t">Jak se kreslí mapa metra</div><div class="s">Mapa mluví</div><div class="s"><b>hraje</b></div></div>
-<div class="r on"><div class="t">Chleba z&nbsp;kvásku bez vážení</div><div class="s">Kuchyně bez receptu</div><div class="s">zbývá 19&nbsp;min</div></div>
-<div class="r"><div class="t">Komety, které se vracejí</div><div class="s">Hvězdy nad Vysočinou</div><div class="s">zbývá 1&nbsp;h&nbsp;4&nbsp;min</div></div>
-<div class="r"><div class="t">Stará židle jako nová</div><div class="s">Dílna u&nbsp;Nováků</div><div class="s">zbývá 9&nbsp;min</div></div>
-<div class="r"><div class="t">Týden bez spěchu: <span class="nw">9.–15.&nbsp;listopadu</span></div><div class="s">Pomalé zprávy</div><div class="s">zbývá 31&nbsp;min</div></div>
+<div class="r"><div class="pd"><span class="cv">MM</span>Mapa mluví</div><div class="t">Jak se kreslí mapa metra</div><div class="s"><b>hraje</b></div></div>
+<div class="r on"><div class="pd"><span class="cv">KR</span>Kuchyně bez receptu</div><div class="t">Chleba z&nbsp;kvásku bez vážení</div><div class="s">zbývá 19&nbsp;min</div></div>
+<div class="r"><div class="pd"><span class="cv">HV</span>Hvězdy nad Vysočinou</div><div class="t">Komety, které se vracejí</div><div class="s">zbývá 1&nbsp;h&nbsp;4&nbsp;min</div></div>
+<div class="r"><div class="pd"><span class="cv">DN</span>Dílna u&nbsp;Nováků</div><div class="t">Stará židle jako nová</div><div class="s">zbývá 9&nbsp;min</div></div>
 </div>
 <div class="de">
-<p class="pod">Kuchyně bez receptu</p>
+<div class="hd">
+<span class="cv">KR</span>
+<div>
+<p>Kuchyně bez receptu</p>
 <p class="et">Chleba z&nbsp;kvásku bez vážení</p>
 <p class="st">zbývá 19&nbsp;min z&nbsp;60</p>
-<div class="stack">
-<div class="btn f"><svg class="i s20"><use href="#play"/></svg>Přehrát od 41:05</div>
+</div>
+</div>
+<div class="acts">
+<div class="btn f"><svg class="i"><use href="#play"/></svg>Přehrát od 41:05</div>
 <div class="btn">Přidat do fronty</div>
 <div class="btn">Označit jako přehrané</div>
 <div class="btn">Vyřadit</div>
@@ -540,18 +557,21 @@ td:first-child{white-space:nowrap}
 <p class="desc">Kvásek, mouka, voda a&nbsp;sůl. Pekařka ukazuje, jak poznat správné těsto bez vážení a&nbsp;proč chleba někdy nenaroste. Postup je na <span class="u">kuchyne.example.org</span>.</p>
 </div>
 <div class="dpl">
-<span class="btn">−15&nbsp;s</span>
+<div class="tl"><span>32:05</span><span class="tr"><b style="width:58%"></b></span><span>−23:10</span></div>
+<div class="row">
+<span class="cv">MM</span>
+<div class="now"><div class="t u">Jak se kreslí mapa metra</div><div>Mapa mluví</div></div>
+<span class="btn"><svg class="i"><use href="#rew"/></svg>−15&nbsp;s</span>
 <span class="btn f"><svg class="i"><use href="#pause"/></svg>Pauza</span>
-<span class="btn">+30&nbsp;s</span>
-<div class="now"><div class="t u">Jak se kreslí mapa metra</div><div class="s">Mapa mluví&nbsp;· zbývá 23&nbsp;min z&nbsp;55</div></div>
-<span class="btn">Rychlost 1,2×</span>
+<span class="btn"><svg class="i"><use href="#ffw"/></svg>+30&nbsp;s</span>
+</div>
 </div>
 </div>
 </div>
 <div class="dnote">
-<p><b>Co je vidět:</b> stejná aplikace v&nbsp;okně 1000&nbsp;×&nbsp;620 s&nbsp;písmem z&nbsp;GTK (Liberation Sans 18&nbsp;pt, tedy 24&nbsp;px). Seznamy jsou ve sloupci vlevo, vybraný seznam uprostřed, vybraný díl vpravo se stejnými tlačítky jako v&nbsp;telefonu a&nbsp;dole přehrávač přes celou šířku. Stažené a&nbsp;Spánek tu nejsou.</p>
-<p><b>Klik a&nbsp;klávesy:</b> klik na díl ho vybere (řádek zčerná) a&nbsp;ukáže ho vpravo; Přehrát ho pustí bez přepínání obrazovky. Podtržený název dole ukáže vpravo hrající díl. Mezerník přehraje a&nbsp;pozastaví, šipky vlevo a&nbsp;vpravo skočí o&nbsp;15&nbsp;s zpět a&nbsp;30&nbsp;s vpřed, nahoru a&nbsp;dolů vybírají díl, Esc vede zpět. Mediální klávesy fungují přes MPRIS a&nbsp;prvek s&nbsp;fokusem z&nbsp;klávesnice dostane rámeček 3&nbsp;px.</p>
-<p><b>Proč:</b> žádné nové prvky, jen jiné rozložení stejných, takže samostatný přehrávač na PC odpadá. Prohlížeč neumí ukázat písmo bez vyhlazování, v&nbsp;aplikaci bude ostřejší.</p>
+<p><b>Co je vidět:</b> stejná aplikace v&nbsp;okně 1252&nbsp;×&nbsp;868 s&nbsp;písmem z&nbsp;GTK (Liberation Sans 18&nbsp;pt, 1&nbsp;em = 27,4&nbsp;px). Nahoře přepínač seznamů, čas posledního načtení feedů, Obnovit vše, Hledat a&nbsp;nabídka (Přidat podcast, Nastavení, Stav feedů, OPML, Klávesové zkratky, Ukončit). Vlevo seznam, vpravo vybraný díl s&nbsp;obrázkem a&nbsp;stejnými tlačítky jako v&nbsp;telefonu, dole přehrávač přes celou šířku s&nbsp;časovou osou. Bez výběru ukáže pravá strana otevřený podcast nebo podcast pod kurzorem, jinak díl v&nbsp;přehrávači s&nbsp;nápisem „V&nbsp;přehrávači“. Stažené a&nbsp;Spánek tu nejsou. Okno užší než 42&nbsp;em (Paperlike) má rozložení telefonu se stejnými klávesami.</p>
+<p><b>Klik a&nbsp;klávesy:</b> klik na díl ho vybere (řádek zčerná) a&nbsp;ukáže ho vpravo; Přehrát ho pustí bez přepínání obrazovky. Podtržený název dole ukáže vpravo hrající díl. Mezerník přehraje a&nbsp;pozastaví, šipky vlevo a&nbsp;vpravo skočí o&nbsp;15&nbsp;s zpět a&nbsp;30&nbsp;s vpřed, nahoru a&nbsp;dolů vybírají díl nebo podcast, Enter otevře vybraný podcast a&nbsp;otevřený díl přehraje, Esc vede zpět. Alt+1 až Alt+4 přepnou seznam, Q přidá do fronty nebo z&nbsp;ní odebere, M označí přehrané, Delete vyřadí, Alt+šipky posouvají díl ve frontě a&nbsp;Shift+F10 otevře jeho akce. Ctrl+F hledá a&nbsp;šipka dolů z&nbsp;pole skočí do výsledků, F5 obnoví vše, Ctrl+N přidá podcast, Ctrl+, otevře nastavení, F10 nabídku, F1 přehled kláves a&nbsp;Ctrl+Q aplikaci ukončí. Bubliny nad tlačítky klávesy ukazují. Mediální klávesy fungují přes MPRIS a&nbsp;prvek s&nbsp;fokusem z&nbsp;klávesnice dostane rámeček 3&nbsp;px.</p>
+<p><b>Proč:</b> dva sloupce místo tří dávají seznamu i&nbsp;dílu místo pro velké písmo, přepínač nahoře je vidět celý a&nbsp;celá aplikace jde ovládat bez myši. Prohlížeč neumí ukázat písmo bez vyhlazování, v&nbsp;aplikaci bude ostřejší.</p>
 </div>
 
 <h2>Legenda</h2>

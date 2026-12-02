@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
+import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
 import 'library_views.dart';
@@ -393,11 +394,13 @@ class AboutPodcastPage extends StatefulWidget {
     required this.services,
     required this.podcast,
     this.menu = false,
+    this.desktopPanel = false,
   });
 
   final AppServices services;
   final Podcast podcast;
   final bool menu;
+  final bool desktopPanel;
 
   @override
   State<AboutPodcastPage> createState() => _AboutPodcastPageState();
@@ -480,6 +483,14 @@ class _AboutPodcastPageState extends State<AboutPodcastPage>
         strings.addingPodcast,
       ],
     );
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(podcast.title, style: headingStyle),
+        if (podcast.author.isNotEmpty) Text(podcast.author, style: detailStyle),
+      ],
+    );
+    final cover = widget.desktopPanel ? validCoverUrl(podcast.imageUrl) : null;
     final children = [
       if (menu)
         button
@@ -489,9 +500,21 @@ class _AboutPodcastPageState extends State<AboutPodcastPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(podcast.title, style: headingStyle),
-              if (podcast.author.isNotEmpty)
-                Text(podcast.author, style: detailStyle),
+              if (cover == null)
+                heading
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    SizedBox.square(
+                      dimension: MediaQuery.textScalerOf(context)
+                          .scale(einkBodyFontSize * 6),
+                      child: CoverArt(urls: [cover]),
+                    ),
+                    Expanded(child: heading),
+                  ],
+                ),
               if (podcast.description.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 PlainLinks(podcast.description, style: buttonLabelStyle),

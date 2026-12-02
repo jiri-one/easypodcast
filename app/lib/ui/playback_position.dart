@@ -8,6 +8,7 @@ import '../core/models.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
 import 'playback_actions.dart';
+import 'theme.dart';
 
 class PlaybackPositionView extends StatefulWidget {
   const PlaybackPositionView({
@@ -119,6 +120,7 @@ class PlaybackTimeline extends StatefulWidget {
     super.key,
     required this.playback,
     required this.episode,
+    this.inline = false,
   });
 
   static const trackKey = ValueKey('seek-track');
@@ -126,6 +128,9 @@ class PlaybackTimeline extends StatefulWidget {
 
   final PlaybackActions playback;
   final Episode episode;
+
+  /// Puts the times beside the track instead of below it.
+  final bool inline;
 
   @override
   State<PlaybackTimeline> createState() => _PlaybackTimelineState();
@@ -182,79 +187,109 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
       final later = known && displayed + step > duration
           ? duration
           : displayed + step;
-      return Column(
-        children: [
-          LayoutBuilder(
-            builder: (context, bounds) => Semantics(
-              slider: true,
-              enabled: canSeek,
-              label: context.strings.seekPlayback,
-              value: positionText(displayed, padMinutes: true),
-              decreasedValue: canSeek
-                  ? positionText(earlier, padMinutes: true)
-                  : null,
-              increasedValue: canSeek
-                  ? positionText(later, padMinutes: true)
-                  : null,
-              onDecrease: canSeek
-                  ? () => widget.playback.seekTo(widget.episode.id, earlier)
-                  : null,
-              onIncrease: canSeek
-                  ? () => widget.playback.seekTo(widget.episode.id, later)
-                  : null,
-              child: Listener(
-                onPointerCancel: (_) => _cancel(),
-                child: RawGestureDetector(
-                  key: PlaybackTimeline.trackKey,
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  gestures: {
-                    HorizontalDragGestureRecognizer:
-                        GestureRecognizerFactoryWithHandlers<
-                          HorizontalDragGestureRecognizer
-                        >(
-                          () =>
-                              HorizontalDragGestureRecognizer()
-                                ..onlyAcceptDragOnThreshold = true,
-                          (recognizer) {
-                            void move(Offset position) {
-                              if (canSeek) {
-                                _drag(position.dx, bounds.maxWidth, duration);
-                              }
-                            }
+      final track = LayoutBuilder(
+        builder: (context, bounds) => Semantics(
+          slider: true,
+          enabled: canSeek,
+          label: context.strings.seekPlayback,
+          value: positionText(displayed, padMinutes: true),
+          decreasedValue: canSeek
+              ? positionText(earlier, padMinutes: true)
+              : null,
+          increasedValue: canSeek
+              ? positionText(later, padMinutes: true)
+              : null,
+          onDecrease: canSeek
+              ? () => widget.playback.seekTo(widget.episode.id, earlier)
+              : null,
+          onIncrease: canSeek
+              ? () => widget.playback.seekTo(widget.episode.id, later)
+              : null,
+          child: Listener(
+            onPointerCancel: (_) => _cancel(),
+            child: RawGestureDetector(
+              key: PlaybackTimeline.trackKey,
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              gestures: {
+                HorizontalDragGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      HorizontalDragGestureRecognizer
+                    >(
+                      () =>
+                          HorizontalDragGestureRecognizer()
+                            ..onlyAcceptDragOnThreshold = true,
+                      (recognizer) {
+                        void move(Offset position) {
+                          if (canSeek) {
+                            _drag(position.dx, bounds.maxWidth, duration);
+                          }
+                        }
 
-                            recognizer.gestureSettings =
-                                MediaQuery.maybeGestureSettingsOf(context);
-                            recognizer.onStart = (details) =>
-                                move(details.localPosition);
-                            recognizer.onUpdate = (details) =>
-                                move(details.localPosition);
-                            recognizer.onEnd = (_) {
-                              if (canSeek) {
-                                unawaited(_seek());
-                              } else {
-                                _cancel();
-                                widget.playback.showSeekUnavailable();
-                              }
-                            };
-                            recognizer.onCancel = _cancel;
-                          },
-                        ),
-                  },
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: CustomPaint(
-                      painter: _SeekTrack(
-                        playedFraction(displayed, duration),
-                        inset: _trackInset,
-                      ),
+                        recognizer.gestureSettings =
+                            MediaQuery.maybeGestureSettingsOf(context);
+                        recognizer.onStart = (details) =>
+                            move(details.localPosition);
+                        recognizer.onUpdate = (details) =>
+                            move(details.localPosition);
+                        recognizer.onEnd = (_) {
+                          if (canSeek) {
+                            unawaited(_seek());
+                          } else {
+                            _cancel();
+                            widget.playback.showSeekUnavailable();
+                          }
+                        };
+                        recognizer.onCancel = _cancel;
+                      },
                     ),
+              },
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: CustomPaint(
+                  painter: _SeekTrack(
+                    playedFraction(displayed, duration),
+                    inset: _trackInset,
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      );
+      final position = positionText(displayed, padMinutes: true);
+      final left = remaining == null
+          ? '—'
+          : '−${positionText(remaining, padMinutes: true)}';
+      if (widget.inline) {
+        // Each time keeps the width of its longest value, so the track stays put.
+        final longest = known ? positionText(duration, padMinutes: true) : null;
+        Widget time(String text, String? widest, {Key? key}) => Stack(
+          alignment: AlignmentDirectional.centerEnd,
+          children: [
+            if (widest != null)
+              ExcludeSemantics(
+                child: Opacity(
+                  opacity: 0,
+                  child: Text(widest, style: _inlineTimeStyle),
+                ),
+              ),
+            Text(text, key: key, style: _inlineTimeStyle),
+          ],
+        );
+        return Row(
+          spacing: 8,
+          children: [
+            time(position, longest, key: PlaybackTimeline.positionKey),
+            Expanded(child: track),
+            time(left, longest == null ? null : '−$longest'),
+          ],
+        );
+      }
+      return Column(
+        children: [
+          track,
           // Both times keep their full width so hour-long values never wrap.
           SizedBox(
             width: double.infinity,
@@ -263,16 +298,11 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
               spacing: 8,
               children: [
                 Text(
-                  positionText(displayed, padMinutes: true),
+                  position,
                   key: PlaybackTimeline.positionKey,
                   style: rowTitleStyle,
                 ),
-                Text(
-                  remaining == null
-                      ? '—'
-                      : '−${positionText(remaining, padMinutes: true)}',
-                  style: rowTitleStyle,
-                ),
+                Text(left, style: rowTitleStyle),
               ],
             ),
           ),
@@ -281,6 +311,12 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
     },
   );
 }
+
+const _inlineTimeStyle = TextStyle(
+  fontSize: einkBodyFontSize,
+  height: 1.25,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
 
 class _SeekTrack extends CustomPainter {
   const _SeekTrack(this.fraction, {required this.inset});

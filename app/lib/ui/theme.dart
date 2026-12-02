@@ -123,6 +123,8 @@ ThemeData einkTheme({String? fontFamily}) {
     ),
     dividerTheme: const DividerThemeData(color: Colors.black, thickness: 1),
     tooltipTheme: const TooltipThemeData(
+      // A mouse passing over the PC header should not redraw the e-ink panel.
+      waitDuration: Duration(milliseconds: 500),
       decoration: BoxDecoration(color: Colors.black),
       textStyle: TextStyle(color: Colors.white, fontSize: einkBodyFontSize),
     ),

@@ -207,13 +207,13 @@ void main() {
     }
   });
 
-  for (final width in [1000.0, 1600.0]) {
+  for (final width in [dasungSize.width, 1600.0]) {
     testWidgets('the PC player shows speed only when enabled at ${width}px', (
       tester,
     ) async {
       final app = await UiHarness.open(
         tester,
-        size: Size(width, 700),
+        size: Size(width, dasungSize.height),
         desktopFont: font,
       );
       final l = app.strings;
@@ -238,7 +238,7 @@ void main() {
   ) async {
     final app = await UiHarness.open(
       tester,
-      size: const Size(1000, 700),
+      size: dasungSize,
       desktopFont: font,
       playerCover: true,
     );
@@ -251,11 +251,11 @@ void main() {
         tester.getSize(
           find.descendant(of: player, matching: find.byType(ColorFiltered)),
         ),
-        const Size.square(52),
+        const Size.square(72),
       );
       expect(
         tester.getSize(find.byKey(PlaybackTimeline.trackKey)).width,
-        greaterThan(900),
+        greaterThan(1000),
       );
       expect(find.text('32:00'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));

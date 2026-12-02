@@ -346,7 +346,7 @@ void main() {
       final episode = app.services.library
           .episodesOf(1)
           .firstWhere((episode) => episode.id == 101);
-      await app.tap(find.byKey(EpisodeRowKey(episode)));
+      await app.tap(find.byKey(EpisodeRowKey(episode.id)));
       expect(find.byType(EpisodePage), findsOneWidget);
       await app.tap(field);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -806,9 +806,11 @@ void main() {
           _titledRow(app.episode(101)),
           within: find.byType(EpisodeList),
         );
-        expect(find.byType(EpisodePage), findsOneWidget);
+        String? badge() =>
+            tester.widget<EpisodePage>(find.byType(EpisodePage)).badge;
+        expect(badge(), isNull);
         await app.back();
-        expect(find.byType(EpisodePage), findsNothing);
+        expect(badge(), app.strings.inPlayer);
         expect(tester.widget<TextField>(field).controller!.text, 'posledni');
         await app.tap(field);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -848,9 +850,7 @@ Future<(UiHarness, _SearchApi)> _openHarness(
   late _SearchApi api;
   final app = await UiHarness.open(
     tester,
-    size:
-        size ??
-        (desktopFont == null ? const Size(360, 720) : const Size(1000, 700)),
+    size: size ?? (desktopFont == null ? const Size(360, 720) : dasungSize),
     textScale: textScale,
     desktopFont: desktopFont,
     configure: (demo) => AppServices(

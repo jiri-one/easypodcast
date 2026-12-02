@@ -217,6 +217,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectEpisode => 'Select an episode from the list.';
 
   @override
+  String get inPlayer => 'In the player';
+
+  @override
+  String get keyboardShortcuts => 'Keyboard shortcuts';
+
+  @override
+  String get menu => 'Menu';
+
+  @override
+  String get quit => 'Quit';
+
+  @override
+  String get refreshAll => 'Refresh all podcasts';
+
+  @override
+  String get keySpace => 'Space';
+
+  @override
+  String get shortcutPlayPause => 'Play or pause';
+
+  @override
+  String get shortcutSkip => 'Skip back or forward';
+
+  @override
+  String get shortcutMove => 'Previous or next item in the list';
+
+  @override
+  String get shortcutOpen => 'Open the selected item, play an open episode';
+
+  @override
+  String get shortcutBack => 'Back';
+
+  @override
+  String get shortcutQueue => 'Add to or remove from the queue';
+
+  @override
+  String get shortcutPlayed => 'Mark as played or unplayed';
+
+  @override
+  String get shortcutQueueMove => 'Move up or down in the queue';
+
+  @override
   String get episodeActions => 'Episode actions';
 
   @override
@@ -354,6 +396,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refreshFailed => 'Couldn\'t refresh the feeds. Try again.';
+
+  @override
+  String get refreshFailedShort => 'Refresh failed';
 
   @override
   String get today => 'Today';

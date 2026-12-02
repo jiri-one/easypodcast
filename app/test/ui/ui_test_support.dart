@@ -8,6 +8,7 @@ import 'package:easypodcast/l10n/app_localizations.dart';
 import 'package:easypodcast/ui/account_pages.dart';
 import 'package:easypodcast/ui/app_root.dart';
 import 'package:easypodcast/ui/cover_image.dart';
+import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_queue.dart';
 import 'package:easypodcast/ui/library_views.dart';
@@ -30,6 +31,9 @@ import 'fixtures/fake_playback_engine.dart';
 
 const palmaSize = Size(440, 879);
 const palmaTextScale = 1.3;
+// The PC windows: Dasung gets two panes, the narrower Paperlike the phone layout.
+const dasungSize = Size(1252, 868);
+const paperlikeSize = Size(851, 793);
 
 Future<String> loadTestFonts() async {
   final icons = FontLoader('MaterialIcons')
@@ -89,7 +93,7 @@ class UiHarness {
     AppServices Function(AppServices)? configure,
   }) async {
     final desktop = desktopFont != null;
-    if (playerCover) await _cacheCover(desktop ? 52 : size.width.round());
+    if (playerCover) await _cacheCover(size.width.round());
     final engine = FakePlaybackEngine(tester.binding.clock.now);
     final demo = await createDemoServices(
       engine: engine,
@@ -207,8 +211,22 @@ class UiHarness {
   Future<void> menu() => tap(find.byType(EinkHeader).first);
 
   Future<void> section(LibrarySection section) async {
-    if (!desktop) await menu();
-    await row(section.label(tester.element(find.byType(PodcastHome))));
+    final label = section.label(tester.element(find.byType(PodcastHome)));
+    final header = find.byType(DesktopHeader);
+    if (header.evaluate().isEmpty) {
+      await menu();
+      await row(label);
+      return;
+    }
+    switch (section) {
+      case LibrarySection.search:
+        await tap(find.byTooltip(withKeys(strings.search, 'Ctrl+F')));
+      case LibrarySection.settings:
+        await tap(find.byTooltip(withKeys(strings.menu, 'F10')));
+        await tap(find.widgetWithText(MenuItemButton, label));
+      default:
+        await tap(find.descendant(of: header, matching: find.text(label)));
+    }
   }
 
   Future<void> back() async {
@@ -487,6 +505,9 @@ Future<void> tourDesktop(
 }) async {
   app.services.settings.showSpeedAndSleep = true;
   final l = app.strings;
+  final tester = app.tester;
+  await tester.pumpAndSettle();
+  await visit('pc-home');
   await app.tap(
     find.descendant(
       of: find.byType(DesktopPlayer),
@@ -525,9 +546,12 @@ Future<void> tourDesktop(
   await visit('pc-search');
   await app.section(LibrarySection.podcasts);
   await visit('pc-podcasts');
+  await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+  await tester.pumpAndSettle();
+  await visit('pc-podcast-preview');
   await app.row(l.addPodcast);
   await visit('pc-add');
-  await app.tester.enterText(find.byType(TextField).first, 'noční vlak');
+  await tester.enterText(find.byType(TextField).first, 'noční vlak');
   await app.tap(find.widgetWithText(EinkButton, l.search));
   await visit('pc-directory-results');
   await app.back();
@@ -538,6 +562,11 @@ Future<void> tourDesktop(
   await visit('pc-podcast');
   await app.tap(find.byTooltip(l.aboutPodcast));
   await visit('pc-about');
+  await app.tap(find.byTooltip(withKeys(l.menu, 'F10')));
+  await visit('pc-menu');
+  await app.tap(find.widgetWithText(MenuItemButton, l.keyboardShortcuts));
+  await visit('pc-shortcuts');
+  await app.dialog(l.close);
   await app.section(LibrarySection.settings);
   await visit('pc-settings');
   final settings = find.byKey(const PageStorageKey('settings-list'));
@@ -551,4 +580,40 @@ Future<void> tourDesktop(
   await visit('pc-login');
   await app.login(reject: true);
   await visit('pc-login-error');
+}
+
+Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
+  final l = app.strings;
+  final tester = app.tester;
+  Future<void> key(LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  await visit('narrow-home');
+  await key(LogicalKeyboardKey.arrowDown);
+  await key(LogicalKeyboardKey.arrowDown);
+  await visit('narrow-cursor');
+  await key(LogicalKeyboardKey.enter);
+  await visit('narrow-episode');
+  await key(LogicalKeyboardKey.escape);
+  await app.mini(l.play);
+  await app.mini(app.episode(101));
+  await visit('narrow-player');
+  await app.back();
+  await app.section(LibrarySection.queue);
+  await visit('narrow-queue');
+  await app.section(LibrarySection.podcasts);
+  await app.scrollToRow(
+    app.services.library.podcast(1)!.title,
+    find.byType(PodcastList),
+  );
+  await visit('narrow-podcast');
+  await app.back();
+  await app.section(LibrarySection.settings);
+  await visit('narrow-settings');
+  await app.back();
+  await key(LogicalKeyboardKey.f1);
+  await visit('narrow-shortcuts');
+  await app.dialog(l.close);
 }

@@ -333,7 +333,7 @@ Future<UiHarness> _openQueue(
 }) async {
   final app = await UiHarness.open(
     tester,
-    size: desktopFont == null ? const Size(360, 720) : const Size(1000, 700),
+    size: desktopFont == null ? const Size(360, 720) : dasungSize,
     library: library,
     desktopFont: desktopFont,
   );

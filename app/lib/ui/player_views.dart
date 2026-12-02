@@ -365,7 +365,7 @@ class PlayerPage extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.topCenter,
                   heightFactor: 1,
-                  child: _PlayerCover(urls: covers, bottomGap: 8),
+                  child: CoverArt(urls: covers, bottomGap: 8),
                 ),
               ),
             ConstrainedBox(
@@ -379,8 +379,8 @@ class PlayerPage extends StatelessWidget {
   }
 }
 
-class _PlayerCover extends StatelessWidget {
-  const _PlayerCover({required this.urls, this.bottomGap = 0});
+class CoverArt extends StatelessWidget {
+  const CoverArt({super.key, required this.urls, this.bottomGap = 0});
 
   final List<String> urls;
   final double bottomGap;
@@ -525,55 +525,77 @@ class DesktopPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
-    final settings = playback.services.settings;
+    final services = playback.services;
+    final settings = services.settings;
     final episode = playback.target;
     final playing = episode != null && playback.playing(episode.id);
     final podcast = episode == null
         ? null
-        : playback.services.library.podcast(episode.podcastId);
-    final labelScale =
-        MediaQuery.textScalerOf(context).scale(einkButtonFontSize) /
-        einkButtonFontSize;
+        : services.library.podcast(episode.podcastId);
+    final scaler = MediaQuery.textScalerOf(context);
+    final em = scaler.scale(einkBodyFontSize);
     final covers = coverUrls(episode, podcast);
-    final buttons = [
-      EinkButton(
-        strings.skipBackValue(settings.skipBackSeconds),
-        icon: Icons.fast_rewind,
+    final status = episode == null || playing
+        ? null
+        : services.player.checkingPosition != null
+        ? strings.checkingPosition
+        : playback.loading(episode.id)
+        ? strings.loadingPlayback
+        : null;
+    Widget button(
+      String label,
+      String tooltip, {
+      required IconData icon,
+      required VoidCallback? onPressed,
+      bool primary = false,
+      List<String> alternatives = const [],
+    }) => Tooltip(
+      message: tooltip,
+      child: EinkButton(
+        label,
+        icon: icon,
+        primary: primary,
         minHeight: 56,
+        alternatives: alternatives,
+        onPressed: onPressed,
+      ),
+    );
+    final speed = settings.showSpeedAndSleep;
+    final buttons = [
+      button(
+        strings.skipBackValue(settings.skipBackSeconds),
+        '${strings.skipBack} (←)',
+        icon: Icons.fast_rewind,
         onPressed: episode == null ? null : playback.skipBack,
       ),
-      EinkButton(
-        episode == null ? strings.play : playLabel(context, playback, episode),
-        primary: true,
+      button(
+        playing ? strings.pause : strings.play,
+        '${strings.shortcutPlayPause} (${strings.keySpace})',
         icon: playing ? Icons.pause : Icons.play_arrow,
-        minHeight: 56,
+        primary: true,
+        alternatives: [strings.play, strings.pause],
         onPressed: episode == null ? null : () => playback.toggle(),
       ),
-      EinkButton(
+      button(
         strings.skipForwardValue(settings.skipForwardSeconds),
+        '${strings.skipForward} (→)',
         icon: Icons.fast_forward,
-        minHeight: 56,
         onPressed: episode == null ? null : playback.skipForward,
       ),
+      if (speed)
+        EinkButton(
+          strings.desktopSpeed(speedText(strings, services.player.speed)),
+          minHeight: 56,
+          onPressed: () => showSpeedChoices(context, playback),
+        ),
     ];
-    final speedButton = settings.showSpeedAndSleep
-        ? Expanded(
-            child: EinkButton(
-              strings.desktopSpeed(
-                speedText(strings, playback.services.player.speed),
-              ),
-              minHeight: 56,
-              onPressed: () => showSpeedChoices(context, playback),
-            ),
-          )
-        : null;
     final heading = Row(
-      spacing: 6,
+      spacing: 10,
       children: [
         if (covers.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 52, maxHeight: 52),
-            child: _PlayerCover(urls: covers),
+          SizedBox.square(
+            dimension: scaler.scale(42),
+            child: CoverArt(urls: covers),
           ),
         Expanded(
           child: episode == null
@@ -581,7 +603,7 @@ class DesktopPlayer extends StatelessWidget {
               : TextButton(
                   style: const ButtonStyle(
                     alignment: AlignmentDirectional.centerStart,
-                    padding: WidgetStatePropertyAll(EdgeInsets.all(6)),
+                    padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
                   ),
                   onPressed: () => onEpisode(episode),
                   child: Column(
@@ -593,14 +615,14 @@ class DesktopPlayer extends StatelessWidget {
                         style: buttonLabelStyle
                             .merge(underlineStyle)
                             .copyWith(fontWeight: FontWeight.w700),
-                        maxLines: 2,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (podcast != null)
+                      if (status ?? podcast?.title case final String line)
                         Text(
-                          podcast.title,
+                          line,
                           style: detailStyle,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                     ],
@@ -613,60 +635,54 @@ class DesktopPlayer extends StatelessWidget {
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(width: 2)),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 88),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 4,
-            children: [
-              if (playback.services.player.lastPlaybackError != null ||
-                  playback.failed)
-                PlaybackProblem(playback: playback),
-              if (episode != null)
-                PlaybackTimeline(
-                  key: ValueKey(episode.id),
-                  playback: playback,
-                  episode: episode,
-                ),
-              if (playback.seekUnavailable)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(strings.seekUnavailable, style: detailStyle),
-                ),
-              LayoutBuilder(
-                builder: (context, bounds) {
-                  if (bounds.maxWidth < 800 * math.max(1.0, labelScale)) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 4,
-                      children: [
-                        heading,
-                        Row(
-                          spacing: 8,
-                          children: [
-                            for (final button in buttons)
-                              Expanded(child: button),
-                            ?speedButton,
-                          ],
-                        ),
-                      ],
-                    );
-                  }
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            if (services.player.lastPlaybackError != null || playback.failed)
+              PlaybackProblem(playback: playback),
+            if (episode != null)
+              PlaybackTimeline(
+                key: ValueKey(episode.id),
+                playback: playback,
+                episode: episode,
+                inline: true,
+              ),
+            if (playback.seekUnavailable)
+              Semantics(
+                liveRegion: true,
+                child: Text(strings.seekUnavailable, style: detailStyle),
+              ),
+            LayoutBuilder(
+              builder: (context, bounds) {
+                if (bounds.maxWidth >= (speed ? 42 : 34) * em) {
                   return Row(
                     spacing: 8,
                     children: [
-                      for (final button in buttons) Expanded(child: button),
-                      Expanded(flex: 3, child: heading),
-                      ?speedButton,
+                      Expanded(child: heading),
+                      ...buttons,
                     ],
                   );
-                },
-              ),
-            ],
-          ),
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    heading,
+                    Row(
+                      spacing: 8,
+                      children: [
+                        for (final button in buttons) Expanded(child: button),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
         ),
       ),
     );

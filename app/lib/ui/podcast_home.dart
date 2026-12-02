@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/services.dart';
 import 'account_pages.dart';
 import 'app_root.dart';
+import 'desktop_views.dart';
 import 'downloads_page.dart';
 import 'eink_widgets.dart';
 import 'episode_actions.dart';
@@ -86,8 +87,34 @@ class _LibraryHomeState extends State<_LibraryHome> {
   LibrarySection _searchOrigin = LibrarySection.inProgress;
   bool _menuOpen = false;
   bool _rowMenuOpen = false;
+  final _keys = FocusScopeNode(debugLabel: 'library keys');
+  final _menu = MenuController();
+  final _menuFirstItem = FocusNode(debugLabel: 'menu first item');
+  int? _podcastCursor;
+  int? _episodeCursor;
+
+  static const _tabs = [
+    LibrarySection.inProgress,
+    LibrarySection.queue,
+    LibrarySection.newEpisodes,
+    LibrarySection.podcasts,
+  ];
+  // Positions, so Alt+1 works on layouts that type other characters there.
+  static const _tabKeys = [
+    PhysicalKeyboardKey.digit1,
+    PhysicalKeyboardKey.digit2,
+    PhysicalKeyboardKey.digit3,
+    PhysicalKeyboardKey.digit4,
+  ];
+
   bool get _linux => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
-  bool get _wide => _linux && MediaQuery.sizeOf(context).width >= 760;
+
+  // A list needs 22 em and a page 20 em beside it.
+  bool get _wide =>
+      _linux &&
+      MediaQuery.sizeOf(context).width >=
+          42 * MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
+
   bool get _atHome =>
       _section == LibrarySection.inProgress && _pages.isEmpty && !_menuOpen;
 
@@ -108,6 +135,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
     _globalSearch.dispose();
     _playback.dispose();
     _refresh.dispose();
+    _keys.dispose();
+    _menuFirstItem.dispose();
     super.dispose();
   }
 
@@ -122,8 +151,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
         _closeGlobalSearch();
       } else {
         _section = LibrarySection.inProgress;
+        _clearCursors();
       }
     });
+  }
+
+  void _clearCursors() {
+    _podcastCursor = null;
+    _episodeCursor = null;
   }
 
   void _switchList(LibrarySection section) {
@@ -143,6 +178,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       _closePodcastSearch();
       _section = section;
       _pages.clear();
+      _clearCursors();
     });
     if (section == LibrarySection.search) _globalSearch.focus.requestFocus();
   }
@@ -166,25 +202,34 @@ class _LibraryHomeState extends State<_LibraryHome> {
     setState(() {
       if (wide) _pages.removeWhere((page) => page.screen != _Screen.podcast);
       _pages.add((screen: _Screen.episode, id: episode.id));
+      _episodeCursor = episode.id;
     });
+  }
+
+  Future<void> _guarded(Future<void> Function() action) async {
+    try {
+      await action();
+    } on Object catch (error) {
+      if (!mounted) return;
+      await showEinkDialog<void>(
+        context: context,
+        builder: (_) => EinkDialogPanel(title: actionError(context, error)),
+      );
+    }
   }
 
   Future<void> _openEpisodeMenu(Episode episode) async {
     if (_rowMenuOpen) return;
     _rowMenuOpen = true;
     try {
-      await EpisodeActions(episode: episode, playback: _playback).showMenu(
-        context,
-        queueMoves:
-            _section == LibrarySection.queue &&
-            _podcastPage == null &&
-            _settingsPage == null,
-      );
-    } on Object catch (error) {
-      if (!mounted) return;
-      await showEinkDialog<void>(
-        context: context,
-        builder: (_) => EinkDialogPanel(title: actionError(context, error)),
+      await _guarded(
+        () => EpisodeActions(episode: episode, playback: _playback).showMenu(
+          context,
+          queueMoves:
+              _section == LibrarySection.queue &&
+              _podcastPage == null &&
+              _settingsPage == null,
+        ),
       );
     } finally {
       _rowMenuOpen = false;
@@ -203,6 +248,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   void _openPodcast(Podcast podcast) => setState(() {
     _closePodcastSearch();
+    _podcastCursor = podcast.id;
     // Keeps the player on top when an add finishes under it.
     final add = _pages.indexWhere((page) => page.screen == _Screen.add);
     _pages.removeWhere((page) => page.screen == _Screen.add);
@@ -239,6 +285,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   void _closeGlobalSearch() {
     _section = _searchOrigin;
     _pages.clear();
+    _clearCursors();
     _searchTitles.clear();
     _globalSearch.reset();
   }
@@ -268,12 +315,30 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
+  bool get _listInView {
+    if (_settingsPage != null || _menuOpen) return false;
+    if (_wide) return true;
+    final top = _pages.lastOrNull;
+    return top == null || top.screen == _Screen.podcast;
+  }
+
+  int? get _listPodcastId {
+    if (_wide) return _podcastPage?.id;
+    final top = _pages.lastOrNull;
+    return top?.screen == _Screen.podcast ? top?.id : null;
+  }
+
+  bool get _podcastsInView =>
+      _listInView &&
+      _listPodcastId == null &&
+      _section == LibrarySection.podcasts;
+
   List<Episode> _activeEpisodeList() {
-    if (_settingsPage != null) return const [];
-    final podcast = _podcastPage;
-    return podcast == null
+    if (!_listInView) return const [];
+    final podcastId = _listPodcastId;
+    return podcastId == null
         ? _sectionEpisodes()
-        : _podcastEpisodes(podcast.id!).episodes;
+        : _podcastEpisodes(podcastId).episodes;
   }
 
   List<Episode> _sectionEpisodes() {
@@ -290,54 +355,263 @@ class _LibraryHomeState extends State<_LibraryHome> {
   List<Episode> _recentNewEpisodes() =>
       widget.services.library.newEpisodes(since: newEpisodesCutoff());
 
+  int? get _listSelection => _wide ? _selectedEpisodeId : _episodeCursor;
+
+  Podcast? get _cursorPodcast => switch (_podcastCursor) {
+    final int id when _podcastsInView => widget.services.library.podcast(id),
+    _ => null,
+  };
+
+  Episode? get _currentEpisode {
+    final top = _pages.lastOrNull;
+    if (top?.screen == _Screen.episode) {
+      return widget.services.library.episode(top!.id!);
+    }
+    if (_wide || _episodeCursor == null) return null;
+    return _activeEpisodeList()
+        .where((episode) => episode.id == _episodeCursor)
+        .firstOrNull;
+  }
+
+  void _openSearch() {
+    if (_section == LibrarySection.search && _settingsPage == null) {
+      _globalSearch.focus.requestFocus();
+    } else {
+      _switchList(LibrarySection.search);
+    }
+  }
+
+  void _refreshAll() => unawaited(_refresh.request());
+
+  void _showShortcuts() => unawaited(showShortcutHelp(context, wide: _wide));
+
+  void _quit() => unawaited(
+    ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+  );
+
+  // Enter goes to the list only while no button or field holds the focus.
+  void _focusLists() {
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused != _keys) focused?.unfocus();
+  }
+
+  void _reveal(GlobalKey row, int delta) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      final context = row.currentContext;
+      if (!mounted || context == null) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          alignmentPolicy: delta < 0
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ),
+      );
+    })
+    ..ensureVisualUpdate();
+
+  VoidCallback? _moveAction(int delta) {
+    if (_podcastsInView) {
+      final podcasts = PodcastList.sorted(
+        widget.services,
+        context.strings.localeName,
+      );
+      if (podcasts.isEmpty) return null;
+      return () {
+        final index = podcasts.indexWhere(
+          (podcast) => podcast.id == _podcastCursor,
+        );
+        final target = podcasts[(index + delta).clamp(0, podcasts.length - 1)];
+        _focusLists();
+        setState(() {
+          _podcastCursor = target.id;
+          if (_wide) _pages.clear();
+        });
+        _reveal(PodcastRowKey(target.id), delta);
+      };
+    }
+    final episodes = _activeEpisodeList();
+    if (episodes.isEmpty) return null;
+    return () {
+      final wide = _wide;
+      final current = _listSelection;
+      final index = episodes.indexWhere((episode) => episode.id == current);
+      final target = episodes[(index + delta).clamp(0, episodes.length - 1)];
+      _focusLists();
+      if (target.id != current) {
+        if (wide) {
+          _openEpisode(target);
+        } else {
+          setState(() => _episodeCursor = target.id);
+        }
+      }
+      _reveal(EpisodeRowKey(target.id), delta);
+    };
+  }
+
+  VoidCallback? _queueMoveAction(int delta) {
+    final library = widget.services.library;
+    final episode = _currentEpisode;
+    if (episode == null ||
+        !_listInView ||
+        _listPodcastId != null ||
+        _section != LibrarySection.queue ||
+        library.queueSaving) {
+      return null;
+    }
+    final queue = library.projectedQueue;
+    final index = queue.indexWhere((item) => item.id == episode.id);
+    final target = index + delta;
+    if (index < 0 || target < 0 || target >= queue.length) return null;
+    return () {
+      unawaited(_guarded(() => library.moveInQueue(episode.id, target)));
+      _reveal(EpisodeRowKey(episode.id), delta);
+    };
+  }
+
+  VoidCallback? _enterAction() {
+    final top = _pages.lastOrNull;
+    if (top?.screen == _Screen.episode) {
+      final episode = widget.services.library.episode(top!.id!);
+      return episode == null
+          ? null
+          : () => unawaited(_playback.toggle(episode));
+    }
+    if (_cursorPodcast case final podcast?) return () => _openPodcast(podcast);
+    if (_currentEpisode case final episode?) return () => _openEpisode(episode);
+    return null;
+  }
+
+  VoidCallback? _episodeAction(Future<void> Function(EpisodeActions) action) {
+    final episode = _currentEpisode;
+    if (episode == null) return null;
+    final actions = EpisodeActions(episode: episode, playback: _playback);
+    return () => unawaited(_guarded(() => action(actions)));
+  }
+
+  VoidCallback? _rowMenuAction() {
+    if (_currentEpisode case final episode?) {
+      return () => unawaited(_openEpisodeMenu(episode));
+    }
+    if (_cursorPodcast case final podcast?) {
+      return () => unawaited(_openPodcastMenu(podcast));
+    }
+    return null;
+  }
+
   KeyEventResult _desktopKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape && !_atHome) {
-      _back();
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (_menu.isOpen) {
+      if (event.logicalKey != LogicalKeyboardKey.f10) {
+        return KeyEventResult.ignored;
+      }
+      _menu.close();
       return KeyEventResult.handled;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    final focus = FocusManager.instance.primaryFocus?.context;
-    if (focus?.findAncestorStateOfType<EditableTextState>() != null) {
-      return KeyEventResult.ignored;
-    }
-    if (key == LogicalKeyboardKey.space) {
-      unawaited(_playback.toggle());
-    } else if (key == LogicalKeyboardKey.arrowLeft) {
-      unawaited(_playback.skipBack());
-    } else if (key == LogicalKeyboardKey.arrowRight) {
-      unawaited(_playback.skipForward());
-    } else if (_wide &&
-        (key == LogicalKeyboardKey.arrowUp ||
-            key == LogicalKeyboardKey.arrowDown)) {
-      final episodes = _activeEpisodeList();
-      if (episodes.isEmpty) return KeyEventResult.ignored;
-      final current = _pages.lastOrNull;
-      final index = episodes.indexWhere(
-        (episode) =>
-            current?.screen == _Screen.episode && episode.id == current?.id,
-      );
-      final delta = key == LogicalKeyboardKey.arrowUp ? -1 : 1;
-      final target = episodes[(index + delta).clamp(0, episodes.length - 1)];
-      if (target.id != current?.id || current?.screen != _Screen.episode) {
-        _openEpisode(target);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final row = EpisodeRowKey(target).currentContext;
-          if (mounted && row != null) {
-            unawaited(Scrollable.ensureVisible(row));
-          }
-        });
-      }
-    } else {
-      return KeyEventResult.ignored;
+    final action = _keyAction(event);
+    if (action == null) return KeyEventResult.ignored;
+    // A held key repeats only moves, so Space or Q cannot flip back and forth.
+    const repeating = [
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight,
+    ];
+    if (event is! KeyRepeatEvent || repeating.contains(event.logicalKey)) {
+      action();
     }
     return KeyEventResult.handled;
+  }
+
+  VoidCallback? _keyAction(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    bool pressed(
+      LogicalKeyboardKey key, {
+      bool control = false,
+      bool shift = false,
+      bool alt = false,
+    }) => SingleActivator(
+      key,
+      control: control,
+      shift: shift,
+      alt: alt,
+    ).accepts(event, keyboard);
+
+    if (pressed(LogicalKeyboardKey.escape)) return _atHome ? null : _back;
+    if (pressed(LogicalKeyboardKey.keyQ, control: true)) return _quit;
+    if (pressed(LogicalKeyboardKey.f1)) return _showShortcuts;
+    if (pressed(LogicalKeyboardKey.f5) ||
+        pressed(LogicalKeyboardKey.keyR, control: true)) {
+      return _refreshAll;
+    }
+    if (pressed(LogicalKeyboardKey.keyF, control: true)) return _openSearch;
+    if (pressed(LogicalKeyboardKey.keyN, control: true)) {
+      return () => _openAddPodcast('');
+    }
+    if (pressed(LogicalKeyboardKey.comma, control: true)) {
+      return () => _switchList(LibrarySection.settings);
+    }
+    if (_wide && pressed(LogicalKeyboardKey.f10)) {
+      return () => toggleMenu(_menu, _menuFirstItem);
+    }
+    final tab = _tabKeys.indexOf(event.physicalKey);
+    if (tab >= 0 &&
+        keyboard.isAltPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isMetaPressed) {
+      return () => _switchList(_tabs[tab]);
+    }
+
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused?.context?.findAncestorStateOfType<EditableTextState>() !=
+        null) {
+      final search =
+          focused == _globalSearch.focus || focused == _podcastSearch.focus;
+      return search && pressed(LogicalKeyboardKey.arrowDown)
+          ? _moveAction(1)
+          : null;
+    }
+    if (pressed(LogicalKeyboardKey.space)) {
+      return () => unawaited(_playback.toggle());
+    }
+    if (pressed(LogicalKeyboardKey.arrowLeft)) {
+      return () => unawaited(_playback.skipBack());
+    }
+    if (pressed(LogicalKeyboardKey.arrowRight)) {
+      return () => unawaited(_playback.skipForward());
+    }
+    if (pressed(LogicalKeyboardKey.arrowUp)) return _moveAction(-1);
+    if (pressed(LogicalKeyboardKey.arrowDown)) return _moveAction(1);
+    if (pressed(LogicalKeyboardKey.arrowUp, alt: true)) {
+      return _queueMoveAction(-1);
+    }
+    if (pressed(LogicalKeyboardKey.arrowDown, alt: true)) {
+      return _queueMoveAction(1);
+    }
+    if (pressed(LogicalKeyboardKey.enter) ||
+        pressed(LogicalKeyboardKey.numpadEnter)) {
+      return focused == _keys ? _enterAction() : null;
+    }
+    if (pressed(LogicalKeyboardKey.keyQ)) {
+      return _episodeAction((actions) => actions.toggleQueue());
+    }
+    if (pressed(LogicalKeyboardKey.keyM)) {
+      return _episodeAction((actions) => actions.togglePlayed());
+    }
+    if (pressed(LogicalKeyboardKey.delete)) {
+      final episode = _currentEpisode;
+      if (episode == null ||
+          widget.services.library.stateOf(episode.id).isFinished) {
+        return null;
+      }
+      return _episodeAction((actions) => actions.dismiss(context));
+    }
+    if (pressed(LogicalKeyboardKey.f10, shift: true) ||
+        pressed(LogicalKeyboardKey.contextMenu)) {
+      return _rowMenuAction();
+    }
+    return null;
   }
 
   @override
@@ -361,6 +635,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           },
           child: _linux
               ? FocusScope(
+                  node: _keys,
                   autofocus: true,
                   onKeyEvent: _desktopKey,
                   child: content,
@@ -475,103 +750,48 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final last = _pages.lastOrNull;
     final detail = last == listPage ? null : last;
     final width = MediaQuery.sizeOf(context).width;
-    final navWidth = _desktopNavWidth(context).clamp(220.0, width - 480);
-    final listWidth = math.min(360.0, (width - navWidth) * 0.46);
-    final strings = context.strings;
+    final em = MediaQuery.textScalerOf(context).scale(einkBodyFontSize);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _desktopHeader(context),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: navWidth,
-                child: _columnDivider(
-                  Column(
-                    children: [
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          children: [
-                            for (final section in _sections)
-                              if (section != LibrarySection.settings)
-                                EinkRow(
-                                  title: section.label(context),
-                                  selected:
-                                      settings == null && _section == section,
-                                  desktop: true,
-                                  onPressed: () => _switchList(section),
-                                ),
-                          ],
-                        ),
-                      ),
-                      DecoratedBox(
-                        decoration: const BoxDecoration(
-                          border: Border(top: BorderSide()),
-                        ),
-                        child: EinkRow(
-                          title: strings.settings,
-                          selected: settings != null,
-                          desktop: true,
-                          last: true,
-                          onPressed: () => _switchList(LibrarySection.settings),
-                        ),
-                      ),
-                    ],
+                width: (width * 0.45).clamp(22 * em, 36 * em),
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: const BoxDecoration(
+                    border: Border(right: BorderSide()),
                   ),
-                ),
-              ),
-              SizedBox(
-                width: listWidth,
-                child: _columnDivider(
-                  Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _header(
-                        context,
-                        listPage,
-                        onBack: listPage == null
-                            ? (_section == LibrarySection.search
-                                  ? () => setState(_closeGlobalSearch)
-                                  : null)
-                            : () => setState(() {
-                                if (!_closePodcastSearchOn(listPage)) {
-                                  _pages.removeRange(
-                                    _pages.indexOf(listPage),
-                                    _pages.length,
-                                  );
-                                }
-                              }),
-                      ),
+                      if (listPage != null)
+                        _header(
+                          context,
+                          listPage,
+                          onBack: () => setState(() {
+                            if (!_closePodcastSearchOn(listPage)) {
+                              _pages.removeRange(
+                                _pages.indexOf(listPage),
+                                _pages.length,
+                              );
+                            }
+                          }),
+                        ),
                       Expanded(
                         child: listPage == null
-                            ? _sectionBody(context, desktop: true)
-                            : _pageBody(context, listPage, desktop: true),
+                            ? _sectionBody(context)
+                            : _pageBody(context, listPage),
                       ),
                     ],
                   ),
                 ),
               ),
-              Expanded(
-                child: detail == null
-                    ? (settings != null ||
-                              (_section == LibrarySection.podcasts &&
-                                  podcast == null)
-                          ? const SizedBox.shrink()
-                          : PageMessage(strings.selectEpisode))
-                    : detail.screen == _Screen.episode
-                    ? _pageBody(context, detail, desktop: true)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          EinkHeader(_title(context, detail), onBack: _back),
-                          Expanded(
-                            child: _pageBody(context, detail, desktop: true),
-                          ),
-                        ],
-                      ),
-              ),
+              Expanded(child: _detailPane(context, detail, listPage)),
             ],
           ),
         ),
@@ -580,27 +800,133 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  double _desktopNavWidth(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelLarge!.merge(rowTitleStyle);
-    final painter = TextPainter(
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+  Widget _desktopHeader(BuildContext context) {
+    final strings = context.strings;
+    final searching =
+        _settingsPage == null && _section == LibrarySection.search;
+    final progress = _refresh.total > 0 ? _refresh.done / _refresh.total : null;
+    final failed = _refresh.failedFor(null);
+    final status = failed
+        ? strings.refreshFailedShort
+        : _refreshSubtitle(context, null);
+    return DesktopHeader(
+      sections: _tabs,
+      current: searching || _settingsPage != null ? null : _section,
+      onSection: _switchList,
+      actions: [
+        if (status != null)
+          Text(
+            status,
+            style: failed
+                ? detailStyle.copyWith(fontWeight: FontWeight.w700)
+                : detailStyle,
+          ),
+        HeaderIconButton(
+          icon: _refresh.running
+              ? ProgressRing(progress ?? 0)
+              : const Icon(Icons.refresh),
+          tooltip: withKeys(strings.refreshAll, 'F5'),
+          onPressed: _refreshAll,
+        ),
+        HeaderIconButton(
+          icon: const Icon(Icons.search),
+          tooltip: withKeys(strings.search, 'Ctrl+F'),
+          selected: searching,
+          onPressed: searching
+              ? () => setState(_closeGlobalSearch)
+              : _openSearch,
+        ),
+        DesktopMenu(
+          controller: _menu,
+          firstItem: _menuFirstItem,
+          items: [
+            (
+              label: strings.addPodcast,
+              icon: Icons.add,
+              shortcut: const SingleActivator(
+                LogicalKeyboardKey.keyN,
+                control: true,
+              ),
+              onPressed: () => _openAddPodcast(''),
+            ),
+            (
+              label: strings.settings,
+              icon: Icons.settings_outlined,
+              shortcut: const SingleActivator(
+                LogicalKeyboardKey.comma,
+                control: true,
+              ),
+              onPressed: () => _switchList(LibrarySection.settings),
+            ),
+            (
+              label: strings.feedStatus,
+              icon: Icons.rss_feed,
+              shortcut: null,
+              onPressed: () => _open(_Screen.feeds),
+            ),
+            (
+              label: strings.opml,
+              icon: Icons.import_export,
+              shortcut: null,
+              onPressed: () => _open(_Screen.opml),
+            ),
+            (
+              label: strings.keyboardShortcuts,
+              icon: Icons.keyboard_outlined,
+              shortcut: const SingleActivator(LogicalKeyboardKey.f1),
+              onPressed: _showShortcuts,
+            ),
+            (
+              label: strings.quit,
+              icon: Icons.logout,
+              shortcut: const SingleActivator(
+                LogicalKeyboardKey.keyQ,
+                control: true,
+              ),
+              onPressed: _quit,
+            ),
+          ],
+        ),
+      ],
     );
-    var widest = 0.0;
-    for (final section in _sections) {
-      painter.text = TextSpan(text: section.label(context), style: style);
-      painter.layout();
-      widest = math.max(widest, painter.width);
-    }
-    painter.dispose();
-    return widest.ceilToDouble() + 33;
   }
 
-  Widget _columnDivider(Widget child) => DecoratedBox(
-    position: DecorationPosition.foreground,
-    decoration: const BoxDecoration(border: Border(right: BorderSide())),
-    child: child,
-  );
+  Widget _detailPane(BuildContext context, _Page? detail, _Page? listPage) {
+    if (detail != null) {
+      if (detail.screen == _Screen.episode) {
+        return _pageBody(context, detail, panel: true);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EinkHeader(_title(context, detail), onBack: _back),
+          Expanded(child: _pageBody(context, detail, panel: true)),
+        ],
+      );
+    }
+    final services = widget.services;
+    final about = listPage?.screen == _Screen.podcast
+        ? services.library.podcast(listPage!.id!)
+        : _cursorPodcast;
+    if (about != null) {
+      return AboutPodcastPage(
+        key: ValueKey(('about', about.id)),
+        services: services,
+        podcast: about,
+        desktopPanel: true,
+      );
+    }
+    if (_playback.target case final episode?) {
+      return EpisodePage(
+        key: ValueKey(('player', episode.id)),
+        episode: episode,
+        playback: _playback,
+        desktopPanel: true,
+        badge: context.strings.inPlayer,
+      );
+    }
+    return const DesktopHints();
+  }
 
   Widget _header(
     BuildContext context,
@@ -694,7 +1020,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     return last?.screen == _Screen.episode ? last?.id : null;
   }
 
-  Widget _sectionBody(BuildContext context, {bool desktop = false}) {
+  Widget _sectionBody(BuildContext context) {
     final kind = switch (_section) {
       LibrarySection.inProgress => EpisodeListKind.inProgress,
       LibrarySection.queue => EpisodeListKind.queue,
@@ -710,8 +1036,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
         onOpen: _openEpisode,
         onMenu: _openEpisodeMenu,
         onRefresh: canRefresh ? _refresh.request : null,
-        desktop: desktop,
-        selectedId: _selectedEpisodeId,
+        desktop: _linux,
+        selectedId: _listSelection,
         actions: [
           if (canRefresh && _refresh.failedFor(null))
             EinkError(context.strings.refreshFailed, inset: true),
@@ -724,9 +1050,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
         onOpen: _openPodcast,
         onMenu: _openPodcastMenu,
         onAdd: () => _openAddPodcast(''),
-        desktop: desktop,
+        desktop: _linux,
+        selectedId: _linux ? _podcastCursor : null,
       ),
-      LibrarySection.search => _searchBody(context, desktop: desktop),
+      LibrarySection.search => _searchBody(context),
       LibrarySection.downloads => DownloadsPage(
         playback: _playback,
         onOpen: _openEpisode,
@@ -743,7 +1070,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     onOpml: () => _open(_Screen.opml),
   );
 
-  Widget _searchBody(BuildContext context, {required bool desktop}) {
+  Widget _searchBody(BuildContext context) {
     final strings = context.strings;
     final words = _globalSearch.words;
     final library = widget.services.library;
@@ -790,8 +1117,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
                   playback: _playback,
                   onOpen: _openEpisode,
                   onMenu: _openEpisodeMenu,
-                  desktop: desktop,
-                  selectedId: _selectedEpisodeId,
+                  desktop: _linux,
+                  selectedId: _listSelection,
                   headerSlivers: [
                     if (podcasts.isNotEmpty) ...[
                       SliverToBoxAdapter(child: listHeading(strings.podcasts)),
@@ -799,7 +1126,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                         podcasts,
                         onOpen: _openPodcast,
                         onMenu: _openPodcastMenu,
-                        desktop: desktop,
+                        desktop: _linux,
                       ),
                     ],
                     SliverToBoxAdapter(child: listHeading(strings.episodes)),
@@ -810,7 +1137,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  Widget _podcastBody(BuildContext context, int id, {required bool desktop}) {
+  Widget _podcastBody(BuildContext context, int id) {
     final library = widget.services.library;
     final podcast = library.podcast(id);
     final strings = context.strings;
@@ -829,8 +1156,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
       onRefresh: podcast.subscribed
           ? () => _refresh.request(podcastId: id)
           : null,
-      desktop: desktop,
-      selectedId: _selectedEpisodeId,
+      desktop: _linux,
+      selectedId: _listSelection,
       emptyMessage:
           searching &&
               (_podcastSearch.words.isNotEmpty || _podcastSearch.played != null)
@@ -864,7 +1191,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     );
   }
 
-  Widget _pageBody(BuildContext context, _Page page, {bool desktop = false}) {
+  Widget _pageBody(BuildContext context, _Page page, {bool panel = false}) {
     final services = widget.services;
     final strings = context.strings;
     final id = page.id;
@@ -876,10 +1203,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
           key: ValueKey(episode.id),
           episode: episode,
           playback: _playback,
-          desktopPanel: desktop,
+          desktopPanel: panel,
         );
       case _Screen.podcast:
-        return _podcastBody(context, id!, desktop: desktop);
+        return _podcastBody(context, id!);
       case _Screen.about:
         final podcast = services.library.podcast(id!);
         return podcast == null
@@ -888,6 +1215,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
                 key: ValueKey(id),
                 services: services,
                 podcast: podcast,
+                desktopPanel: panel,
               );
       case _Screen.player:
         return PlayerPage(

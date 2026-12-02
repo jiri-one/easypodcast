@@ -482,7 +482,7 @@ Future<(UiHarness, _DirectoryApi, _DirectoryLibrary)> _open(
   final api = _DirectoryApi(library);
   final app = await UiHarness.open(
     tester,
-    size: desktopFont == null ? const Size(360, 720) : const Size(1000, 700),
+    size: desktopFont == null ? const Size(360, 720) : dasungSize,
     desktopFont: desktopFont,
     library: library,
     playerCover: true,

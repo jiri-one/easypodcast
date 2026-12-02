@@ -86,8 +86,13 @@ Widget rowError(String message) => Padding(
   ),
 );
 
+// Ids, since the library may hand out new objects for the same row.
 class EpisodeRowKey extends GlobalObjectKey {
-  const EpisodeRowKey(super.value);
+  const EpisodeRowKey(int super.value);
+}
+
+class PodcastRowKey extends GlobalObjectKey {
+  const PodcastRowKey(int super.value);
 }
 
 Widget _withRowMenu({
@@ -273,7 +278,7 @@ class EpisodeList extends StatelessWidget {
       playing: playing,
     );
 
-    final row = desktop ? EpisodeRowKey(episode) : ValueKey(episode.id);
+    final row = desktop ? EpisodeRowKey(episode.id) : ValueKey(episode.id);
     Widget buildRow(BuildContext context, DownloadDisplay download) {
       final downloadText = downloadStateText(strings, download);
       final downloaded = download.status == DownloadStatus.done;
@@ -528,6 +533,7 @@ class PodcastList extends StatelessWidget {
     required this.onMenu,
     required this.onAdd,
     this.desktop = false,
+    this.selectedId,
   });
 
   final PlaybackActions playback;
@@ -535,14 +541,17 @@ class PodcastList extends StatelessWidget {
   final ValueChanged<Podcast> onMenu;
   final VoidCallback onAdd;
   final bool desktop;
+  final int? selectedId;
+
+  static List<Podcast> sorted(AppServices services, String locale) =>
+      services.settings.alphabeticalPodcasts
+      ? _alphabetical(services.library.podcasts, locale)
+      : services.library.podcasts;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
-    final podcasts = playback.services.library.podcasts;
-    final sorted = playback.services.settings.alphabeticalPodcasts
-        ? _alphabetical(podcasts, strings.localeName)
-        : podcasts;
+    final podcasts = sorted(playback.services, strings.localeName);
     return CustomScrollView(
       key: const PageStorageKey(LibrarySection.podcasts),
       slivers: [
@@ -558,7 +567,7 @@ class PodcastList extends StatelessWidget {
             onPressed: onAdd,
           ),
         ),
-        if (sorted.isEmpty)
+        if (podcasts.isEmpty)
           SliverToBoxAdapter(
             child: PageMessage(
               loadingLibrary(playback.services)
@@ -566,7 +575,13 @@ class PodcastList extends StatelessWidget {
                   : strings.podcastsEmpty,
             ),
           ),
-        rows(sorted, onOpen: onOpen, onMenu: onMenu, desktop: desktop),
+        rows(
+          podcasts,
+          onOpen: onOpen,
+          onMenu: onMenu,
+          desktop: desktop,
+          selectedId: selectedId,
+        ),
       ],
     );
   }
@@ -576,6 +591,7 @@ class PodcastList extends StatelessWidget {
     required ValueChanged<Podcast> onOpen,
     required ValueChanged<Podcast> onMenu,
     required bool desktop,
+    int? selectedId,
   }) => SliverList.builder(
     itemCount: podcasts.length,
     itemBuilder: (context, index) {
@@ -586,10 +602,12 @@ class PodcastList extends StatelessWidget {
         onMenu: () => onMenu(podcast),
         hint: strings.podcastActions,
         child: EinkRow(
+          key: desktop ? PodcastRowKey(podcast.id) : null,
           title: podcast.title,
           leading: PodcastThumbnail(podcast.imageUrl),
           topAligned: true,
           desktop: desktop,
+          selected: selectedId == null ? null : podcast.id == selectedId,
           onPressed: () => onOpen(podcast),
           details: [
             Text(

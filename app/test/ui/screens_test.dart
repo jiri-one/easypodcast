@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/downloads.dart';
 import 'package:easypodcast/ui/account_pages.dart';
+import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/library_views.dart';
@@ -11,7 +12,6 @@ import 'package:easypodcast/ui/player_views.dart';
 import 'package:easypodcast/ui/settings_pages.dart';
 import 'package:easypodcast/ui/theme.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,9 +29,9 @@ void main() {
       (Size(392, 785), false, 1.8),
       (Size(360, 720), false, 1.8),
       (palmaSize, false, palmaTextScale),
-      (Size(760, 700), true, 1.8),
-      (Size(950, 700), true, 1.8),
-      (Size(1000, 700), true, 1.8),
+      (paperlikeSize, true, 1.8),
+      (Size(1160, 760), true, 1.8),
+      (dasungSize, true, 1.8),
     ]) {
       testWidgets('all $locale screens fit at ${size.width} × ${size.height}', (
         tester,
@@ -44,12 +44,14 @@ void main() {
           desktopFont: desktop ? font : null,
           playerCover: true,
         );
+        final wide = find.byType(DesktopHeader).evaluate().isNotEmpty;
+        expect(wide, desktop && size.width > 1152);
         Future<void> check(String name) async {
           expect(tester.takeException(), isNull, reason: name);
           _checkTextLayout(name);
           final loggedIn = app.services.sync.isLoggedIn;
           final mini = find.byType(MiniPlayer);
-          if (desktop) {
+          if (wide) {
             expect(mini, findsNothing, reason: name);
             expect(
               find.byType(DesktopPlayer),
@@ -94,17 +96,27 @@ void main() {
           await check('global search');
           await app.back();
 
-          if (desktop) {
-            final heading = find.descendant(
-              of: find.widgetWithText(EinkRow, app.strings.inProgress),
-              matching: find.text(app.strings.inProgress),
-            );
-            final scale = MediaQuery.textScalerOf(tester.element(heading));
-            expect(
-              tester.getSize(heading).height,
-              lessThan(scale.scale(rowTitleStyle.fontSize!) * 1.5),
-            );
+          if (wide) {
+            for (final section in [
+              app.strings.inProgress,
+              app.strings.queue,
+              app.strings.newEpisodes,
+              app.strings.podcasts,
+            ]) {
+              final tab = find.descendant(
+                of: find.byType(DesktopHeader),
+                matching: find.text(section),
+              );
+              final scale = MediaQuery.textScalerOf(tester.element(tab));
+              expect(
+                tester.getSize(tab).height,
+                lessThan(scale.scale(detailStyle.fontSize!) * 1.5),
+              );
+              expect(tester.getRect(tab).left, greaterThanOrEqualTo(0));
+            }
             await tourDesktop(app, check);
+          } else if (desktop) {
+            await tourLinuxNarrow(app, check);
           } else {
             await tourPhone(app, check);
           }
@@ -568,60 +580,6 @@ void main() {
       expect(app.services.sync.isLoggedIn, isTrue);
       expect(find.byType(LoginPage), findsNothing);
       expect(find.widgetWithText(EinkHeader, l.inProgress), findsOneWidget);
-    } finally {
-      await app.finish();
-    }
-  });
-
-  testWidgets('Linux keys control playback, selection, and Back', (
-    tester,
-  ) async {
-    final app = await UiHarness.open(
-      tester,
-      size: const Size(1000, 700),
-      locale: const Locale('en'),
-      desktopFont: font,
-    );
-    final player = app.services.player;
-    final library = app.services.library;
-    final l = app.strings;
-    Future<void> key(LogicalKeyboardKey key) async {
-      await tester.sendKeyEvent(key);
-      await tester.pumpAndSettle();
-    }
-
-    try {
-      final first = library.inProgress.first.id;
-      final initial = Duration(milliseconds: library.stateOf(first).positionMs);
-      expect(find.byType(MiniPlayer), findsNothing);
-      expect(find.byType(DesktopPlayer), findsOneWidget);
-      expect(find.text(l.downloads), findsNothing);
-      expect(find.text(l.sleep), findsNothing);
-      await key(LogicalKeyboardKey.space);
-      expect(player.isPlaying, isTrue);
-      await key(LogicalKeyboardKey.arrowRight);
-      expect(player.position.value, initial + const Duration(seconds: 30));
-      await key(LogicalKeyboardKey.arrowLeft);
-      expect(player.position.value, initial + const Duration(seconds: 15));
-      await key(LogicalKeyboardKey.arrowDown);
-      expect(
-        tester.widget<EpisodePage>(find.byType(EpisodePage)).episode.id,
-        first,
-      );
-      await key(LogicalKeyboardKey.arrowDown);
-      expect(
-        tester.widget<EpisodePage>(find.byType(EpisodePage)).episode.id,
-        204,
-      );
-      await key(LogicalKeyboardKey.arrowUp);
-      expect(
-        tester.widget<EpisodePage>(find.byType(EpisodePage)).episode.id,
-        first,
-      );
-      await key(LogicalKeyboardKey.escape);
-      expect(find.byType(EpisodePage), findsNothing);
-      await key(LogicalKeyboardKey.space);
-      expect(player.isPlaying, isFalse);
     } finally {
       await app.finish();
     }

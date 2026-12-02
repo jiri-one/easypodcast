@@ -358,7 +358,7 @@ Future<(UiHarness, Podcast)> _podcasts(
 }) async {
   final app = await UiHarness.open(
     tester,
-    size: desktopFont == null ? const Size(392, 785) : const Size(1000, 700),
+    size: desktopFont == null ? const Size(392, 785) : dasungSize,
     desktopFont: desktopFont,
     library: library,
   );

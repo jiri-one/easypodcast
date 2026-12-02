@@ -88,10 +88,12 @@ void main() {
     }
   });
 
-  testWidgets('Linux PNG at 1000 × 700 with 18 point GTK font', (tester) async {
+  testWidgets('Linux PNGs at 1252 × 868 with 18 point GTK font', (
+    tester,
+  ) async {
     final app = await UiHarness.open(
       tester,
-      size: const Size(1000, 700),
+      size: dasungSize,
       desktopFont: family,
       playerCover: true,
     );

@@ -95,9 +95,7 @@ class EpisodeActions {
       ),
       EpisodeAction(
         queued ? strings.removeFromQueue : strings.addToQueue,
-        (_) => _changeQueue(
-          () => queued ? _library.dequeue(id) : _library.enqueue(id),
-        ),
+        (_) => toggleQueue(),
         alternatives: [strings.removeFromQueue, strings.addToQueue],
       ),
       if (queueMoves && queued && !_library.queueSaving) ...[
@@ -119,15 +117,13 @@ class EpisodeActions {
       ],
       EpisodeAction(
         state.isPlayed ? strings.markUnplayed : strings.markPlayed,
-        (_) => state.isPlayed
-            ? _library.markNew(id)
-            : _finish(() => _library.markPlayed(id)),
+        (_) => togglePlayed(),
         alternatives: [strings.markUnplayed, strings.markPlayed],
       ),
       if (!state.isPlayed || reserveStateSlots)
         EpisodeAction(
           state.isDismissed ? strings.markUnplayed : strings.dismiss,
-          state.isDismissed ? (_) => _library.markNew(id) : _dismiss,
+          state.isDismissed ? (_) => _library.markNew(id) : dismiss,
           alternatives: [strings.markUnplayed, strings.dismiss],
           hidden: state.isPlayed,
         ),
@@ -173,6 +169,17 @@ class EpisodeActions {
     );
     if (selected != null && context.mounted) await selected.run(context);
   }
+
+  Future<void> toggleQueue() async {
+    if (_library.queueSaving) return;
+    final id = episode.id;
+    final queued = _library.projectedQueue.any((item) => item.id == id);
+    await (queued ? _library.dequeue(id) : _library.enqueue(id));
+  }
+
+  Future<void> togglePlayed() => _library.stateOf(episode.id).isPlayed
+      ? _library.markNew(episode.id)
+      : _finish(() => _library.markPlayed(episode.id));
 
   Future<void> _changeQueue(Future<void> Function() change) async {
     if (!_library.queueSaving) await change();
@@ -257,7 +264,7 @@ class EpisodeActions {
     return stored;
   }
 
-  Future<void> _dismiss(BuildContext context) async {
+  Future<void> dismiss(BuildContext context) async {
     final strings = context.strings;
     final position = _currentPosition();
     final file = _hasFile(episode.id);

@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/library.dart';
 import '../core/models.dart';
+import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'episode_actions.dart';
 import 'episode_text.dart';
 import 'plain_links.dart';
 import 'playback_actions.dart';
+import 'player_views.dart';
 import 'theme.dart';
 
 class EpisodePage extends StatefulWidget {
@@ -17,11 +19,15 @@ class EpisodePage extends StatefulWidget {
     required this.episode,
     required this.playback,
     required this.desktopPanel,
+    this.badge,
   });
 
   final Episode episode;
   final PlaybackActions playback;
   final bool desktopPanel;
+
+  /// Says why a PC panel shows an episode nobody selected.
+  final String? badge;
 
   @override
   State<EpisodePage> createState() => _EpisodePageState();
@@ -110,80 +116,94 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       showTotal: true,
     );
 
+    final desktop = widget.desktopPanel;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        if (widget.badge case final String badge)
+          DecoratedBox(
+            decoration: const BoxDecoration(color: Colors.black),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text(
+                badge,
+                style: detailStyle.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        if (desktop && podcast != null) Text(podcast.title, style: detailStyle),
+        Semantics(
+          header: true,
+          child: Text(episode.title, style: headingStyle),
+        ),
+        Stack(
+          children: [
+            if (length != null)
+              Opacity(
+                opacity: 0,
+                child: Text(
+                  playbackTime(strings, Duration.zero, length, showTotal: true),
+                  style: detailStyle,
+                ),
+              ),
+            Text(
+              subtitle,
+              style: detailStyle.copyWith(
+                fontWeight: playing ? FontWeight.w700 : null,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    final covers = desktop ? coverUrls(episode, podcast) : const <String>[];
+    final buttons = [
+      for (final action in actions)
+        action.button(() => unawaited(_change(() => action.run(this.context)))),
+    ];
+
     return PageList(
       key: PageStorageKey(('episode', id)),
       inset: true,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.desktopPanel ? 12 : 0,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 4,
-            children: [
-              if (widget.desktopPanel && podcast != null)
-                Text(podcast.title, style: detailStyle),
-              Semantics(
-                header: true,
-                child: Text(episode.title, style: headingStyle),
-              ),
-              Stack(
-                children: [
-                  if (length != null)
-                    Opacity(
-                      opacity: 0,
-                      child: Text(
-                        playbackTime(
-                          strings,
-                          Duration.zero,
-                          length,
-                          showTotal: true,
-                        ),
-                        style: detailStyle,
-                      ),
+          padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
+          child: covers.isEmpty
+              ? heading
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    SizedBox.square(
+                      dimension: MediaQuery.textScalerOf(context)
+                          .scale(einkBodyFontSize * 6),
+                      child: CoverArt(urls: covers),
                     ),
-                  Text(
-                    subtitle,
-                    style: detailStyle.copyWith(
-                      fontWeight: playing ? FontWeight.w700 : null,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                    Expanded(child: heading),
+                  ],
+                ),
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: desktop ? 16 : 10),
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.desktopPanel ? 12 : 0,
-          ),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: widget.desktopPanel ? 360 : double.infinity,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  for (final action in actions)
-                    action.button(
-                      () => unawaited(_change(() => action.run(this.context))),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
+          child: desktop
+              ? Wrap(spacing: 8, runSpacing: 8, children: buttons)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: buttons,
+                ),
         ),
         if (_error case final String error) EinkError(error, inset: true),
         Padding(
           padding: EdgeInsets.fromLTRB(
-            widget.desktopPanel ? 12 : 0,
+            desktop ? 12 : 0,
             12,
-            widget.desktopPanel ? 12 : 0,
+            desktop ? 12 : 0,
             0,
           ),
           child: Column(

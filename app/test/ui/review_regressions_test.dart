@@ -5,6 +5,7 @@ import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/services.dart';
 import 'package:easypodcast/core/sync.dart';
 import 'package:easypodcast/ui/app_root.dart';
+import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/episode_text.dart';
@@ -284,27 +285,29 @@ void main() {
     });
   }
 
-  testWidgets('Linux list header can refresh and shows a failed request', (
+  testWidgets('Linux headers can refresh and show a failed request', (
     tester,
   ) async {
     final library = _StaleFeedLibrary()..failRefresh = true;
     final app = await UiHarness.open(
       tester,
-      size: const Size(1000, 700),
+      size: dasungSize,
       desktopFont: font,
       library: library,
     );
     final l = app.strings;
+    final header = find.byType(DesktopHeader);
     try {
-      await app.section(LibrarySection.newEpisodes);
-      final refresh = find.descendant(
-        of: find.byType(EinkHeader),
-        matching: find.byTooltip(l.refresh),
-      );
-      expect(tester.getSize(refresh).shortestSide, greaterThanOrEqualTo(48));
-      await tester.tap(refresh, kind: PointerDeviceKind.mouse);
+      final refreshAll = find.byTooltip(withKeys(l.refreshAll, 'F5'));
+      expect(tester.getSize(refreshAll).shortestSide, greaterThanOrEqualTo(48));
+      await tester.tap(refreshAll, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(library.refreshes, 1);
+      expect(
+        find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
+        findsOneWidget,
+      );
+      await app.section(LibrarySection.newEpisodes);
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsOneWidget);
 
       await app.section(LibrarySection.podcasts);
@@ -313,6 +316,10 @@ void main() {
         find.byType(PodcastList),
       );
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsNothing);
+      final refresh = find.descendant(
+        of: find.byType(EinkHeader),
+        matching: find.byTooltip(l.refresh),
+      );
       await tester.tap(refresh, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(library.refreshes, 2);
@@ -647,7 +654,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     final app = await UiHarness.open(
       tester,
-      size: const Size(760, 700),
+      size: dasungSize,
       desktopFont: font,
     );
     final l = app.strings;

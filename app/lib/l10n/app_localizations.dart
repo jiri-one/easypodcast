@@ -495,6 +495,90 @@ abstract class AppLocalizations {
   /// **'Select an episode from the list.'**
   String get selectEpisode;
 
+  /// No description provided for @inPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'In the player'**
+  String get inPlayer;
+
+  /// No description provided for @keyboardShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcuts'**
+  String get keyboardShortcuts;
+
+  /// No description provided for @menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get menu;
+
+  /// No description provided for @quit.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get quit;
+
+  /// No description provided for @refreshAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh all podcasts'**
+  String get refreshAll;
+
+  /// No description provided for @keySpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get keySpace;
+
+  /// No description provided for @shortcutPlayPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Play or pause'**
+  String get shortcutPlayPause;
+
+  /// No description provided for @shortcutSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip back or forward'**
+  String get shortcutSkip;
+
+  /// No description provided for @shortcutMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous or next item in the list'**
+  String get shortcutMove;
+
+  /// No description provided for @shortcutOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the selected item, play an open episode'**
+  String get shortcutOpen;
+
+  /// No description provided for @shortcutBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get shortcutBack;
+
+  /// No description provided for @shortcutQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to or remove from the queue'**
+  String get shortcutQueue;
+
+  /// No description provided for @shortcutPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as played or unplayed'**
+  String get shortcutPlayed;
+
+  /// No description provided for @shortcutQueueMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up or down in the queue'**
+  String get shortcutQueueMove;
+
   /// No description provided for @episodeActions.
   ///
   /// In en, this message translates to:
@@ -758,6 +842,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t refresh the feeds. Try again.'**
   String get refreshFailed;
+
+  /// No description provided for @refreshFailedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed'**
+  String get refreshFailedShort;
 
   /// No description provided for @today.
   ///

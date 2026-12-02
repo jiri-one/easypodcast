@@ -135,6 +135,20 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   přehraných a vyřazení. Stahování pro poslech bez sítě tu není potřeba, takže odpadá
   i obrazovka Stažené.
 - Písmo a velikost podle GTK, mediální klávesy přes MPRIS.
+- Okno široké aspoň 42 em (u písma Liberation Sans 18 asi 1150 px) má nahoře lištu se seznamy
+  Rozposlouchané, Fronta, Nové díly a Podcasty, časem načtení feedů, obnovením všech podcastů,
+  hledáním a nabídkou (přidání podcastu, nastavení, stav feedů, OPML, klávesové zkratky,
+  ukončení). Pod ní je seznam a vedle detail vybraného dílu s obalem. Bez výběru detail ukáže
+  otevřený podcast, jinak díl v přehrávači, jinak hlavní klávesy. Dole je lišta přehrávače
+  s časovou osou na jednom řádku. Užší okno (třeba na Paperliku) má rozvržení telefonu.
+- Klávesy v obou rozvrženích: mezerník přehrává a pozastavuje, šipky vlevo a vpravo skáčou,
+  nahoru a dolů vybírají v seznamu, Enter otevře vybranou položku a otevřený díl přehraje, Esc
+  vrací zpět, Alt+1 až Alt+4 přepínají seznamy, Q přidá do fronty nebo z ní odebere, M označí
+  díl jako přehraný nebo nepřehraný, Delete ho vyřadí, Alt+šipky ho posouvají ve frontě,
+  Shift+F10 otevře akce dílu, Ctrl+F hledání, F5 obnoví všechny podcasty, Ctrl+N přidá podcast,
+  Ctrl+, otevře nastavení, F10 nabídku širokého okna, F1 přehled kláves a Ctrl+Q aplikaci
+  ukončí. Při psaní do pole klávesy nepřebírají, jen šipka dolů z hledání přejde do výsledků.
+  Popisky tlačítek ukazují jejich klávesy.
 - Aplikace po spuštění zůstane přihlášená (desktopová verze PinePods se vracela na přihlašovací
   obrazovku, #934).
 - Webová verze: O16.

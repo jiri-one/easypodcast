@@ -216,6 +216,48 @@ class AppLocalizationsCs extends AppLocalizations {
   String get selectEpisode => 'Vyber díl v seznamu.';
 
   @override
+  String get inPlayer => 'V přehrávači';
+
+  @override
+  String get keyboardShortcuts => 'Klávesové zkratky';
+
+  @override
+  String get menu => 'Nabídka';
+
+  @override
+  String get quit => 'Ukončit';
+
+  @override
+  String get refreshAll => 'Obnovit všechny podcasty';
+
+  @override
+  String get keySpace => 'Mezerník';
+
+  @override
+  String get shortcutPlayPause => 'Přehrát nebo pozastavit';
+
+  @override
+  String get shortcutSkip => 'Skok zpět nebo vpřed';
+
+  @override
+  String get shortcutMove => 'Předchozí nebo další položka v seznamu';
+
+  @override
+  String get shortcutOpen => 'Otevřít vybranou položku, otevřený díl přehrát';
+
+  @override
+  String get shortcutBack => 'Zpět';
+
+  @override
+  String get shortcutQueue => 'Přidat do fronty nebo z ní odebrat';
+
+  @override
+  String get shortcutPlayed => 'Označit jako přehrané nebo nepřehrané';
+
+  @override
+  String get shortcutQueueMove => 'Posunout ve frontě výš nebo níž';
+
+  @override
   String get episodeActions => 'Akce dílu';
 
   @override
@@ -352,6 +394,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get refreshFailed => 'Feedy se nepodařilo obnovit. Zkus to znovu.';
+
+  @override
+  String get refreshFailedShort => 'Obnovení selhalo';
 
   @override
   String get today => 'Dnes';
