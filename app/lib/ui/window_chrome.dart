@@ -1,5 +1,4 @@
-import 'dart:async';
-import 'dart:ui' show AppExitType;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,8 +14,13 @@ Future<void> useWindowChrome() async {
   await windowManager.setPreventClose(true);
 }
 
-void quitApp() =>
-    unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+Future<AppExitResponse>? _quitting;
+
+// The engine refuses a second request while the player still sends its
+// position.
+void quitApp() => _quitting ??= ServicesBinding.instance
+    .exitApplication(AppExitType.cancelable)
+    .whenComplete(() => _quitting = null);
 
 class WindowChrome extends StatefulWidget {
   const WindowChrome({super.key, required this.child});
@@ -61,10 +65,16 @@ class _WindowChromeState extends State<WindowChrome> with WindowListener {
   @override
   Widget build(BuildContext context) => _WindowState(
     maximized: _maximized,
-    child: DragToResizeArea(
-      resizeEdgeSize: 4,
-      enableResizeEdges: _maximized || _fullScreen ? const [] : null,
-      child: widget.child,
+    // Above the navigator, so it quits from sign-in and dialogs too.
+    child: CallbackShortcuts(
+      bindings: const {
+        SingleActivator(LogicalKeyboardKey.keyQ, control: true): quitApp,
+      },
+      child: DragToResizeArea(
+        resizeEdgeSize: 4,
+        enableResizeEdges: _maximized || _fullScreen ? const [] : null,
+        child: widget.child,
+      ),
     ),
   );
 }

@@ -14,6 +14,7 @@ import 'package:easypodcast/ui/feed_refresh.dart';
 import 'package:easypodcast/ui/settings_pages.dart';
 import 'package:easypodcast/ui/theme.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -309,12 +310,23 @@ void main() {
         find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
         findsOneWidget,
       );
-      // The widest status still leaves the tabs whole beside the window buttons.
+      // The widest status fits beside whole tabs on the Dasung and shortens
+      // in the narrowest wide window.
       final tabs = find.descendant(
         of: header,
         matching: find.byType(Scrollable),
       );
+      final failed = tester.renderObject<RenderParagraph>(
+        find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
+      );
       expect(tester.state<ScrollableState>(tabs).position.maxScrollExtent, 0);
+      expect(failed.didExceedMaxLines, isFalse);
+      tester.view.physicalSize = const Size(1160, 868);
+      await tester.pump();
+      expect(tester.state<ScrollableState>(tabs).position.maxScrollExtent, 0);
+      expect(failed.didExceedMaxLines, isTrue);
+      tester.view.physicalSize = dasungSize;
+      await tester.pump();
       await app.section(LibrarySection.newEpisodes);
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsOneWidget);
 

@@ -21,7 +21,10 @@ static void my_application_activate(GApplication* application) {
   GtkApplication* gtk_application = GTK_APPLICATION(application);
   const GList* windows = gtk_application_get_windows(gtk_application);
   if (windows != nullptr) {
-    gtk_window_present(GTK_WINDOW(windows->data));
+    // Until the first frame shows it, the app would miss its close or maximize.
+    if (gtk_widget_get_visible(GTK_WIDGET(windows->data))) {
+      gtk_window_present(GTK_WINDOW(windows->data));
+    }
     return;
   }
 

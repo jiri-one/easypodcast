@@ -93,6 +93,10 @@ void main() {
       await app.windowEvent('unmaximize');
       expect(resizable(tester), isTrue);
       expect(find.byTooltip(l.maximizeWindow), findsOneWidget);
+      await app.windowEvent('enter-full-screen');
+      expect(resizable(tester), isFalse);
+      await app.windowEvent('leave-full-screen');
+      expect(resizable(tester), isTrue);
 
       app.windowCalls.clear();
       final tabs = tester.getRect(
@@ -148,7 +152,10 @@ void main() {
       binding.exits.clear();
       await app.tap(find.byTooltip(withKeys(l.closeWindow, 'Ctrl+Q')));
       await app.windowEvent('close');
-      expect(binding.exits, [AppExitType.cancelable, AppExitType.cancelable]);
+      quitApp();
+      quitApp();
+      await tester.pump();
+      expect(binding.exits, List.filled(3, AppExitType.cancelable));
     } finally {
       await app.finish();
     }
@@ -213,6 +220,9 @@ void main() {
       // Lets the double click's timer run out before the test ends.
       await tester.pumpAndSettle();
       expect(app.windowCalls, ['startDragging']);
+      binding.exits.clear();
+      await app.press(LogicalKeyboardKey.keyQ, control: true);
+      expect(binding.exits, [AppExitType.cancelable]);
     } finally {
       await app.finish();
     }

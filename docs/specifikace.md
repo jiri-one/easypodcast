@@ -143,9 +143,9 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   hlavní klávesy. Dole je lišta přehrávače s časovou osou na jednom řádku. Užší okno (třeba na
   Paperliku) má rozvržení telefonu.
 - Okno nemá systémový titulek: horní lišta aplikace v obou rozvrženích nese tlačítka
-  minimalizovat, maximalizovat a zavřít. Za její volné místo nebo nadpis jde okno přetáhnout,
-  dvojklik ho maximalizuje a okraje okna mění jeho velikost. Zavření funguje jako Ctrl+Q:
-  přehrávání se pozastaví a pozice se odešle, než se aplikace ukončí.
+  minimalizovat, maximalizovat a zavřít. Za její volné místo nebo nadpis stránky jde okno
+  přetáhnout, dvojklik ho maximalizuje a okraje okna mění jeho velikost. Zavření funguje jako
+  Ctrl+Q: přehrávání se pozastaví a pozice se odešle, než se aplikace ukončí.
 - Klávesy v obou rozvrženích: mezerník přehrává a pozastavuje, šipky vlevo a vpravo skáčou,
   nahoru a dolů vybírají v seznamu, Enter otevře vybranou položku a otevřený díl přehraje, Esc
   vrací zpět, Alt+1 až Alt+4 přepínají seznamy, Q přidá do fronty nebo z ní odebere, M označí

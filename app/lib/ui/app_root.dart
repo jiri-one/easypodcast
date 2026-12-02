@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,9 +21,7 @@ class EasyPodcastApp extends StatelessWidget {
     EditableText.debugDeterministicCursor = true;
     return ServicesScope(
       services: services,
-      child: !kIsWeb && defaultTargetPlatform == TargetPlatform.linux
-          ? const _LinuxApp()
-          : const _App(),
+      child: linuxDesktop ? const _LinuxApp() : const _App(),
     );
   }
 }

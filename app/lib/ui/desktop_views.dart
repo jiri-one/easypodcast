@@ -40,15 +40,38 @@ class DesktopHeader extends StatelessWidget {
           spacing: 8,
           children: [
             Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _tabs(context),
+              // In a narrower window the status shortens before the tabs do.
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth,
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: _tabs(context),
+                      ),
+                    ),
+                    if (status case final status?)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: DragToMoveArea(
+                              child: DefaultTextStyle.merge(
+                                overflow: TextOverflow.ellipsis,
+                                child: status,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (status case final status?) DragToMoveArea(child: status),
             ...actions,
             const WindowControls(),
           ],
