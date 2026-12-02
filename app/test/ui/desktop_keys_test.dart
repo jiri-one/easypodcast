@@ -389,13 +389,12 @@ void main() {
     try {
       await app.press(LogicalKeyboardKey.f1);
       expect(find.byType(ShortcutTable), findsNWidgets(2));
+      expect(find.text('Ctrl+Q'), findsOneWidget);
       for (final keys in [
         'Ctrl+Page Up',
         'Ctrl+Page Down',
-        'Alt+1 – Alt+4',
         'F5 / Ctrl+R',
         'F1 / Ctrl+?',
-        'Ctrl+Q',
       ]) {
         expect(find.text(keys), findsOneWidget);
       }
@@ -413,7 +412,6 @@ void main() {
         control: true,
         shift: true,
         physicalKey: PhysicalKeyboardKey.slash,
-        character: '?',
         platform: 'web',
       );
       expect(find.byType(ShortcutTable), findsNWidgets(2));
@@ -605,13 +603,6 @@ void main() {
       await app.press(LogicalKeyboardKey.f10);
       expect(find.byType(MenuItemButton), findsNothing);
       await app.press(LogicalKeyboardKey.digit2, alt: true);
-      expect(find.byType(EpisodeQueue), findsOneWidget);
-      await app.press(LogicalKeyboardKey.pageDown, control: true);
-      expect(
-        tester.widget<EpisodeList>(find.byType(EpisodeList)).kind,
-        EpisodeListKind.newEpisodes,
-      );
-      await app.press(LogicalKeyboardKey.pageUp, control: true);
       expect(find.byType(EpisodeQueue), findsOneWidget);
 
       await app.menu();

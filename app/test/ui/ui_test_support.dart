@@ -266,7 +266,6 @@ class UiHarness {
     bool control = false,
     bool shift = false,
     PhysicalKeyboardKey? physicalKey,
-    String? character,
     String? platform,
   }) async {
     final modifiers = [
@@ -280,7 +279,6 @@ class UiHarness {
     await tester.sendKeyEvent(
       key,
       physicalKey: physicalKey,
-      character: character,
       platform: platform,
     );
     for (final modifier in modifiers.reversed) {

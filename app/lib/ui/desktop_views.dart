@@ -255,15 +255,7 @@ List<(String, String)> shortcutEntries(
   (strings.shortcutBack, 'Esc'),
   (strings.previousList, 'Ctrl+Page Up'),
   (strings.nextList, 'Ctrl+Page Down'),
-  (
-    [
-      strings.inProgress,
-      strings.queue,
-      strings.newEpisodes,
-      strings.podcasts,
-    ].join(' / '),
-    'Alt+1 – Alt+4',
-  ),
+  (strings.changeList, 'Alt+1 – Alt+4'),
   (strings.shortcutQueue, 'Q'),
   (strings.shortcutPlayed, 'M'),
   (strings.dismiss, 'Delete'),
