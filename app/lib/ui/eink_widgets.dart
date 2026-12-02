@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show BoxHeightStyle;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
@@ -127,39 +128,52 @@ class _RenderUnderlines extends RenderProxyBox {
     var start = 0;
     paragraph.text.visitChildren((span) {
       if (span is UnderlinedSpan) {
-        List<TextBox> boxes(int from, int to) => paragraph.getBoxesForSelection(
-          TextSelection(baseOffset: start + from, extentOffset: start + to),
-        );
-        final lines = <Rect>[];
-        for (final box in [
-          // Word by word, so the space where a line wraps stays bare.
-          for (final word in _word.allMatches(span.text!))
-            ...boxes(word.start, word.end),
-          // An ellipsis after a space belongs to no word.
-          if (paragraph.didExceedMaxLines)
-            ?boxes(0, span.text!.length).lastOrNull,
-        ]) {
-          final rect = box.toRect();
-          // A fallback font, such as an emoji's, has its own box height.
-          final i = lines.indexWhere(
-            (line) => line.top < rect.center.dy && rect.center.dy < line.bottom,
-          );
-          if (i < 0) {
-            lines.add(rect);
+        final text = span.text!;
+        List<Rect> boxes(
+          int from,
+          int to, [
+          BoxHeightStyle height = BoxHeightStyle.tight,
+        ]) => [
+          for (final box in paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: start + from, extentOffset: start + to),
+            boxHeightStyle: height,
+          ))
+            box.toRect(),
+        ];
+        // Whole lines, since a fallback font's glyphs can reach into the next
+        // one; bidi text can split a span around other words, so only
+        // touching pieces join.
+        final runs = <Rect>[];
+        for (final piece in boxes(0, text.length, BoxHeightStyle.max)) {
+          if (runs.lastOrNull case final run?
+              when run.top == piece.top && piece.left - run.right < 0.5) {
+            runs.last = run.expandToInclude(piece);
           } else {
-            lines[i] = lines[i].expandToInclude(rect);
+            runs.add(piece);
           }
         }
-        for (final line in lines) {
-          context.canvas.drawRect(
-            Rect.fromLTRB(
-              line.left,
-              line.bottom - thickness,
-              line.right,
-              line.bottom,
-            ).shift(offset),
-            paint,
-          );
+        final glyphs = [
+          // Word by word, so the space where a line wraps stays bare.
+          for (final word in _word.allMatches(text))
+            ...boxes(word.start, word.end),
+          // An ellipsis after a space belongs to no word.
+          if (paragraph.didExceedMaxLines) ?boxes(0, text.length).lastOrNull,
+        ];
+        for (final run in runs) {
+          final ink = glyphs.where((box) => run.contains(box.center));
+          if (ink.isEmpty) continue;
+          final line = ink.reduce((a, b) => a.expandToInclude(b));
+          final bottom = math.min(line.bottom, run.bottom);
+          // Spaces before a hard line break hang past the text.
+          final stroke = Rect.fromLTRB(
+            line.left,
+            bottom - thickness,
+            line.right,
+            bottom,
+          ).intersect(Offset.zero & size);
+          if (!stroke.isEmpty) {
+            context.canvas.drawRect(stroke.shift(offset), paint);
+          }
         }
       }
       start += span is TextSpan ? span.text!.length : 1;

@@ -177,6 +177,7 @@ void main() {
       final end = position.pixels;
       await app.mini(app.episode(101));
       expect(find.byType(PlayerPage), findsOneWidget);
+      expect(find.widgetWithText(UnderlinedText, app.episode(101)), findsOne);
       expect(mini, findsNothing);
       expect(page, findsNothing);
       await app.back();
@@ -618,6 +619,23 @@ void _checkTextLayout(String screen) {
       reason: reason,
     );
     expect(_fontUnderline(paragraph.text), isFalse, reason: reason);
+  }
+  for (final underlined in [
+    find.byType(DesktopPlayer),
+    find.byType(MiniPlayer),
+    find.byType(PlainLinks),
+    find.byWidgetPredicate((widget) => widget is EinkRow && widget.underlined),
+  ]) {
+    for (final part in underlined.evaluate()) {
+      expect(
+        find.descendant(
+          of: find.byElementPredicate((element) => element == part),
+          matching: find.byType(UnderlinedText),
+        ),
+        findsWidgets,
+        reason: '$screen: ${part.widget.runtimeType}',
+      );
+    }
   }
   expect(
     find.descendant(of: find.byType(FittedBox), matching: find.byType(Text)),

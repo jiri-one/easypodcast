@@ -1,3 +1,5 @@
+import 'dart:ui' show BoxHeightStyle;
+
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/theme.dart';
 import 'package:flutter/rendering.dart';
@@ -35,20 +37,32 @@ void main() {
     return tester.renderObject<RenderParagraph>(find.byType(RichText));
   }
 
-  Rect line(RenderParagraph paragraph, int start, int end) {
-    final box = paragraph
-        .getBoxesForSelection(
-          TextSelection(baseOffset: start, extentOffset: end),
-        )
-        .map((box) => box.toRect())
-        .reduce((a, b) => a.expandToInclude(b));
+  Rect under(Rect box, [double? bottom]) {
+    bottom ??= box.bottom;
     return Rect.fromLTRB(
       box.left,
-      box.bottom - style.fontSize! * scale / 16,
+      bottom - style.fontSize! * scale / 16,
       box.right,
-      box.bottom,
+      bottom,
     );
   }
+
+  List<Rect> boxes(
+    RenderParagraph paragraph,
+    int start,
+    int end, [
+    BoxHeightStyle height = BoxHeightStyle.tight,
+  ]) => [
+    for (final box in paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: start, extentOffset: end),
+      boxHeightStyle: height,
+    ))
+      box.toRect(),
+  ];
+
+  Rect line(RenderParagraph paragraph, int start, int end) => under(
+    boxes(paragraph, start, end).reduce((a, b) => a.expandToInclude(b)),
+  );
 
   testWidgets('only the marked span is underlined, below the letters', (
     tester,
@@ -116,6 +130,17 @@ void main() {
       );
       expect(find.byType(UnderlinedText), paints..rect(rect: visible));
     }
+    await pump(
+      tester,
+      UnderlinedText(
+        text,
+        style: style,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      width: 80,
+    );
+    expect(find.byType(UnderlinedText), paintsExactlyCountTimes(#drawRect, 2));
   });
 
   testWidgets('a glyph from a fallback font keeps one straight line', (
@@ -131,6 +156,85 @@ void main() {
     );
     final underlined = find.byType(UnderlinedText);
     expect(underlined, paints..rect(rect: line(paragraph, 0, text.length)));
+    expect(underlined, paintsExactlyCountTimes(#drawRect, 1));
+  });
+
+  testWidgets('a font taller than its line keeps each underline inside it', (
+    tester,
+  ) async {
+    // Stands in for a fallback font far taller than the line, such as Tibetan.
+    final paragraph = await pump(
+      tester,
+      UnderlinedText('gyp quay jog', style: style.copyWith(height: 0.5)),
+      width: 80,
+    );
+    Rect inside(int start, int end) => under(
+      line(paragraph, start, end),
+      boxes(paragraph, start, end, BoxHeightStyle.max).single.bottom,
+    );
+    final underlined = find.byType(UnderlinedText);
+    expect(
+      underlined,
+      paints
+        ..paragraph()
+        ..rect(rect: inside(0, 3))
+        ..rect(rect: inside(4, 8))
+        ..rect(rect: inside(9, 12)),
+    );
+    expect(underlined, paintsExactlyCountTimes(#drawRect, 3));
+  });
+
+  testWidgets('a link split by bidi text leaves the words between bare', (
+    tester,
+  ) async {
+    const url = 'https://example.org/\u05e9\u05dc\u05d5\u05dd';
+    final paragraph = await pump(
+      tester,
+      UnderlinedText.rich(
+        const TextSpan(
+          children: [
+            TextSpan(text: 'See '),
+            UnderlinedSpan(text: url),
+            TextSpan(text: ' \u05e2\u05d5\u05dc\u05dd'),
+          ],
+        ),
+        style: style,
+      ),
+    );
+    final pieces = boxes(paragraph, 4, 4 + url.length);
+    expect(pieces, hasLength(2));
+    final underlined = find.byType(UnderlinedText);
+    expect(
+      underlined,
+      paints
+        ..rect(rect: under(pieces.first))
+        ..rect(rect: under(pieces.last)),
+    );
+    expect(underlined, paintsExactlyCountTimes(#drawRect, 2));
+  });
+
+  testWidgets('the underline stays inside the text when spaces hang past it', (
+    tester,
+  ) async {
+    final paragraph = await pump(
+      tester,
+      UnderlinedText(
+        'gyp quay${' ' * 30}\njog',
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      width: 200,
+    );
+    final underlined = find.byType(UnderlinedText);
+    expect(
+      underlined,
+      paints..everything(
+        (method, arguments) =>
+            method != #drawRect ||
+            (arguments.first as Rect).right <= paragraph.size.width,
+      ),
+    );
     expect(underlined, paintsExactlyCountTimes(#drawRect, 1));
   });
 }

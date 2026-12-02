@@ -115,7 +115,9 @@ void main() {
       expect(cover.width, greaterThan(100));
 
       final next = app.services.library.queue.first;
-      await app.tapText(app.strings.nextInQueue(next.title));
+      final nextText = app.strings.nextInQueue(next.title);
+      expect(find.widgetWithText(UnderlinedText, nextText), findsOne);
+      await app.tapText(nextText);
       expect(find.widgetWithText(EpisodePage, next.title), findsOneWidget);
     } finally {
       await app.finish();
