@@ -85,50 +85,29 @@ const buttonLabelStyle = TextStyle(
 );
 
 class UnderlinedSpan extends TextSpan {
-  const UnderlinedSpan({
-    required String super.text,
-    super.recognizer,
-    super.mouseCursor,
-  });
+  const UnderlinedSpan({required String super.text, super.recognizer});
 }
 
-/// Underlines its [UnderlinedSpan]s at the descender line, where the font's
-/// own underline would cut through the letters.
-class UnderlinedText extends StatelessWidget {
+/// Underlines its [UnderlinedSpan]s at the descender line; the font's own
+/// underline cuts through the letters.
+class UnderlinedText extends SingleChildRenderObjectWidget {
   UnderlinedText(
     String text, {
     super.key,
-    this.style,
-    this.maxLines,
-    this.overflow,
-  }) : span = UnderlinedSpan(text: text);
+    TextStyle? style,
+    int? maxLines,
+    TextOverflow? overflow,
+  }) : super(
+         child: Text.rich(
+           UnderlinedSpan(text: text),
+           style: style,
+           maxLines: maxLines,
+           overflow: overflow,
+         ),
+       );
 
-  const UnderlinedText.rich(
-    this.span, {
-    super.key,
-    this.style,
-    this.maxLines,
-    this.overflow,
-  });
-
-  final InlineSpan span;
-  final TextStyle? style;
-  final int? maxLines;
-  final TextOverflow? overflow;
-
-  @override
-  Widget build(BuildContext context) => _Underlines(
-    child: Text.rich(
-      span,
-      style: style,
-      maxLines: maxLines,
-      overflow: overflow,
-    ),
-  );
-}
-
-class _Underlines extends SingleChildRenderObjectWidget {
-  const _Underlines({required Text super.child});
+  UnderlinedText.rich(InlineSpan span, {super.key, TextStyle? style})
+    : super(child: Text.rich(span, style: style));
 
   @override
   RenderProxyBox createRenderObject(BuildContext context) =>
@@ -148,24 +127,30 @@ class _RenderUnderlines extends RenderProxyBox {
     var start = 0;
     paragraph.text.visitChildren((span) {
       if (span is UnderlinedSpan) {
-        TextSelection range(int from, int to) =>
-            TextSelection(baseOffset: start + from, extentOffset: start + to);
-        final boxes = [
+        List<TextBox> boxes(int from, int to) => paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: start + from, extentOffset: start + to),
+        );
+        final lines = <Rect>[];
+        for (final box in [
           // Word by word, so the space where a line wraps stays bare.
           for (final word in _word.allMatches(span.text!))
-            ...paragraph.getBoxesForSelection(range(word.start, word.end)),
+            ...boxes(word.start, word.end),
           // An ellipsis after a space belongs to no word.
           if (paragraph.didExceedMaxLines)
-            ?paragraph
-                .getBoxesForSelection(range(0, span.text!.length))
-                .lastOrNull,
-        ];
-        final lines = <double, Rect>{};
-        for (final box in boxes) {
+            ?boxes(0, span.text!.length).lastOrNull,
+        ]) {
           final rect = box.toRect();
-          lines.update(rect.bottom, rect.expandToInclude, ifAbsent: () => rect);
+          // A fallback font, such as an emoji's, has its own box height.
+          final i = lines.indexWhere(
+            (line) => line.top < rect.center.dy && rect.center.dy < line.bottom,
+          );
+          if (i < 0) {
+            lines.add(rect);
+          } else {
+            lines[i] = lines[i].expandToInclude(rect);
+          }
         }
-        for (final line in lines.values) {
+        for (final line in lines) {
           context.canvas.drawRect(
             Rect.fromLTRB(
               line.left,
@@ -177,7 +162,7 @@ class _RenderUnderlines extends RenderProxyBox {
           );
         }
       }
-      start += span is TextSpan ? span.text?.length ?? 0 : 1;
+      start += span is TextSpan ? span.text!.length : 1;
       return true;
     });
   }

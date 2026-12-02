@@ -40,7 +40,8 @@ void main() {
         .getBoxesForSelection(
           TextSelection(baseOffset: start, extentOffset: end),
         )
-        .single;
+        .map((box) => box.toRect())
+        .reduce((a, b) => a.expandToInclude(b));
     return Rect.fromLTRB(
       box.left,
       box.bottom - style.fontSize! * scale / 16,
@@ -54,8 +55,8 @@ void main() {
   ) async {
     final paragraph = await pump(
       tester,
-      const UnderlinedText.rich(
-        TextSpan(
+      UnderlinedText.rich(
+        const TextSpan(
           children: [
             TextSpan(text: 'See '),
             UnderlinedSpan(text: 'gyp.example/jog'),
@@ -84,14 +85,15 @@ void main() {
       UnderlinedText('gyp quay jog', style: style),
       width: 80,
     );
+    final underlined = find.byType(UnderlinedText);
     expect(
-      find.byType(UnderlinedText),
+      underlined,
       paints
         ..rect(rect: line(paragraph, 0, 3))
         ..rect(rect: line(paragraph, 4, 8))
         ..rect(rect: line(paragraph, 9, 12)),
     );
-    expect(find.byType(UnderlinedText), paintsExactlyCountTimes(#drawRect, 3));
+    expect(underlined, paintsExactlyCountTimes(#drawRect, 3));
   });
 
   testWidgets('a cut title is underlined through its ellipsis', (tester) async {
@@ -107,19 +109,28 @@ void main() {
         ),
         width: width,
       );
-      final visible = paragraph
-          .getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: text.length),
-          )
-          .single;
-      final gyp = line(paragraph, 0, 3);
-      expect(visible.right, greaterThan(gyp.right + style.fontSize!));
+      final visible = line(paragraph, 0, text.length);
       expect(
-        find.byType(UnderlinedText),
-        paints..rect(
-          rect: Rect.fromLTRB(gyp.left, gyp.top, visible.right, gyp.bottom),
-        ),
+        visible.right,
+        greaterThan(line(paragraph, 0, 3).right + style.fontSize!),
       );
+      expect(find.byType(UnderlinedText), paints..rect(rect: visible));
     }
+  });
+
+  testWidgets('a glyph from a fallback font keeps one straight line', (
+    tester,
+  ) async {
+    const text = 'gyp \u{e5ca} jog';
+    final paragraph = await pump(
+      tester,
+      UnderlinedText(
+        text,
+        style: style.copyWith(fontFamilyFallback: ['MaterialIcons']),
+      ),
+    );
+    final underlined = find.byType(UnderlinedText);
+    expect(underlined, paints..rect(rect: line(paragraph, 0, text.length)));
+    expect(underlined, paintsExactlyCountTimes(#drawRect, 1));
   });
 }

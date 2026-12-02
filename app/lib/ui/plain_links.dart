@@ -70,13 +70,7 @@ class _PlainLinksState extends State<PlainLinks> {
       _spans.add(TextSpan(text: widget.text.substring(index, match.start)));
       final recognizer = TapGestureRecognizer()..onTap = () => _open(uri);
       _recognizers.add(recognizer);
-      _spans.add(
-        UnderlinedSpan(
-          text: text,
-          recognizer: recognizer,
-          mouseCursor: SystemMouseCursors.click,
-        ),
-      );
+      _spans.add(UnderlinedSpan(text: text, recognizer: recognizer));
       index = match.start + text.length;
     }
     _spans.add(TextSpan(text: widget.text.substring(index)));
