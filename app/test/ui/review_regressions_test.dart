@@ -674,6 +674,7 @@ void main() {
       );
       await app.press(LogicalKeyboardKey.f5);
       expect(library.refreshes, 2);
+      library.failRefresh = false;
       await app.press(LogicalKeyboardKey.keyR, control: true);
       expect(library.refreshes, 3);
       expect(api.podcastRequests, isEmpty);
@@ -682,6 +683,10 @@ void main() {
         of: find.byType(EinkHeader),
         matching: find.byTooltip(l.refresh),
       );
+      String? windowStatus() =>
+          (tester.widget<DesktopHeader>(header).status as Text?)?.data;
+      final loaded = windowStatus();
+      expect(loaded, isNotNull);
       await tester.tap(refresh, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       final ring = find.byType(ProgressRing);
@@ -690,8 +695,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.descendant(of: header, matching: ring), findsNothing);
+      expect(windowStatus(), loaded);
       reply.complete();
       await tester.pumpAndSettle();
+      expect(windowStatus(), loaded);
       expect(library.refreshes, 3);
       expect(api.podcastRequests, [1]);
       expect(api.polls, 0);
