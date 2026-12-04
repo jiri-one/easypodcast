@@ -95,7 +95,7 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 			parsed, resultErr = nil, errUnusableFeed
 		}
 	}()
-	f, err := parser.Parse(feedReader{ctx, bytes.NewReader(body)})
+	f, err := parser.Parse(feedReader{ctx, compactProlog(body)})
 	if err := ctx.Err(); err != nil {
 		return nil, feedTransportError(err, "feed request canceled")
 	}
@@ -103,6 +103,32 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 		return nil, errUnusableFeed
 	}
 	return f, nil
+}
+
+// gofeed detects the feed type from the first 4096 bytes only, and some feeds
+// pad the prolog with kilobytes of whitespace.
+func compactProlog(body []byte) io.Reader {
+	var prolog []byte
+	rest := bytes.TrimLeft(body, " \t\r\n\uFEFF")
+	for {
+		end := prologMarkupEnd(rest)
+		if end < 0 {
+			return io.MultiReader(bytes.NewReader(prolog), bytes.NewReader(rest))
+		}
+		prolog = append(prolog, rest[:end]...)
+		rest = bytes.TrimLeft(rest[end:], " \t\r\n")
+	}
+}
+
+func prologMarkupEnd(b []byte) int {
+	for _, markup := range [...][2]string{{"<?", "?>"}, {"<!--", "-->"}} {
+		if bytes.HasPrefix(b, []byte(markup[0])) {
+			if i := bytes.Index(b, []byte(markup[1])); i >= 0 {
+				return i + len(markup[1])
+			}
+		}
+	}
+	return -1
 }
 
 func invalidXMLControl(r rune) bool {
