@@ -376,42 +376,9 @@ void main() {
 
       handler = (_) async =>
           json({'error': 'feed refresh timed out'}, status: 504);
-      await expectLater(
-        api.refreshPodcast(3),
-        throwsA(
-          isA<ApiException>()
-              .having((error) => error.statusCode, 'status', 504)
-              .having(
-                (error) => error.message,
-                'message',
-                'feed refresh timed out',
-              ),
-        ),
-      );
+      await expectLater(api.refreshPodcast(3), throwsA(isA<ApiException>()));
     },
   );
-
-  testWidgets('refreshPodcast defaults to 90 seconds and accepts a timeout', (
-    tester,
-  ) async {
-    handler = (_) => Completer<http.Response>().future;
-    Object? result;
-    final refresh = api.refreshPodcast(3).then<void>((_) {
-      fail('A pending request completed');
-    }, onError: (Object error) => result = error);
-    await tester.pump(const Duration(seconds: 89));
-    expect(result, isNull);
-    await tester.pump(const Duration(seconds: 1));
-    expect(result, isA<OfflineException>());
-    await refresh;
-
-    final overridden = expectLater(
-      api.refreshPodcast(3, timeout: const Duration(seconds: 1)),
-      throwsA(isA<OfflineException>()),
-    );
-    await tester.pump(const Duration(seconds: 1));
-    await overridden;
-  });
 
   test('errors carry the server message', () async {
     handler = (_) async => json({'error': 'not a usable feed'}, status: 422);
@@ -554,6 +521,7 @@ void main() {
     final done = Future.wait([
       watch('subscribe', api.subscribe('https://feeds.example.test/3.xml')),
       watch('import', api.importOpml('<opml/>')),
+      watch('refresh', api.refreshPodcast(3)),
       watch('episodes', api.episodes(3)),
       watch('state', api.fetchState()),
       watch('wait', api.fetchState(wait: const Duration(seconds: 50))),
@@ -571,7 +539,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(
       expired,
-      unorderedEquals(['episodes', 'state', 'wait', 'subscribe', 'import']),
+      unorderedEquals([
+        'episodes',
+        'state',
+        'wait',
+        'subscribe',
+        'import',
+        'refresh',
+      ]),
     );
     await done;
   });

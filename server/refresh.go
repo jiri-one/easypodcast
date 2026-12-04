@@ -121,12 +121,8 @@ func (r *refresher) refreshDue(ctx context.Context, force bool) {
 	// Keep a slot available when background hosts are slow.
 	runWorkers(ctx, len(targets), cap(r.slots)-1, func(i int) {
 		target := targets[i]
-		problem, err := r.refresh(ctx, target)
-		if ctx.Err() == nil && (problem != "" || err != nil) {
-			if problem == "" {
-				problem = refreshProblem(err)
-			}
-			logFeedRefreshFailure(target.ID, problem)
+		if err := r.refresh(ctx, target); err != nil && ctx.Err() == nil {
+			logFeedRefreshFailure(target.ID, refreshProblem(err))
 		}
 		if force {
 			r.manualMu.Lock()
@@ -161,14 +157,14 @@ send:
 	workers.Wait()
 }
 
-func (r *refresher) refresh(ctx context.Context, target feedTarget) (problem feedError, resultErr error) {
+func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr error) {
 	failures := min(target.Failures+1, 63)
 	backoff := r.delay(failures)
 	// A process crash during parsing must leave the feed on backoff.
 	tag, err := r.store.db.Exec(ctx, `UPDATE podcasts SET failures = $2, next_refresh_at = $3
 		WHERE id = $1 AND fetch_generation = $4`, target.ID, failures, time.Now().Add(backoff), target.Generation)
 	if err != nil || tag.RowsAffected() == 0 {
-		return "", err
+		return err
 	}
 	defer func() {
 		if ctx.Err() != nil {
@@ -184,15 +180,16 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget) (problem fee
 		err = r.store.applyRefresh(ctx, target, result, time.Now().Add(r.delay(0)))
 	}
 	if err == nil || ctx.Err() != nil {
-		return "", err
+		return err
 	}
 	_, writeErr := r.store.db.Exec(ctx, `UPDATE podcasts SET last_error = $2, failures = $3,
 		next_refresh_at = $4, fetch_generation = fetch_generation + 1 WHERE id = $1 AND fetch_generation = $5`,
 		target.ID, string(refreshProblem(err)), failures, time.Now().Add(backoff), target.Generation)
-	if errors.As(err, &problem) {
-		return problem, writeErr
+	// Callers take a feedError to mean that the failure is stored.
+	if writeErr != nil {
+		return writeErr
 	}
-	return "", errors.Join(err, writeErr)
+	return err
 }
 
 func logFeedRefreshFailure(id int64, problem feedError) {

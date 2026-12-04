@@ -196,11 +196,11 @@ func (r *refresher) importPinepods(ctx context.Context, db *pgx.Conn, username s
 			summary.existing++
 		}
 		if !added && !failed && !seen[p.ID] {
-			target, err := r.store.feedTarget(ctx, p.ID, false)
+			target, err := r.store.feedTarget(ctx, p.ID)
 			if err != nil {
 				return summary, databaseError("could not look up imported subscription", err)
 			}
-			if problem, err := r.refresh(ctx, target); problem != "" || err != nil {
+			if err := r.refresh(ctx, target); err != nil {
 				summary.failedFeeds++
 				failed = true
 			}

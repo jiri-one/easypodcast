@@ -353,15 +353,12 @@ func TestCanceledRefreshRestoresSchedule(t *testing.T) {
 				<-req.Context().Done()
 				return nil, req.Context().Err()
 			})
-			target, err := s.feedTarget(ctx, 1, false)
+			target, err := s.feedTarget(ctx, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
 			done := make(chan error, 1)
-			go func() {
-				_, err := r.refresh(ctx, target)
-				done <- err
-			}()
+			go func() { done <- r.refresh(ctx, target) }()
 			select {
 			case <-entered:
 			case err := <-done:

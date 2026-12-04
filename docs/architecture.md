@@ -228,10 +228,10 @@ gets 413.
   list. Feed order is stored per podcast to preserve the order of items with tied or missing dates.
   A request to refresh all podcasts joins any queued or running manual pass. Its status lives in
   memory. The total is zero until the feeds are listed, and done counts finished attempts including
-  failures and skips. Both counts are zero when idle. A request to refresh one podcast waits for
-  the same fetch attempt used by a scheduled pass, regardless of when the feed is due. Subscription
-  and single-podcast refresh requests have an overall 80-second limit. Only the manual pass over
-  all feeds reports progress.
+  failures and skips. Both counts are zero when idle. A request to refresh one podcast runs the
+  fetch attempt of a scheduled pass for that feed at once, due or not, and answers when it ends.
+  Subscription and single-podcast refresh requests have an overall 80-second limit. Only the manual
+  pass over all feeds reports progress.
 - Directory search: one GET per search to an iTunes-Search-compatible URL with `term`, `media=podcast`, `entity=podcast` and `limit=25` set and its other parameters (such as `country`) kept, through the feed HTTP client (public addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot), with an 8-second limit, a 1 MiB body limit and no caching. Items without a usable HTTP(S) feed URL or a title and repeated feed URLs are dropped. The search text is never logged.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.

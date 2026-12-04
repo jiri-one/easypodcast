@@ -99,9 +99,6 @@ func (a *api) authenticated(next apiCall) apiCall {
 			return
 		}
 		id, err := a.store.deviceID(r.Context(), token)
-		if errors.Is(r.Context().Err(), context.Canceled) {
-			return
-		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			apiError(w, http.StatusUnauthorized, "valid bearer token required")
 			return
@@ -334,22 +331,22 @@ func (a *api) refreshPodcast(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), feedOperationTimeout)
 	defer cancel()
-	target, err := a.store.feedTarget(ctx, id, true)
-	var problem feedError
+	target, err := a.store.feedTarget(ctx, id)
 	if err == nil {
-		problem, err = a.refresh.refresh(ctx, target)
+		err = a.refresh.refresh(ctx, target)
 	}
+	var problem feedError
 	switch {
 	case errors.Is(r.Context().Err(), context.Canceled):
 		return
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		apiError(w, http.StatusGatewayTimeout, "feed refresh timed out")
+	case errors.As(err, &problem):
+		logFeedRefreshFailure(id, problem)
+		w.WriteHeader(http.StatusNoContent)
 	case err != nil:
 		storeError(w, r, err)
 	default:
-		if problem != "" {
-			logFeedRefreshFailure(id, problem)
-		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

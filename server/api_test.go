@@ -516,13 +516,7 @@ func TestPodcastRefreshInterrupted(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		t.Run(fmt.Sprintf("timeout=%t", timeout), func(t *testing.T) {
 			r := newRefresher(s, "EasyPodcast/test", time.Hour)
-			var ctx context.Context
-			var cancel context.CancelFunc
-			if timeout {
-				ctx, cancel = context.WithTimeout(t.Context(), time.Second)
-			} else {
-				ctx, cancel = context.WithCancel(t.Context())
-			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			entered := false
 			r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {

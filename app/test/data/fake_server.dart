@@ -90,14 +90,6 @@ class FakeServer {
   void setShowInNewEpisodes(int podcastId, bool show) => _podcasts[podcastId] =
       _podcasts[podcastId]!.copyWith(showInNewEpisodes: show);
 
-  void refreshPodcast(int podcastId) {
-    final podcast = _podcasts[podcastId];
-    if (podcast == null || !podcast.subscribed) {
-      throw ApiException(404, 'not found');
-    }
-    _podcasts[podcastId] = podcast.copyWith(lastSuccessAt: clock());
-  }
-
   List<Podcast> listPodcasts() {
     final result = <Podcast>[];
     for (final p in _podcasts.values) {
@@ -289,7 +281,6 @@ class FakeApiClient implements HttpApiClient {
           p.subscribed,
           p.playedCount,
           p.showInNewEpisodes,
-          p.lastSuccessAt?.toIso8601String(),
         ],
     ]);
     if (tag == ifNoneMatch) return null;
@@ -478,10 +469,8 @@ class FakeApiClient implements HttpApiClient {
       (running: false, done: 0, total: 0);
 
   @override
-  Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async {
-    _check();
-    server.refreshPodcast(podcastId);
-  }
+  Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async =>
+      _check();
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {

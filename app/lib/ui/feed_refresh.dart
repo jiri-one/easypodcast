@@ -42,11 +42,7 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> request({int? podcastId}) async {
     if (!_active || runningFor(podcastId)) return;
     _running.add(podcastId);
-    if (podcastId == null) {
-      _failed.clear();
-    } else {
-      _failed.remove(podcastId);
-    }
+    _failed.removeWhere((id) => podcastId == null || id == podcastId);
     notifyListeners();
 
     try {
@@ -55,9 +51,7 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         await services.api.refreshPodcast(podcastId);
       }
-      while (_resumed != null) {
-        await _resumed!.future;
-      }
+      await _resumed?.future;
       if (!_active) return;
       await services.sync.syncNow();
       if (!_active) return;
@@ -86,9 +80,7 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
       await _wait(const Duration(seconds: 2));
-      while (_resumed != null) {
-        await _resumed!.future;
-      }
+      await _resumed?.future;
       if (!_active) return;
       status = await services.api.refreshStatus();
     }
