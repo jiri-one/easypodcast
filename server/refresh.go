@@ -185,7 +185,7 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr e
 	_, writeErr := r.store.db.Exec(ctx, `UPDATE podcasts SET last_error = $2, failures = $3,
 		next_refresh_at = $4, fetch_generation = fetch_generation + 1 WHERE id = $1 AND fetch_generation = $5`,
 		target.ID, string(refreshProblem(err)), failures, time.Now().Add(backoff), target.Generation)
-	// Callers take a feedError to mean that the failure is stored.
+	// A failed write must not pass for a stored feed failure.
 	if writeErr != nil {
 		return writeErr
 	}

@@ -587,12 +587,47 @@ void main() {
     });
   }
 
+  testWidgets('a stored feed error after a podcast refresh is feed status', (
+    tester,
+  ) async {
+    final library = _UnavailableFeedLibrary();
+    final api = _RefreshApi(library);
+    final sync = _RefreshSync(api, library);
+    final app = await _phone(
+      tester,
+      library: library,
+      configure: _withApi(api, sync: sync),
+    );
+    final l = app.strings;
+    try {
+      await app.section(LibrarySection.podcasts);
+      await _openPodcast(app, 7);
+      await app.tap(find.byTooltip(l.refresh));
+      expect(api.podcastRequests, [7]);
+      expect(sync.pulls, 1);
+      expect(
+        find.widgetWithText(
+          FeedStatusText,
+          '${l.feedUnavailable} ${library.podcast(7)!.lastError}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(l.refreshPodcastFailed), findsNothing);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Linux headers can refresh and show a failed request', (
     tester,
   ) async {
     final library = _StaleFeedLibrary()..failRefresh = true;
+    final reply = Completer<void>();
     final api = _RefreshApi(library)
-      ..beforePodcastRefresh = (_) async => throw ApiException(504, 'timeout');
+      ..beforePodcastRefresh = (_) async {
+        await reply.future;
+        throw ApiException(504, 'timeout');
+      };
     final app = await UiHarness.open(
       tester,
       size: dasungSize,
@@ -648,6 +683,14 @@ void main() {
         matching: find.byTooltip(l.refresh),
       );
       await tester.tap(refresh, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final ring = find.byType(ProgressRing);
+      expect(
+        find.descendant(of: find.byType(EinkHeader), matching: ring),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: header, matching: ring), findsNothing);
+      reply.complete();
       await tester.pumpAndSettle();
       expect(library.refreshes, 3);
       expect(api.podcastRequests, [1]);
@@ -1205,6 +1248,11 @@ class _StaleFeedLibrary extends DemoLibrary {
   }
 
   void finishRefresh() => super.refreshFeeds();
+}
+
+class _UnavailableFeedLibrary extends DemoLibrary {
+  @override
+  void refreshPodcast(int podcastId) {}
 }
 
 class _NoNewEpisodesLibrary extends _StaleFeedLibrary {
