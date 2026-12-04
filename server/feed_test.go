@@ -207,11 +207,15 @@ func TestParseFeedRepairsInvalidUTF8(t *testing.T) {
 func TestParseFeedLongProlog(t *testing.T) {
 	base, _ := url.Parse("https://example.invalid/feed")
 	padding := strings.Repeat("\n\t", 3000)
-	body := `<?xml version="1.0"?>` + padding + "<!DOCTYPE rss>" + padding + "<!--" + padding + "-->" +
-		"<rss><channel><title>Fixture</title></channel></rss>"
-	f, err := parseFeed(t.Context(), []byte(body), base)
-	if err != nil || f.Title != "Fixture" {
-		t.Fatalf("feed %+v, error %v", f, err)
+	prolog := `<?xml version="1.0"?>` + padding + "<!DOCTYPE feed>" + padding + "<!--" + padding + "-->"
+	for _, root := range []string{
+		"<rss><channel><title>Fixture</title></channel></rss>",
+		`<feed xmlns="http://www.w3.org/2005/Atom"><title>Fixture</title></feed>`,
+	} {
+		f, err := parseFeed(t.Context(), []byte(prolog+root), base)
+		if err != nil || f.Title != "Fixture" {
+			t.Errorf("%s: feed %+v, error %v", root, f, err)
+		}
 	}
 }
 
@@ -224,7 +228,8 @@ func TestParseFeedSelectsMediaEnclosures(t *testing.T) {
 		<item><title>Image without type</title><enclosure url="/cover.webp"/></item>
 		<item><title>Unknown type</title><enclosure url="/notes.html" type="text/html"/>
 			<enclosure url="/opaque" type="application/octet-stream"/><enclosure url="/song.MP3?format=v1" type="application/octet-stream"/></item>
-		<item><title>Opaque</title><enclosure url="/opaque" type="application/octet-stream"/></item>
+		<item><title>Opaque</title><enclosure url="/opaque" type="application/octet-stream"/>
+			<description><![CDATA[<img src="https://example.invalid/notes.png">]]></description></item>
 		</channel></rss>`
 	f, err := parseFeed(t.Context(), []byte(body), base)
 	if err != nil {
@@ -233,7 +238,7 @@ func TestParseFeedSelectsMediaEnclosures(t *testing.T) {
 	if episodes := f.episodes; len(episodes) != 3 ||
 		episodes[0].EnclosureURL != "https://example.invalid/listen" || episodes[0].DurationSeconds != nil ||
 		episodes[1].EnclosureURL != "https://example.invalid/song.MP3?format=v1" ||
-		episodes[2].EnclosureURL != "https://example.invalid/opaque" {
+		episodes[2].EnclosureURL != "https://example.invalid/opaque" || episodes[2].ImageURL != nil {
 		t.Fatalf("unexpected enclosures: %+v", episodes)
 	}
 }

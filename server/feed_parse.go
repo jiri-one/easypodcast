@@ -58,9 +58,10 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 		return nil, feedTransportError(err, "feed request canceled")
 	}
 	prefix := bytes.TrimLeft(body, " \t\r\n\uFEFF")
-	kind := gofeed.FeedTypeJSON
+	var kind gofeed.FeedType
 	switch {
 	case bytes.HasPrefix(prefix, []byte("{")):
+		kind = gofeed.FeedTypeJSON
 		if hasJSONNUL(body) {
 			return nil, errUnusableFeed
 		}
