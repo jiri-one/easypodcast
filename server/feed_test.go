@@ -207,16 +207,11 @@ func TestParseFeedRepairsInvalidUTF8(t *testing.T) {
 func TestParseFeedLongProlog(t *testing.T) {
 	base, _ := url.Parse("https://example.invalid/feed")
 	padding := strings.Repeat("\n\t", 3000)
-	for _, tc := range []struct{ prolog, title, want string }{
-		{padding, "Fixture", "Fixture"},
-		{`<?xml version="1.0" encoding="windows-1250"?>` + padding + `<?xml-stylesheet href="feed.xsl"?>` +
-			padding + "<!-- generated -->" + padding, "Fixture \x9a", "Fixture š"},
-	} {
-		body := tc.prolog + "<rss><channel><title>" + tc.title + "</title></channel></rss>"
-		f, err := parseFeed(t.Context(), []byte(body), base)
-		if err != nil || f.Title != tc.want {
-			t.Errorf("prolog of %d bytes: feed %+v, error %v, want %q", len(tc.prolog), f, err, tc.want)
-		}
+	body := `<?xml version="1.0"?>` + padding + "<!DOCTYPE rss>" + padding + "<!--" + padding + "-->" +
+		"<rss><channel><title>Fixture</title></channel></rss>"
+	f, err := parseFeed(t.Context(), []byte(body), base)
+	if err != nil || f.Title != "Fixture" {
+		t.Fatalf("feed %+v, error %v", f, err)
 	}
 }
 

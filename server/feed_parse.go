@@ -11,6 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/atom"
+	jsonfeed "github.com/mmcdole/gofeed/json"
+	"github.com/mmcdole/gofeed/rss"
 	"golang.org/x/net/html/charset"
 )
 
@@ -55,6 +58,7 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 		return nil, feedTransportError(err, "feed request canceled")
 	}
 	prefix := bytes.TrimLeft(body, " \t\r\n\uFEFF")
+	kind := gofeed.FeedTypeJSON
 	switch {
 	case bytes.HasPrefix(prefix, []byte("{")):
 		if hasJSONNUL(body) {
@@ -81,21 +85,20 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 			}
 			body = clean
 		}
-		if err := checkFeedXML(feedReader{ctx, bytes.NewReader(body)}); err != nil {
+		var err error
+		if kind, err = checkFeedXML(feedReader{ctx, bytes.NewReader(body)}); err != nil {
 			return nil, err
 		}
 	default:
 		return nil, errUnusableFeed
 	}
-	parser := gofeed.NewParser()
-	parser.RSSTranslator = &gofeed.DefaultRSSTranslator{DisableContentImageScan: true}
 	defer func() {
 		// Malformed JSON Feed arrays can make gofeed's translator panic.
 		if recover() != nil {
 			parsed, resultErr = nil, errUnusableFeed
 		}
 	}()
-	f, err := parser.Parse(feedReader{ctx, compactProlog(body)})
+	f, err := parseFeedType(kind, feedReader{ctx, bytes.NewReader(body)})
 	if err := ctx.Err(); err != nil {
 		return nil, feedTransportError(err, "feed request canceled")
 	}
@@ -105,30 +108,26 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 	return f, nil
 }
 
-// gofeed detects the feed type from the first 4096 bytes only, and some feeds
-// pad the prolog with kilobytes of whitespace.
-func compactProlog(body []byte) io.Reader {
-	var prolog []byte
-	rest := bytes.TrimLeft(body, " \t\r\n\uFEFF")
-	for {
-		end := prologMarkupEnd(rest)
-		if end < 0 {
-			return io.MultiReader(bytes.NewReader(prolog), bytes.NewReader(rest))
-		}
-		prolog = append(prolog, rest[:end]...)
-		rest = bytes.TrimLeft(rest[end:], " \t\r\n")
+// gofeed.Parser.Parse detects the type from the first 4 KB only.
+func parseFeedType(kind gofeed.FeedType, r io.Reader) (*gofeed.Feed, error) {
+	var feed any
+	var err error
+	var translator gofeed.Translator
+	switch kind {
+	case gofeed.FeedTypeJSON:
+		feed, err = new(jsonfeed.Parser).Parse(r)
+		translator = new(gofeed.DefaultJSONTranslator)
+	case gofeed.FeedTypeAtom:
+		feed, err = new(atom.Parser).Parse(r)
+		translator = new(gofeed.DefaultAtomTranslator)
+	default:
+		feed, err = new(rss.Parser).Parse(r)
+		translator = &gofeed.DefaultRSSTranslator{DisableContentImageScan: true}
 	}
-}
-
-func prologMarkupEnd(b []byte) int {
-	for _, markup := range [...][2]string{{"<?", "?>"}, {"<!--", "-->"}} {
-		if bytes.HasPrefix(b, []byte(markup[0])) {
-			if i := bytes.Index(b, []byte(markup[1])); i >= 0 {
-				return i + len(markup[1])
-			}
-		}
+	if err != nil {
+		return nil, err
 	}
-	return -1
+	return translator.Translate(feed)
 }
 
 func invalidXMLControl(r rune) bool {
@@ -166,7 +165,7 @@ func (*jsonItemLimit) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func checkFeedXML(reader io.Reader) error {
+func checkFeedXML(reader io.Reader) (gofeed.FeedType, error) {
 	d := xml.NewDecoder(reader)
 	d.Strict = false
 	d.CharsetReader = charset.NewReaderLabel
@@ -177,12 +176,12 @@ func checkFeedXML(reader io.Reader) error {
 		offset := d.InputOffset()
 		token, err := d.Token()
 		if err != nil {
-			return feedTransportError(err, errUnusableFeed)
+			return 0, feedTransportError(err, errUnusableFeed)
 		}
 		if rich.depth != 0 {
 			if _, closing := token.(xml.EndElement); closing && depth == rich.depth {
 				if err := rich.finish(offset); err != nil {
-					return err
+					return 0, err
 				}
 			} else {
 				if _, text := token.(xml.CharData); !text {
@@ -196,10 +195,10 @@ func checkFeedXML(reader io.Reader) error {
 			depth++
 			elements++
 			if depth > maxFeedDepth {
-				return errFeedTooDeep
+				return 0, errFeedTooDeep
 			}
 			if elements > maxFeedElements {
-				return errFeedTooLarge
+				return 0, errFeedTooLarge
 			}
 			if isAtom || depth == 1 {
 				for _, attr := range tag.Attr {
@@ -210,7 +209,7 @@ func checkFeedXML(reader io.Reader) error {
 			if name == "item" || name == "entry" {
 				items++
 				if items > maxFeedItems {
-					return errTooManyItems
+					return 0, errTooManyItems
 				}
 			}
 			if depth == 1 {
@@ -225,7 +224,10 @@ func checkFeedXML(reader io.Reader) error {
 		case xml.EndElement:
 			depth--
 			if depth == 0 {
-				return nil
+				if isAtom {
+					return gofeed.FeedTypeAtom, nil
+				}
+				return gofeed.FeedTypeRSS, nil
 			}
 		}
 	}
