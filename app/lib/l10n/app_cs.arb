@@ -131,6 +131,7 @@
   "refreshProgress": "Obnovuji {done} z {total}",
   "refreshFailed": "Feedy se nepodařilo obnovit. Zkus to znovu.",
   "refreshFailedShort": "Obnovení selhalo",
+  "refreshPodcastFailed": "Podcast se nepodařilo obnovit. Zkus to znovu.",
   "today": "Dnes",
   "yesterday": "Včera",
   "noDate": "Bez data",

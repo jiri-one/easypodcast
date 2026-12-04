@@ -363,6 +363,56 @@ void main() {
     },
   );
 
+  test(
+    'refreshPodcast posts with the token and accepts an empty reply',
+    () async {
+      handler = (_) async => http.Response('', 204);
+      await api.refreshPodcast(3);
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/podcasts/3/refresh');
+      expect(request.headers['Authorization'], 'Bearer abc');
+      expect(request.body, isEmpty);
+
+      handler = (_) async =>
+          json({'error': 'feed refresh timed out'}, status: 504);
+      await expectLater(
+        api.refreshPodcast(3),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.statusCode, 'status', 504)
+              .having(
+                (error) => error.message,
+                'message',
+                'feed refresh timed out',
+              ),
+        ),
+      );
+    },
+  );
+
+  testWidgets('refreshPodcast defaults to 90 seconds and accepts a timeout', (
+    tester,
+  ) async {
+    handler = (_) => Completer<http.Response>().future;
+    Object? result;
+    final refresh = api.refreshPodcast(3).then<void>((_) {
+      fail('A pending request completed');
+    }, onError: (Object error) => result = error);
+    await tester.pump(const Duration(seconds: 89));
+    expect(result, isNull);
+    await tester.pump(const Duration(seconds: 1));
+    expect(result, isA<OfflineException>());
+    await refresh;
+
+    final overridden = expectLater(
+      api.refreshPodcast(3, timeout: const Duration(seconds: 1)),
+      throwsA(isA<OfflineException>()),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await overridden;
+  });
+
   test('errors carry the server message', () async {
     handler = (_) async => json({'error': 'not a usable feed'}, status: 422);
     await expectLater(

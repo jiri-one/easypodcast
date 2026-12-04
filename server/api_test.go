@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -363,6 +364,200 @@ func TestHTTPAPI(t *testing.T) {
 	call("GET", "/api/state", "", "", "", 401)
 	s.db.Close()
 	call("GET", "/health", "", "", "", 503)
+}
+
+func TestPodcastRefreshAPI(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	s := integrationStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const modified = "Thu, 26 Nov 2026 09:15:00 GMT"
+	first, changed := fixture(t, "first.xml"), fixture(t, "changed.xml")
+	var calls, otherCalls atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			w.Header().Set("ETag", `"first"`)
+			w.Header().Set("Last-Modified", modified)
+			_, _ = w.Write(first)
+		case 2:
+			if req.Header.Get("If-None-Match") != `"first"` || req.Header.Get("If-Modified-Since") != modified {
+				t.Errorf("unexpected validators: %v", req.Header)
+			}
+			close(started)
+			select {
+			case <-release:
+			case <-req.Context().Done():
+				return
+			}
+			_, _ = w.Write(changed)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(feed.Close)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		otherCalls.Add(1)
+		_, _ = io.WriteString(w, testRSS(testRSSItem("other", "Other episode", "", "/other.mp3")))
+	}))
+	t.Cleanup(other.Close)
+	r := newRefresher(s, "EasyPodcast/test", time.Hour)
+	p, _, err := r.subscribe(ctx, feed.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPodcast, _, err := r.subscribe(ctx, other.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testExec(t, s.db, "UPDATE podcasts SET last_success_at = now() - interval '1 day' WHERE id = $1", p.ID)
+	p, err = s.podcast(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
+	token, _, err := s.createDevice(ctx, "listener", "Reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := newAPI(s, r).routes()
+	call := func(method, path, token string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(ctx, method, path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	check := func(w *httptest.ResponseRecorder, status int, body string) {
+		t.Helper()
+		if w.Code != status || w.Body.String() != body {
+			t.Fatalf("got %d %q, want %d %q", w.Code, w.Body, status, body)
+		}
+	}
+	path := fmt.Sprintf("/api/podcasts/%d/refresh", p.ID)
+	check(call("POST", path, ""), 401, `{"error":"valid bearer token required"}`)
+	check(call("POST", "/api/podcasts/bad/refresh", token), 400, `{"error":"invalid id"}`)
+	check(call("POST", "/api/podcasts/99999/refresh", token), 404, `{"error":"not found"}`)
+	checkIdle := func() {
+		t.Helper()
+		check(call("GET", "/api/refresh", token), 200, `{"running":false,"done":0,"total":0}`)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- call("POST", path, token) }()
+	select {
+	case <-started:
+	case w := <-done:
+		t.Fatalf("request ended before the feed fetch: %d %s", w.Code, w.Body)
+	case <-time.After(5 * time.Second):
+		t.Fatal("feed fetch did not start")
+	}
+	checkIdle()
+	close(release)
+	select {
+	case w := <-done:
+		check(w, 204, "")
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh did not finish")
+	}
+	checkIdle()
+	episodes, err := s.episodes(ctx, p.ID)
+	if err != nil || len(episodes) != 3 || episodes[0].GUID != "cloudberry-silver" {
+		t.Fatalf("refreshed episodes: %+v, %v", episodes, err)
+	}
+	updated, err := s.podcast(ctx, p.ID)
+	if err != nil || updated.LastSuccessAt == nil || !updated.LastSuccessAt.After(p.LastSuccessAt.Time) || updated.LastError != nil {
+		t.Fatalf("refreshed podcast: %+v, %v", updated, err)
+	}
+	if got := otherCalls.Load(); got != 1 {
+		t.Fatalf("other feed was fetched %d times, want one subscription fetch", got)
+	}
+	if err := s.unsubscribe(ctx, otherPodcast.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(call("POST", fmt.Sprintf("/api/podcasts/%d/refresh", otherPodcast.ID), token), 404, `{"error":"not found"}`)
+	if got := otherCalls.Load(); got != 1 {
+		t.Fatal("unsubscribed feed was fetched")
+	}
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+	check(call("POST", path, token), 204, "")
+	if log := logs.String(); !strings.Contains(log, `level=WARN msg="Feed refresh failed"`) || !strings.Contains(log, "feed returned HTTP 503") {
+		t.Fatalf("unexpected feed failure log: %s", log)
+	}
+	var problem string
+	var failures int
+	var next time.Time
+	err = s.db.QueryRow(ctx, "SELECT last_error, failures, next_refresh_at FROM podcasts WHERE id = $1", p.ID).
+		Scan(&problem, &failures, &next)
+	if err != nil || problem != "feed returned HTTP 503" || failures != 1 ||
+		time.Until(next) < 108*time.Minute-time.Second || time.Until(next) > 2*time.Hour {
+		t.Fatalf("refresh backoff: error=%q failures=%d next=%s, %v", problem, failures, next, err)
+	}
+	checkIdle()
+	testExec(t, s.db, "ALTER TABLE podcasts ADD CHECK (failures < 3 OR last_error IS NULL)")
+	testExec(t, s.db, "UPDATE podcasts SET last_error = NULL, failures = 2 WHERE id = $1", p.ID)
+	check(call("POST", path, token), 500, `{"error":"internal server error"}`)
+}
+
+func TestPodcastRefreshInterrupted(t *testing.T) {
+	s := integrationStore(t)
+	testExec(t, s.db, `INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'));
+		INSERT INTO podcasts (feed_url, failures, next_refresh_at) VALUES ('https://feed.invalid', 1, now() + interval '1 hour')`)
+	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, timeout := range []bool{false, true} {
+		t.Run(fmt.Sprintf("timeout=%t", timeout), func(t *testing.T) {
+			r := newRefresher(s, "EasyPodcast/test", time.Hour)
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if timeout {
+				ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+			} else {
+				ctx, cancel = context.WithCancel(t.Context())
+			}
+			defer cancel()
+			entered := false
+			r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				entered = true
+				if !timeout {
+					cancel()
+				}
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			})
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			defer slog.SetDefault(previous)
+			req := httptest.NewRequestWithContext(ctx, "POST", "/api/podcasts/1/refresh", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := &httptest.ResponseRecorder{Body: new(bytes.Buffer)}
+			newAPI(s, r).routes().ServeHTTP(w, req)
+			if !entered || logs.Len() != 0 {
+				t.Fatalf("interrupted feed fetch: entered=%t logs=%q", entered, logs.String())
+			}
+			if timeout && (w.Code != 504 || w.Body.String() != `{"error":"feed refresh timed out"}`) {
+				t.Fatalf("timeout response: %d %s", w.Code, w.Body)
+			}
+			if !timeout && w.Code != 0 {
+				t.Fatalf("reply after client cancellation: %d %s", w.Code, w.Body)
+			}
+			var due bool
+			var failures int
+			err := s.db.QueryRow(t.Context(), "SELECT next_refresh_at <= now(), failures FROM podcasts WHERE id = 1").Scan(&due, &failures)
+			if err != nil || !due || failures != 1 {
+				t.Fatalf("schedule after interruption: due=%t, failures=%d, %v", due, failures, err)
+			}
+		})
+	}
 }
 
 func TestStateETagAndServerIdentity(t *testing.T) {

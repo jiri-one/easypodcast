@@ -203,6 +203,11 @@ class DemoApiClient implements ApiClient {
       (running: false, done: 0, total: 0);
 
   @override
+  Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async {
+    _library.refreshPodcast(podcastId);
+  }
+
+  @override
   Future<String> exportOpml({Duration? timeout}) async =>
       '<opml version="2.0"><body/></opml>';
 

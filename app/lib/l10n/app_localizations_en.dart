@@ -419,6 +419,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshFailedShort => 'Refresh failed';
 
   @override
+  String get refreshPodcastFailed =>
+      'Couldn\'t refresh the podcast. Try again.';
+
+  @override
   String get today => 'Today';
 
   @override

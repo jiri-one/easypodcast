@@ -885,6 +885,12 @@ abstract class AppLocalizations {
   /// **'Refresh failed'**
   String get refreshFailedShort;
 
+  /// No description provided for @refreshPodcastFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t refresh the podcast. Try again.'**
+  String get refreshPodcastFailed;
+
   /// No description provided for @today.
   ///
   /// In en, this message translates to:

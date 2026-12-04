@@ -124,12 +124,21 @@ class DemoLibrary extends Library {
     return _podcasts[episode.podcastId]!.description;
   }
 
-  void refreshFeeds() {
+  void refreshFeeds() =>
+      _refreshFeeds(_podcasts.values.where((podcast) => podcast.subscribed));
+
+  void refreshPodcast(int podcastId) {
+    final podcast = _podcasts[podcastId];
+    if (podcast == null || !podcast.subscribed) {
+      throw ApiException(404, 'not found');
+    }
+    _refreshFeeds([podcast]);
+  }
+
+  void _refreshFeeds(Iterable<Podcast> podcasts) {
     final now = nowUtc();
-    for (final podcast in _podcasts.values.toList()) {
-      if (podcast.subscribed) {
-        _podcasts[podcast.id] = _podcastWith(podcast, refreshedAt: now);
-      }
+    for (final podcast in podcasts.toList()) {
+      _podcasts[podcast.id] = _podcastWith(podcast, refreshedAt: now);
     }
     notifyListeners();
   }

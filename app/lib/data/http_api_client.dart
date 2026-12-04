@@ -413,6 +413,15 @@ class HttpApiClient implements ApiClient {
   Future<RefreshStatus> refreshStatus() async =>
       _refreshStatus(await _send('GET', '/api/refresh'));
 
+  @override
+  Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async {
+    await _send(
+      'POST',
+      '/api/podcasts/$podcastId/refresh',
+      timeout: timeout ?? _feedTimeout,
+    );
+  }
+
   // A FormatException, unlike a failed cast, reaches FeedRefresh's error message.
   RefreshStatus _refreshStatus(http.Response response) =>
       switch (_json(response)) {

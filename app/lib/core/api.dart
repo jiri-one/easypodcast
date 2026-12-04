@@ -173,6 +173,7 @@ abstract interface class ApiClient {
 
   Future<RefreshStatus?> refresh({Duration? timeout});
   Future<RefreshStatus> refreshStatus();
+  Future<void> refreshPodcast(int podcastId, {Duration? timeout});
 
   Future<String> exportOpml({Duration? timeout});
 

@@ -837,7 +837,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
             ),
       actions: [
         HeaderIconButton(
-          icon: _refreshIcon,
+          icon: _refreshIcon(null),
           tooltip: withKeys(strings.refreshAll, 'F5'),
           onPressed: _refreshAll,
         ),
@@ -948,6 +948,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     final canRefresh =
         podcast?.subscribed == true ||
         (page == null && _section == LibrarySection.newEpisodes);
+    final podcastId = podcast?.id;
     return EinkHeader(
       page == null ? _section.label(context) : _title(context, page),
       onBack: onBack,
@@ -955,14 +956,14 @@ class _LibraryHomeState extends State<_LibraryHome> {
       expanded: expanded,
       // In the phone layout this header is the top of the window.
       titleBar: !_wide,
-      subtitle: canRefresh ? _refreshSubtitle(context, podcast) : null,
+      subtitle: canRefresh ? _refreshSubtitle(context, podcastId) : null,
       progress: canRefresh ? _refreshProgress : null,
       actions: [
         if (canRefresh)
           IconButton(
-            icon: _refreshIcon,
+            icon: _refreshIcon(podcastId),
             tooltip: strings.refresh,
-            onPressed: () => _refresh.request(podcastId: podcast?.id),
+            onPressed: () => _refresh.request(podcastId: podcastId),
           ),
         if (podcast != null)
           IconButton(
@@ -977,18 +978,18 @@ class _LibraryHomeState extends State<_LibraryHome> {
   double? get _refreshProgress =>
       _refresh.total > 0 ? _refresh.done / _refresh.total : null;
 
-  Widget get _refreshIcon => _refresh.running
+  Widget _refreshIcon(int? podcastId) => _refresh.runningFor(podcastId)
       ? ProgressRing(_refreshProgress ?? 0)
       : const Icon(Icons.refresh);
 
-  String? _refreshSubtitle(BuildContext context, Podcast? podcast) {
+  String? _refreshSubtitle(BuildContext context, int? podcastId) {
     final strings = context.strings;
-    if (_refresh.running) {
+    if (_refresh.runningFor(podcastId)) {
       return _refresh.total == 0
           ? strings.refreshing
           : strings.refreshProgress(_refresh.done, _refresh.total);
     }
-    final last = _refresh.lastLoadedFor(podcast?.id);
+    final last = _refresh.lastLoadedFor(podcastId);
     if (last == null) return null;
     return DateUtils.isSameDay(last.toLocal(), DateTime.now())
         ? strings.loadedAt(clockText(strings, last))
@@ -1198,7 +1199,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
             onPressed: () => _openPodcastSearch(id),
           ),
         if (podcast.subscribed && _refresh.failedFor(id))
-          EinkError(strings.refreshFailed, inset: true),
+          EinkError(strings.refreshPodcastFailed, inset: true),
         if (podcast.lastError?.isNotEmpty ?? false)
           Padding(
             padding: const EdgeInsets.all(8),

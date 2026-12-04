@@ -140,6 +140,7 @@
   },
   "refreshFailed": "Couldn't refresh the feeds. Try again.",
   "refreshFailedShort": "Refresh failed",
+  "refreshPodcastFailed": "Couldn't refresh the podcast. Try again.",
   "today": "Today",
   "yesterday": "Yesterday",
   "noDate": "No date",

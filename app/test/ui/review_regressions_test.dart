@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/services.dart';
 import 'package:easypodcast/core/sync.dart';
+import 'package:easypodcast/ui/account_pages.dart';
 import 'package:easypodcast/ui/app_root.dart';
 import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
@@ -155,12 +157,7 @@ void main() {
         expect(tester.widget<ProgressRing>(ring).progress, 0);
         expect(find.byIcon(Icons.refresh), findsNothing);
         await app.tap(find.byTooltip(l.refresh));
-        final gesture = await tester.startGesture(
-          tester.getCenter(find.byType(EpisodeList)),
-        );
-        await gesture.moveBy(const Offset(0, 25));
-        await gesture.moveBy(const Offset(0, 150));
-        await gesture.up();
+        await _pull(tester);
         expect(library.refreshes, 1);
 
         api.status = (running: true, done: 1, total: 3);
@@ -202,6 +199,8 @@ void main() {
         expect(ring, findsNothing);
         expect(find.byIcon(Icons.refresh), findsOneWidget);
 
+        await app.back();
+        await app.section(LibrarySection.newEpisodes);
         await app.tap(find.byTooltip(l.refresh));
         api.failStatus = true;
         await poll();
@@ -225,8 +224,8 @@ void main() {
     try {
       final before = sync.pulls;
       await refresh.request();
-      expect(refresh.running, isFalse);
-      expect(refresh.failed, isFalse);
+      expect(refresh.runningFor(null), isFalse);
+      expect(refresh.failedFor(null), isFalse);
       expect(library.refreshes, 1);
       expect(sync.pulls, before + 1);
     } finally {
@@ -240,11 +239,18 @@ void main() {
       tester,
     ) async {
       final library = _NoNewEpisodesLibrary();
-      final app = await _phone(tester, library: library);
+      final api = _RefreshApi(library);
+      final sync = _RefreshSync(api, library);
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: _withApi(api, sync: sync),
+      );
       final l = app.strings;
       try {
+        final isPodcast = section == LibrarySection.podcasts;
         await app.section(section);
-        if (section == LibrarySection.podcasts) {
+        if (isPodcast) {
           await app.scrollToRow(
             library.podcast(1)!.title,
             find.byType(PodcastList),
@@ -258,7 +264,8 @@ void main() {
         await tester.pump();
         // An e-ink screen can redraw for a frame that changes nothing.
         expect(tester.binding.hasScheduledFrame, isFalse);
-        expect(library.refreshes, 0);
+        expect(api.allRequests, 0);
+        expect(api.podcastRequests, isEmpty);
 
         final gesture = await tester.startGesture(tester.getCenter(list));
         await gesture.moveBy(const Offset(0, 25));
@@ -270,35 +277,376 @@ void main() {
           await gesture.moveBy(Offset(0, distance));
         }
         await tester.pump();
-        expect(library.refreshes, 0);
+        expect(api.allRequests, 0);
+        expect(api.podcastRequests, isEmpty);
+        expect(sync.pulls, 0);
         await gesture.up();
-        expect(library.refreshes, 1);
         await tester.pumpAndSettle();
+        expect(api.allRequests, isPodcast ? 0 : 1);
+        expect(api.podcastRequests, isPodcast ? [1] : isEmpty);
+        expect(api.polls, 0);
+        expect(sync.pulls, 1);
         expect(find.widgetWithText(EinkHeader, l.refreshing), findsNothing);
 
-        library.finishRefresh();
-        await tester.pumpAndSettle();
+        if (!isPodcast) {
+          library.finishRefresh();
+          await tester.pumpAndSettle();
+        }
         final updated = library.podcast(1)!.lastSuccessAt!;
         expect(
           find.widgetWithText(EinkHeader, l.loadedAt(clockText(l, updated))),
           findsOneWidget,
         );
-        expect(library.refreshes, 1);
       } finally {
         await app.finish();
       }
     });
   }
 
+  testWidgets(
+    'podcast refreshes can overlap each other and the all-feed pass',
+    (tester) async {
+      final library = _StaleFeedLibrary()..finishRefresh();
+      final first = Completer<void>();
+      final second = Completer<void>();
+      final api = _ProgressApi(library)
+        ..beforePodcastRefresh = (id) => (id == 1 ? first : second).future;
+      final sync = _RefreshSync(api, library);
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: _withApi(api, sync: sync),
+      );
+      final l = app.strings;
+      final header = find.byType(EinkHeader);
+      final ring = find.byType(ProgressRing);
+      final refresh = find.byTooltip(l.refresh);
+      final loaded = find.text(
+        l.loadedAt(clockText(l, library.podcast(1)!.lastSuccessAt!)),
+      );
+
+      Future<void> openPodcast(int id) =>
+          app.scrollToRow(library.podcast(id)!.title, find.byType(PodcastList));
+
+      void expectRefreshing() {
+        expect(find.text(l.refreshing), findsOneWidget);
+        expect(tester.widget<ProgressRing>(ring).progress, 0);
+        expect(tester.widget<EinkHeader>(header).progress, isNull);
+      }
+
+      try {
+        await app.section(LibrarySection.podcasts);
+        await openPodcast(1);
+        expect(loaded, findsOneWidget);
+        await _pull(tester);
+        expectRefreshing();
+        expect(loaded, findsNothing);
+        await _pull(tester);
+        await app.tap(refresh);
+        expect(api.podcastRequests, [1]);
+        expect(api.allRequests, 0);
+
+        await app.back();
+        await openPodcast(2);
+        expect(loaded, findsOneWidget);
+        expect(find.byIcon(Icons.refresh), findsOneWidget);
+        await app.tap(refresh);
+        expectRefreshing();
+        expect(api.podcastRequests, [1, 2]);
+        expect(api.allRequests, 0);
+        expect(api.polls, 0);
+        expect(sync.pulls, 0);
+
+        await app.back();
+        await app.section(LibrarySection.newEpisodes);
+        expect(loaded, findsOneWidget);
+        expect(find.byIcon(Icons.refresh), findsOneWidget);
+        await app.tap(refresh);
+        expect(api.allRequests, 1);
+        api.status = (running: true, done: 1, total: 3);
+        await tester.pump(const Duration(seconds: 2));
+        await app.section(LibrarySection.podcasts);
+        await openPodcast(3);
+        expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
+        expect(tester.widget<EinkHeader>(header).progress, 1 / 3);
+        await _pull(tester);
+        expect(api.podcastRequests, [1, 2]);
+
+        first.complete();
+        await tester.pumpAndSettle();
+        expect(sync.pulls, 1);
+        expect(find.text(l.refreshProgress(1, 3)), findsOneWidget);
+
+        api.status = (running: false, done: 0, total: 0);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(sync.pulls, 2);
+        expect(api.polls, 2);
+        await app.back();
+        await openPodcast(2);
+        expectRefreshing();
+        second.complete();
+        await tester.pumpAndSettle();
+        expect(sync.pulls, 3);
+        expect(find.text(l.refreshing), findsNothing);
+        expect(ring, findsNothing);
+        expect(find.byIcon(Icons.refresh), findsOneWidget);
+        expect(
+          find.text(
+            l.loadedAt(clockText(l, library.podcast(2)!.lastSuccessAt!)),
+          ),
+          findsOneWidget,
+        );
+        expect(api.podcastRequests, [1, 2]);
+        expect(api.allRequests, 1);
+        expect(api.polls, 2);
+      } finally {
+        await app.finish();
+      }
+    },
+  );
+
+  testWidgets(
+    'podcast refresh errors follow their page and clear when covered',
+    (tester) async {
+      final library = _StaleFeedLibrary();
+      final api = _ProgressApi(library)
+        ..beforePodcastRefresh = (_) async =>
+            throw ApiException(504, 'timeout');
+      final sync = _RefreshSync(api, library);
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: _withApi(api, sync: sync),
+      );
+      final l = app.strings;
+      final refresh = find.byTooltip(l.refresh);
+      final error = find.widgetWithText(EinkError, l.refreshPodcastFailed);
+      Future<void> openPodcast(int id) =>
+          app.scrollToRow(library.podcast(id)!.title, find.byType(PodcastList));
+
+      try {
+        await app.section(LibrarySection.podcasts);
+        await openPodcast(1);
+        await app.tap(refresh);
+        expect(error, findsOneWidget);
+        await app.back();
+        await openPodcast(2);
+        expect(error, findsNothing);
+        await app.tap(refresh);
+        expect(error, findsOneWidget);
+        expect(sync.pulls, 0);
+        expect(api.allRequests, 0);
+        expect(api.polls, 0);
+
+        await app.back();
+        await openPodcast(1);
+        expect(error, findsOneWidget);
+        final retry = Completer<void>();
+        api.beforePodcastRefresh = (_) => retry.future;
+        await app.tap(refresh);
+        expect(error, findsNothing);
+        await app.back();
+        await openPodcast(2);
+        expect(error, findsOneWidget);
+
+        await app.back();
+        await app.section(LibrarySection.newEpisodes);
+        expect(error, findsNothing);
+        expect(find.widgetWithText(EinkError, l.refreshFailed), findsNothing);
+        await app.tap(refresh);
+        await app.section(LibrarySection.podcasts);
+        await openPodcast(2);
+        expect(error, findsNothing);
+        retry.complete();
+        await tester.pumpAndSettle();
+        expect(sync.pulls, 1);
+      } finally {
+        await app.finish();
+      }
+    },
+  );
+
+  testWidgets('a podcast refresh waits for resume and notifies twice', (
+    tester,
+  ) async {
+    final library = _StaleFeedLibrary();
+    final reply = Completer<void>();
+    final api = _RefreshApi(library)
+      ..beforePodcastRefresh = (_) => reply.future;
+    final sync = _RefreshSync(api, library);
+    final app = await _phone(
+      tester,
+      library: library,
+      configure: _withApi(api, sync: sync),
+    );
+    final refresh = FeedRefresh(app.services);
+    var notifications = 0;
+    refresh.addListener(() => notifications++);
+    try {
+      final pending = refresh.request(podcastId: 1);
+      expect(refresh.runningFor(1), isTrue);
+      expect(refresh.runningFor(null), isFalse);
+      expect(notifications, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      reply.complete();
+      await tester.pump(const Duration(seconds: 4));
+      expect(sync.pulls, 0);
+      expect(notifications, 1);
+      expect(refresh.runningFor(1), isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await pending;
+      expect(sync.pulls, 1);
+      expect(notifications, 2);
+      expect(refresh.runningFor(1), isFalse);
+      expect(api.podcastRequests, [1]);
+      expect(api.polls, 0);
+    } finally {
+      refresh.dispose();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await app.finish();
+    }
+  });
+
+  for (final logout in [false, true]) {
+    testWidgets('${logout ? 'logout' : 'dispose'} ends both refreshes', (
+      tester,
+    ) async {
+      final library = _StaleFeedLibrary();
+      final reply = Completer<void>();
+      final api = _ProgressApi(library)
+        ..beforePodcastRefresh = (_) => reply.future;
+      final sync = _RefreshSync(api, library);
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: _withApi(api, sync: sync),
+      );
+      final l = app.strings;
+      var disposed = false;
+      try {
+        await app.section(LibrarySection.podcasts);
+        await app.scrollToRow(
+          library.podcast(1)!.title,
+          find.byType(PodcastList),
+        );
+        await app.tap(find.byTooltip(l.refresh));
+        await app.back();
+        await app.section(LibrarySection.newEpisodes);
+        await app.tap(find.byTooltip(l.refresh));
+        expect(api.podcastRequests, [1]);
+        expect(api.allRequests, 1);
+        expect(find.text(l.refreshing), findsOneWidget);
+
+        if (logout) {
+          await sync.logout();
+          await tester.pumpAndSettle();
+          expect(find.byType(LoginPage), findsOneWidget);
+          await app.login();
+          expect(find.byType(LoginPage), findsNothing);
+        } else {
+          await app.finish();
+          disposed = true;
+        }
+        reply.complete();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(sync.pulls, 0);
+        expect(api.polls, 0);
+        expect(tester.takeException(), isNull);
+      } finally {
+        if (!disposed) await app.finish();
+      }
+    });
+  }
+
+  for (final phase in [SyncPhase.error, SyncPhase.offline]) {
+    testWidgets('a podcast refresh reports ${phase.name} after sync', (
+      tester,
+    ) async {
+      final library = _StaleFeedLibrary();
+      final api = _RefreshApi(library);
+      final sync = _RefreshSync(api, library);
+      sync.afterPull = () {
+        (sync.status as ValueNotifier<SyncStatus>).value = SyncStatus(
+          phase: phase,
+        );
+      };
+      final app = await _phone(
+        tester,
+        library: library,
+        configure: _withApi(api, sync: sync),
+      );
+      final l = app.strings;
+      try {
+        await app.section(LibrarySection.podcasts);
+        await app.scrollToRow(
+          library.podcast(1)!.title,
+          find.byType(PodcastList),
+        );
+        await app.tap(find.byTooltip(l.refresh));
+        expect(
+          find.widgetWithText(EinkError, l.refreshPodcastFailed),
+          findsOneWidget,
+        );
+        expect(sync.pulls, 1);
+      } finally {
+        await app.finish();
+      }
+    });
+  }
+
+  testWidgets('a feed error is shown as feed status after a podcast refresh', (
+    tester,
+  ) async {
+    final library = _UnavailableFeedLibrary();
+    final api = _RefreshApi(library);
+    final sync = _RefreshSync(api, library)
+      ..afterPull = () => library.showError = true;
+    final app = await _phone(
+      tester,
+      library: library,
+      configure: _withApi(api, sync: sync),
+    );
+    final l = app.strings;
+    try {
+      await app.section(LibrarySection.podcasts);
+      await app.scrollToRow(
+        library.podcast(7)!.title,
+        find.byType(PodcastList),
+      );
+      expect(find.byType(FeedStatusText), findsNothing);
+      await app.tap(find.byTooltip(l.refresh));
+      expect(sync.pulls, 1);
+      expect(
+        find.widgetWithText(EinkError, l.refreshPodcastFailed),
+        findsNothing,
+      );
+      expect(
+        find.widgetWithText(
+          FeedStatusText,
+          '${l.feedUnavailable} ${library.podcast(7)!.lastError}',
+        ),
+        findsOneWidget,
+      );
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Linux headers can refresh and show a failed request', (
     tester,
   ) async {
     final library = _StaleFeedLibrary()..failRefresh = true;
+    final api = _RefreshApi(library)
+      ..beforePodcastRefresh = (_) async => throw ApiException(504, 'timeout');
     final app = await UiHarness.open(
       tester,
       size: dasungSize,
       desktopFont: font,
       library: library,
+      configure: _withApi(api),
     );
     final l = app.strings;
     final header = find.byType(DesktopHeader);
@@ -307,11 +655,7 @@ void main() {
       expect(tester.getSize(refreshAll).shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(refreshAll, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      expect(library.refreshes, 1);
-      await app.press(LogicalKeyboardKey.f5);
-      expect(library.refreshes, 2);
-      await app.press(LogicalKeyboardKey.keyR, control: true);
-      expect(library.refreshes, 3);
+      expect(api.allRequests, 1);
       expect(
         find.descendant(of: header, matching: find.text(l.refreshFailedShort)),
         findsOneWidget,
@@ -341,6 +685,11 @@ void main() {
         library.podcast(1)!.title,
         find.byType(PodcastList),
       );
+      await app.press(LogicalKeyboardKey.f5);
+      expect(api.allRequests, 2);
+      await app.press(LogicalKeyboardKey.keyR, control: true);
+      expect(api.allRequests, 3);
+      expect(api.podcastRequests, isEmpty);
       expect(find.widgetWithText(EinkError, l.refreshFailed), findsNothing);
       final refresh = find.descendant(
         of: find.byType(EinkHeader),
@@ -348,8 +697,13 @@ void main() {
       );
       await tester.tap(refresh, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      expect(library.refreshes, 4);
-      expect(find.widgetWithText(EinkError, l.refreshFailed), findsOneWidget);
+      expect(api.allRequests, 3);
+      expect(api.podcastRequests, [1]);
+      expect(api.polls, 0);
+      expect(
+        find.widgetWithText(EinkError, l.refreshPodcastFailed),
+        findsOneWidget,
+      );
     } finally {
       await app.finish();
     }
@@ -390,8 +744,17 @@ void main() {
             find.byType(PodcastList),
           );
           final podcastHeight = await height();
+          await app.back();
+          await app.section(LibrarySection.newEpisodes);
           await app.tap(find.byTooltip(l.refresh));
           await tester.pump(const Duration(seconds: 2));
+          expect(await height(), newHeight);
+          expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
+          await app.section(LibrarySection.podcasts);
+          await app.scrollToRow(
+            library.podcast(7)!.title,
+            find.byType(PodcastList),
+          );
           expect(await height(), podcastHeight);
           expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
           final bar = find.descendant(
@@ -407,16 +770,48 @@ void main() {
             tester.getSize(find.byType(ProgressRing)).height,
             closeTo(24 * textScale, 0.01),
           );
-          await app.back();
-          await app.section(LibrarySection.newEpisodes);
-          expect(await height(), newHeight);
-          expect(find.text(l.refreshProgress(123, 456)), findsOneWidget);
           expect(tester.takeException(), isNull);
         } finally {
           await app.finish();
         }
       },
     );
+
+    for (final locale in const [Locale('cs'), Locale('en')]) {
+      testWidgets(
+        'podcast refresh error fits at ${size.width} dp in ${locale.languageCode}',
+        (tester) async {
+          final library = _StaleFeedLibrary();
+          final api = _RefreshApi(library)
+            ..beforePodcastRefresh = (_) async =>
+                throw ApiException(504, 'timeout');
+          final app = await UiHarness.open(
+            tester,
+            size: size,
+            textScale: textScale,
+            locale: locale,
+            library: library,
+            configure: _withApi(api),
+          );
+          final l = app.strings;
+          try {
+            await app.section(LibrarySection.podcasts);
+            await app.scrollToRow(
+              library.podcast(1)!.title,
+              find.byType(PodcastList),
+            );
+            await app.tap(find.byTooltip(l.refresh));
+            final message = tester.renderObject<RenderParagraph>(
+              find.text(l.refreshPodcastFailed).hitTestable(),
+            );
+            expect(message.didExceedMaxLines, isFalse);
+            expect(tester.takeException(), isNull);
+          } finally {
+            await app.finish();
+          }
+        },
+      );
+    }
 
     testWidgets('header buttons grow with the text at ${size.width} dp', (
       tester,
@@ -752,6 +1147,16 @@ Future<UiHarness> _phone(
   AppServices Function(AppServices)? configure,
 }) => UiHarness.open(tester, library: library, configure: configure);
 
+Future<void> _pull(WidgetTester tester) async {
+  final gesture = await tester.startGesture(
+    tester.getCenter(find.byType(EpisodeList)),
+  );
+  await gesture.moveBy(const Offset(0, 25));
+  await gesture.moveBy(const Offset(0, 150));
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
 AppServices Function(AppServices) _withApi(
   ApiClient api, {
   SyncService? sync,
@@ -786,18 +1191,46 @@ class _RefreshSync extends DemoSyncService {
   _RefreshSync(super.api, super.library) : super(loggedIn: true);
 
   int pulls = 0;
+  VoidCallback? afterPull;
 
   @override
-  Future<void> syncNow() {
+  Future<void> syncNow() async {
     pulls++;
-    return super.syncNow();
+    await super.syncNow();
+    afterPull?.call();
   }
 }
 
-class _ProgressApi extends DemoApiClient {
+class _RefreshApi extends DemoApiClient {
+  _RefreshApi(super.library);
+  int allRequests = 0;
+  int polls = 0;
+  final podcastRequests = <int>[];
+  Future<void> Function(int)? beforePodcastRefresh;
+
+  @override
+  Future<RefreshStatus?> refresh({Duration? timeout}) {
+    allRequests++;
+    return super.refresh(timeout: timeout);
+  }
+
+  @override
+  Future<RefreshStatus> refreshStatus() {
+    polls++;
+    return super.refreshStatus();
+  }
+
+  @override
+  Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async {
+    podcastRequests.add(podcastId);
+    await beforePodcastRefresh?.call(podcastId);
+    await super.refreshPodcast(podcastId, timeout: timeout);
+  }
+}
+
+class _ProgressApi extends _RefreshApi {
   _ProgressApi(super.library);
   RefreshStatus status = (running: true, done: 0, total: 0);
-  int polls = 0;
   bool failStatus = false;
 
   @override
@@ -808,7 +1241,7 @@ class _ProgressApi extends DemoApiClient {
 
   @override
   Future<RefreshStatus> refreshStatus() async {
-    polls++;
+    await super.refreshStatus();
     if (failStatus) throw OfflineException();
     return status;
   }
@@ -830,6 +1263,21 @@ class _StaleFeedLibrary extends DemoLibrary {
 class _NoNewEpisodesLibrary extends _StaleFeedLibrary {
   @override
   List<Episode> newEpisodes({required DateTime since}) => const [];
+}
+
+class _UnavailableFeedLibrary extends DemoLibrary {
+  bool showError = false;
+
+  @override
+  Podcast? podcast(int id) {
+    final podcast = super.podcast(id);
+    return showError || podcast == null
+        ? podcast
+        : podcast.copyWith(lastSuccessAt: podcast.lastSuccessAt);
+  }
+
+  @override
+  void refreshPodcast(int podcastId) {}
 }
 
 class _UpdatedNotesLibrary extends DemoLibrary {

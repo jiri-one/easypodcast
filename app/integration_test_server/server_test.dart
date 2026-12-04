@@ -100,6 +100,27 @@ void main() {
       await api.unsubscribe(podcast.id);
     });
 
+    test('a podcast refresh reloads only the requested feed', () async {
+      await login();
+      final first = await api.subscribe(fixture('refresh-one'));
+      addTearDown(() => api.unsubscribe(first.id));
+      final second = await api.subscribe(fixture('refresh-other'));
+      addTearDown(() => api.unsubscribe(second.id));
+
+      await api.refreshPodcast(first.id);
+      final exchange = wire.last;
+      exchange.expectStatus(204);
+      expect(exchange.request.method, 'POST');
+      expect(exchange.request.url.path, '/api/podcasts/${first.id}/refresh');
+      expect(exchange.response.bodyBytes, isEmpty);
+      final podcasts = (await api.podcasts())!.value;
+      final refreshed = podcasts.singleWhere((item) => item.id == first.id);
+      final untouched = podcasts.singleWhere((item) => item.id == second.id);
+      expect(refreshed.lastSuccessAt!.isAfter(first.lastSuccessAt!), isTrue);
+      expect(untouched.lastSuccessAt, second.lastSuccessAt);
+      expect(await api.refreshStatus(), (running: false, done: 0, total: 0));
+    });
+
     test('subscribe, list ETags and 304, and episode description', () async {
       await login();
       final alreadySubscribed = (await api.podcasts())!.value.any(

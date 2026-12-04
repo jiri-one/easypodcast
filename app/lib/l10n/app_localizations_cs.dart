@@ -417,6 +417,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get refreshFailedShort => 'Obnovení selhalo';
 
   @override
+  String get refreshPodcastFailed =>
+      'Podcast se nepodařilo obnovit. Zkus to znovu.';
+
+  @override
   String get today => 'Dnes';
 
   @override

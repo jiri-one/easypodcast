@@ -51,6 +51,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/podcasts", a.authenticated(a.podcasts))
 	mux.HandleFunc("POST /api/podcasts", a.authenticated(a.subscribe))
 	mux.HandleFunc("DELETE /api/podcasts/{id}", a.authenticated(a.unsubscribe))
+	mux.HandleFunc("POST /api/podcasts/{id}/refresh", a.authenticated(a.refreshPodcast))
 	mux.HandleFunc("PUT /api/podcasts/{id}/new-episodes", a.authenticated(a.setShowInNewEpisodes))
 	mux.HandleFunc("DELETE /api/podcasts/{id}/new-episodes", a.authenticated(a.setShowInNewEpisodes))
 	mux.HandleFunc("GET /api/podcasts/{id}/episodes", a.authenticated(a.episodes))
@@ -98,6 +99,9 @@ func (a *api) authenticated(next apiCall) apiCall {
 			return
 		}
 		id, err := a.store.deviceID(r.Context(), token)
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			apiError(w, http.StatusUnauthorized, "valid bearer token required")
 			return
@@ -321,6 +325,33 @@ func (a *api) unsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) refreshPodcast(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), feedOperationTimeout)
+	defer cancel()
+	target, err := a.store.feedTarget(ctx, id, true)
+	var problem feedError
+	if err == nil {
+		problem, err = a.refresh.refresh(ctx, target)
+	}
+	switch {
+	case errors.Is(r.Context().Err(), context.Canceled):
+		return
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		apiError(w, http.StatusGatewayTimeout, "feed refresh timed out")
+	case err != nil:
+		storeError(w, r, err)
+	default:
+		if problem != "" {
+			logFeedRefreshFailure(id, problem)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (a *api) setShowInNewEpisodes(w http.ResponseWriter, r *http.Request) {

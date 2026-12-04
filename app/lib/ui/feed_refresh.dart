@@ -11,11 +11,10 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   final AppServices services;
-  bool running = false;
-  bool failed = false;
+  final _running = <int?>{};
+  final _failed = <int?>{};
   int done = 0;
   int total = 0;
-  int? _podcastId;
   bool _disposed = false;
   Timer? _poll;
   Completer<void>? _waiting;
@@ -35,41 +34,63 @@ class FeedRefresh extends ChangeNotifier with WidgetsBindingObserver {
     return latest;
   }
 
-  bool failedFor(int? podcastId) => failed && podcastId == _podcastId;
+  bool runningFor(int? podcastId) =>
+      _running.contains(null) || _running.contains(podcastId);
+
+  bool failedFor(int? podcastId) => _failed.contains(podcastId);
 
   Future<void> request({int? podcastId}) async {
-    if (running || _disposed) return;
-    running = true;
-    failed = false;
-    _podcastId = podcastId;
+    if (!_active || runningFor(podcastId)) return;
+    _running.add(podcastId);
+    if (podcastId == null) {
+      _failed.clear();
+    } else {
+      _failed.remove(podcastId);
+    }
     notifyListeners();
 
     try {
-      var status = await services.api.refresh();
-      while (status != null && status.running && _active) {
-        if ((status.done, status.total) != (done, total)) {
-          done = status.done;
-          total = status.total;
-          notifyListeners();
-        }
-        await _wait(const Duration(seconds: 2));
-        await _resumed?.future;
-        if (!_active) return;
-        status = await services.api.refreshStatus();
+      if (podcastId == null) {
+        await _refreshAll();
+      } else {
+        await services.api.refreshPodcast(podcastId);
       }
-      await _resumed?.future;
+      while (_resumed != null) {
+        await _resumed!.future;
+      }
       if (!_active) return;
       await services.sync.syncNow();
       if (!_active) return;
       final phase = services.sync.status.value.phase;
-      failed = phase == SyncPhase.error || phase == SyncPhase.offline;
+      if (phase == SyncPhase.error || phase == SyncPhase.offline) {
+        _failed.add(podcastId);
+      }
     } on Exception {
-      failed = _active;
+      if (_active) _failed.add(podcastId);
     } finally {
-      running = false;
-      done = 0;
-      total = 0;
+      _running.remove(podcastId);
+      if (podcastId == null) {
+        done = 0;
+        total = 0;
+      }
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    var status = await services.api.refresh();
+    while (status != null && status.running && _active) {
+      if ((status.done, status.total) != (done, total)) {
+        done = status.done;
+        total = status.total;
+        notifyListeners();
+      }
+      await _wait(const Duration(seconds: 2));
+      while (_resumed != null) {
+        await _resumed!.future;
+      }
+      if (!_active) return;
+      status = await services.api.refreshStatus();
     }
   }
 

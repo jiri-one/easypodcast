@@ -134,7 +134,7 @@ func TestEpisodeSearch(t *testing.T) {
 		FROM podcasts, generate_series(1, 101) n WHERE feed_url = 'https://fixture.invalid/other'`)
 	search(global, "zebra", []int64{dated, undated})
 
-	target, err := s.feedTarget(ctx, podcastID)
+	target, err := s.feedTarget(ctx, podcastID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

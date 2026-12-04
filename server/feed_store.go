@@ -71,9 +71,9 @@ func migrateFeedAliases(ctx context.Context, tx pgx.Tx) error {
 
 const feedTargetColumns = "id, feed_url, etag, last_modified, failures, fetch_generation"
 
-func (s store) feedTarget(ctx context.Context, id int64) (feedTarget, error) {
+func (s store) feedTarget(ctx context.Context, id int64, subscribedOnly bool) (feedTarget, error) {
 	var f feedTarget
-	err := s.db.QueryRow(ctx, "SELECT "+feedTargetColumns+" FROM podcasts WHERE id = $1", id).
+	err := s.db.QueryRow(ctx, "SELECT "+feedTargetColumns+" FROM podcasts WHERE id = $1 AND (NOT $2 OR subscribed)", id, subscribedOnly).
 		Scan(&f.ID, &f.URL, &f.ETag, &f.LastModified, &f.Failures, &f.Generation)
 	return f, err
 }

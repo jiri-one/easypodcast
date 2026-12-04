@@ -152,7 +152,7 @@ Derived values, the same everywhere:
 Base URL `https://easypodcast.jiri.one/api` in production, `http://localhost:8080/api` locally.
 JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 `Authorization: Bearer <token>`. Requests without a valid token get 401. Errors include
-`{"error": "<message>"}` with status 400, 401, 404, 409, 413, 422, 429, 500 or 502.
+`{"error": "<message>"}` with status 400, 401, 404, 409, 413, 422, 429, 500, 502 or 504.
 
 | Method and path | Request | Response |
 |---|---|---|
@@ -161,6 +161,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
 | `DELETE /api/podcasts/{id}` | – | 204, unsubscribes and keeps everything |
+| `POST /api/podcasts/{id}/refresh` | – | 204 when the attempt to fetch this subscribed podcast ends, including feed failures (see `last_error`). 400 for an invalid ID, 404 if missing or unsubscribed, 504 `feed refresh timed out` after 80 s. |
 | `PUT` or `DELETE /api/podcasts/{id}/new-episodes` | – | 204; PUT shows the podcast in New episodes, DELETE hides it (`show_in_new_episodes`). 404 for an unknown podcast |
 | `GET /api/podcasts/{id}/episodes` | – | 200 `[Episode]`, newest first; `ETag` |
 | `GET /api/podcasts/{id}/search` | `q` (at least two characters after trimming whitespace), optional `played=true` or `played=false` | 200 `{"episode_ids": [episode IDs]}` in episode list order, up to 200. Every whitespace-separated term must occur in the title or plain-text description, ignoring case and diacritics. `true` selects stored status `played`, `false` selects all other episodes, including those without state. Omit `played` to search all states. The filter applies before the limit. 400 for a missing or short query or an invalid `played` value, 404 for a missing podcast. |
@@ -217,16 +218,20 @@ gets 413.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
 - Feeds: each subscribed podcast is fetched every refresh interval with jitter, at most 4 at a
-  time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription requests.
+  time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription and
+  single-podcast refresh requests.
   Fetching and parsing share a 60-second budget. The decompressed size cap is 64 MiB, and only one
   response over 8 MiB is processed at a time. On errors the interval doubles up to 24 h. A permanent
   redirect updates `feed_url`. Items without an enclosure are skipped. Episodes are matched by
   GUID, without GUID by enclosure URL; changed fields are updated; episodes gone from the feed are
   marked `removed_from_feed`, never deleted. `episodes_version` changes with every change of the
   list. Feed order is stored per podcast to preserve the order of items with tied or missing dates.
-  Manual requests join any queued or running manual pass. Its status lives in memory. The total
-  is zero until the feeds are listed, and done counts finished attempts including failures and
-  skips. Both counts are zero when idle. Scheduled passes do not report progress.
+  A request to refresh all podcasts joins any queued or running manual pass. Its status lives in
+  memory. The total is zero until the feeds are listed, and done counts finished attempts including
+  failures and skips. Both counts are zero when idle. A request to refresh one podcast waits for
+  the same fetch attempt used by a scheduled pass, regardless of when the feed is due. Subscription
+  and single-podcast refresh requests have an overall 80-second limit. Only the manual pass over
+  all feeds reports progress.
 - Directory search: one GET per search to an iTunes-Search-compatible URL with `term`, `media=podcast`, `entity=podcast` and `limit=25` set and its other parameters (such as `country`) kept, through the feed HTTP client (public addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot), with an 8-second limit, a 1 MiB body limit and no caching. Items without a usable HTTP(S) feed URL or a title and repeated feed URLs are dropped. The search text is never logged.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.
