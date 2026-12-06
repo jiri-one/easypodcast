@@ -506,11 +506,11 @@ void main() {
       expect(notifications, 0);
       for (final state in [
         sample(fresh, 5000),
-        sample(fresh, 65000),
+        sample(fresh, 10000),
         sample(older, 125000),
         sample(older, 130000, duration: 500000),
-        sample(older, 30000, duration: 500000, status: EpisodeStatus.dismissed),
-        sample(older, 30000, duration: 500000),
+        sample(older, 9000, duration: 500000, status: EpisodeStatus.dismissed),
+        sample(older, 9000, duration: 500000),
       ]) {
         final before = notifications;
         server.push([state], null);

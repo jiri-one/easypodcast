@@ -13,6 +13,7 @@ class FakePlaybackEngine implements PlaybackEngine {
   double _speed = 1;
   Object? loadError;
   Object? seekError;
+  Future<void> Function(Duration)? beforeSeek;
   bool focusAvailable = true;
   void Function(Object, StackTrace)? _onError;
   int loadCalls = 0;
@@ -76,6 +77,7 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   Future<void> seek(Duration position) async {
     if (seekError case final error?) throw error;
+    if (beforeSeek case final wait?) await wait(position);
     _position = position;
     if (playing) _startedAt = now();
   }

@@ -66,9 +66,9 @@ Times are RFC 3339 strings in UTC with milliseconds, for example `2026-11-26T14:
 
 Derived values, the same everywhere:
 
-- **In progress** (rozposlouchaný): `status == ""` and `position_ms >= 60000`. Sorted by
+- **In progress** (rozposlouchaný): `status == ""` and `position_ms >= 10000`. Sorted by
   `updated_at`, newest first.
-- **New state** (`EpisodeState.isNew`): no state, or `status == ""` and `position_ms < 60000`.
+- **New state** (`EpisodeState.isNew`): no state, or `status == ""` and `position_ms < 10000`.
   The app labels this state **new** (nový) for episodes published within the New episodes window
   of 30 days, and **unplayed** (nepřehraný) for older or undated episodes.
 - **Played** and **dismissed**: the status says so. Only `played` counts into `played_count`.
@@ -92,11 +92,12 @@ Derived values, the same everywhere:
    and retries them.
 5. The client sends its pending changes (the latest state per episode, the latest queue) as soon as
    it can: on every pause including automatic ones (headphones unplugged, call, audio focus loss),
-   on seek and skip, on completion, on any status or queue change, every 30 s while playing, and
-   when the app goes to the background or closes. When sending fails (no network, timeout, 5xx)
-   it keeps them and retries with backoff (5 s doubling to 5 min) for as long as the process
-   lives, also in the background, and whenever the app starts or comes to the foreground. Before
-   a regular pull, the client always sends what is pending.
+   on seek and skip, on completion, on any status or queue change, once when playback crosses the
+   In progress threshold, every 30 s while playing, and when the app goes to the background or
+   closes. When sending fails (no network, timeout, 5xx) it keeps them and retries with backoff
+   (5 s doubling to 5 min) for as long as the process lives, also in the background, and whenever
+   the app starts or comes to the foreground. Before a regular pull, the client always sends what
+   is pending.
 6. The client fetches `GET /api/state` at start, when it comes to the foreground, after a successful
    send that followed an offline period, and every 15 minutes while in the foreground. It applies
    remote records with the same rule as the server (newer `updated_at` wins), except for the
@@ -306,8 +307,10 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
   required DownloadService downloads, required Settings settings})`. The player plays the local file
   when `downloads.localFileOf(id)` is set, otherwise the enclosure URL; it calls
   `sync.freshStateBeforePlay`, then `library.prepareForPlayback`, reports through
-  `library.recordPosition` and `library.markCompleted`, and tells `sync.setPlayingEpisode`. The
-  download service listens to `library.finishedEpisodes` and deletes those files when
+  `library.recordPosition` and `library.markCompleted`, and tells `sync.setPlayingEpisode`. While
+  a seek is in flight, skips add to its target and an absolute seek replaces it. The player shows
+  each target as it changes and records the last one once the engine settles on it. The download
+  service listens to `library.finishedEpisodes` and deletes those files when
   `settings.deleteAfterPlayed` is on (dismissed episodes always).
 - WP-U: `EasyPodcastApp` plus `lib/ui/demo/demo_main.dart`, an entry point with fake services and
   invented content, so the UI runs without a server: `flutter run -d linux -t lib/ui/demo/demo_main.dart`.

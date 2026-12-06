@@ -160,7 +160,7 @@ void main() {
       final queuedBefore = lib().queueState;
       await lib().dismiss(episodes[3]);
       final dismissed = lib().stateOf(episodes[3]);
-      await lib().recordPosition(episodes[4], const Duration(seconds: 59));
+      await lib().recordPosition(episodes[4], const Duration(seconds: 9));
       await tick();
       finished.clear();
       await lib().dismissOlder(episodes[5]);
@@ -243,25 +243,24 @@ void main() {
     },
   );
 
-  test('the in-progress threshold is 60 s', () async {
-    final id = episodes[1];
-    await lib().recordPosition(
-      episodes[0],
-      const Duration(milliseconds: 59999),
-    );
+  test('small changes across the 10 s threshold are saved and sent', () async {
+    final id = episodes.first;
+    await lib().recordPosition(id, const Duration(milliseconds: 9999));
     expect(lib().inProgress, isEmpty);
-    expect(
-      lib().newEpisodes(since: oldestTime).map((e) => e.id),
-      contains(episodes[0]),
-    );
+    expect(lib().newEpisodes(since: oldestTime).map((e) => e.id), contains(id));
 
-    await tick();
-    await lib().recordPosition(id, const Duration(milliseconds: 60000));
+    await lib().recordPosition(id, const Duration(seconds: 10));
     expect(lib().inProgress.map((e) => e.id), [id]);
     expect(
       lib().newEpisodes(since: oldestTime).map((e) => e.id),
       isNot(contains(id)),
     );
+    await device.sync.whenIdle();
+    expect(server.states[id]?.positionMs, 10000);
+
+    await lib().recordPosition(id, const Duration(milliseconds: 9999));
+    expect(lib().inProgress, isEmpty);
+    expect(lib().stateOf(id).isNew, isTrue);
   });
 
   test('a stalled position keeps its timestamp through pauses and small decoder corrections', () async {
@@ -309,11 +308,11 @@ void main() {
     device.sync.setPlayingEpisode(id);
     var changes = 0;
     library.addListener(() => changes++);
-    await library.recordPosition(id, const Duration(seconds: 30));
+    await library.recordPosition(id, const Duration(seconds: 5));
     expect(changes, 1);
-    await library.recordPosition(id, const Duration(seconds: 40));
+    await library.recordPosition(id, const Duration(seconds: 8));
     expect(changes, 1);
-    await library.recordPosition(id, const Duration(minutes: 1));
+    await library.recordPosition(id, const Duration(seconds: 10));
     final order = library.inProgress;
     expect(changes, 2);
     await library.recordPosition(id, const Duration(minutes: 2));
@@ -352,11 +351,11 @@ void main() {
   });
 
   test(
-    'cold resume includes sub-minute progress on unsubscribed podcasts',
+    'cold resume includes progress below 10 s on unsubscribed podcasts',
     () async {
       await lib().recordPosition(episodes[0], const Duration(minutes: 2));
       await tick();
-      await lib().recordPosition(episodes[1], const Duration(seconds: 15));
+      await lib().recordPosition(episodes[1], const Duration(seconds: 5));
       await lib().unsubscribe(1);
       expect(lib().podcasts, isEmpty);
       expect(lib().recentUnfinishedEpisode?.id, episodes[1]);

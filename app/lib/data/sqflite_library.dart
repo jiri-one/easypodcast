@@ -341,8 +341,9 @@ class SqfliteLibrary extends Library {
     if (!_canRecord(episodeId, updatedAt)) return;
     final positionMs = position.isNegative ? 0 : position.inMilliseconds;
     final previous = stateOf(episodeId);
-    if ((previous.positionMs - positionMs).abs() <=
-        samePositionTolerance.inMilliseconds) {
+    if (previous.isInProgress == (positionMs >= inProgressThresholdMs) &&
+        (previous.positionMs - positionMs).abs() <=
+            samePositionTolerance.inMilliseconds) {
       return;
     }
     final state = _state(

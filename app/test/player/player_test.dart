@@ -262,6 +262,189 @@ void main() {
     expect(calls, ['refresh:1', 'play', 'playing:1']);
   });
 
+  testWidgets('quick skips move the shown target and only save the last one', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_second.id);
+    engine.position = const Duration(seconds: 90);
+    final release = Completer<void>();
+    engine.onSeek = (_) => release.future;
+    const back = Duration(seconds: -15);
+    calls.clear();
+
+    final first = player.seekBy(back);
+    await tester.pump();
+    expect(player.position.value, const Duration(seconds: 75));
+    final second = player.seekBy(back);
+    expect(player.position.value, const Duration(seconds: 60));
+    final third = player.seekBy(back);
+    expect(player.position.value, const Duration(seconds: 45));
+
+    await tester.pump(const Duration(seconds: 1));
+    player.didChangeLocales(null);
+    expect(player.position.value, const Duration(seconds: 45));
+    expect(calls, ['seek:75000']);
+
+    release.complete();
+    await Future.wait([first, second, third]);
+    expect(calls, ['seek:75000', 'seek:45000', 'record:2:45000']);
+    expect(library.pendingSendRequests, 1);
+  });
+
+  testWidgets('an absolute seek replaces the target of an open seek', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_second.id);
+    final firstSeek = Completer<void>();
+    final secondSeek = Completer<void>();
+    engine.onSeek = (target) => switch (target.inSeconds) {
+      30 => firstSeek.future,
+      55 => secondSeek.future,
+      _ => null,
+    };
+    calls.clear();
+
+    final first = player.seekBy(const Duration(seconds: 30));
+    await tester.pump();
+    final replacement = player.seekTo(const Duration(seconds: 70));
+    expect(player.position.value, const Duration(seconds: 70));
+    final skip = handler.skipToPrevious();
+    expect(player.position.value, const Duration(seconds: 55));
+
+    firstSeek.complete();
+    await tester.pump();
+    expect(calls, ['seek:30000', 'seek:55000']);
+    final later = player.seekBy(const Duration(seconds: 30));
+    expect(player.position.value, const Duration(seconds: 85));
+    secondSeek.complete();
+    await Future.wait([first, replacement, skip, later]);
+    expect(calls, ['seek:30000', 'seek:55000', 'seek:85000', 'record:2:85000']);
+  });
+
+  testWidgets('each quick skip clamps the target before the next press', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_second.id);
+    engine.position = const Duration(seconds: 20);
+    final release = Completer<void>();
+    engine.onSeek = (_) => release.future;
+    const back = Duration(seconds: -15);
+    calls.clear();
+
+    final first = player.seekBy(back);
+    await tester.pump();
+    expect(player.position.value, const Duration(seconds: 5));
+    final second = player.seekBy(back);
+    expect(player.position.value, Duration.zero);
+    final third = player.seekBy(back);
+    expect(player.position.value, Duration.zero);
+    final forward = player.seekBy(const Duration(seconds: 30));
+    expect(player.position.value, const Duration(seconds: 30));
+
+    release.complete();
+    await Future.wait([first, second, third, forward]);
+    expect(calls, ['seek:5000', 'seek:30000', 'record:2:30000']);
+  });
+
+  testWidgets(
+    'a skip requested during a resume check uses the remote position',
+    (tester) async {
+      openPlayer();
+      await player.play(_second.id);
+      await player.pause();
+      await tester.pump(const Duration(seconds: 31));
+      final check = Completer<void>();
+      sync.onRefresh = (id) async {
+        await check.future;
+        library.change(id, position: const Duration(seconds: 95));
+      };
+      calls.clear();
+
+      final resume = player.resume();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(player.checkingPosition, _second.id);
+      final skip = player.seekBy(const Duration(seconds: -15));
+      expect(player.position.value, Duration.zero);
+      expect(calls, ['refresh:2']);
+
+      check.complete();
+      await Future.wait([resume, skip]);
+      expect(calls, [
+        'refresh:2',
+        'seek:95000',
+        'play',
+        'playing:2',
+        'seek:80000',
+        'record:2:80000',
+      ]);
+    },
+  );
+
+  testWidgets('a skip queued during a switch leaves the new episode alone', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_first.id);
+    final check = Completer<void>();
+    sync.onRefresh = (_) => check.future;
+
+    final play = player.play(_second.id);
+    await tester.pump();
+    expect(calls.last, 'refresh:2');
+    expect(player.current, _first);
+    final skip = player.seekBy(const Duration(seconds: 30));
+    calls.clear();
+
+    check.complete();
+    await Future.wait([play, skip]);
+    expect(calls, ['load', 'play', 'playing:2']);
+    expect(player.current, _second);
+    expect(player.position.value, Duration.zero);
+  });
+
+  for (final (episode, startInProgress) in [(_second, false), (_first, true)]) {
+    testWidgets(
+      'reports the progress threshold once (already started: $startInProgress)',
+      (tester) async {
+        openPlayer();
+        await player.play(episode.id);
+        calls.clear();
+
+        engine.position = Duration(
+          milliseconds: startInProgress ? 19999 : 9999,
+        );
+        await tester.pump(const Duration(seconds: 9));
+        expect(library.inProgress.contains(episode), startInProgress);
+        expect(calls, isEmpty);
+
+        engine.position = Duration(seconds: startInProgress ? 20 : 10);
+        await tester.pump(const Duration(seconds: 1));
+        expect(library.inProgress, contains(episode));
+        final thresholdReport = startInProgress
+            ? <String>[]
+            : ['record:2:10000'];
+        expect(calls, thresholdReport);
+        expect(library.pendingSendRequests, startInProgress ? 0 : 1);
+
+        engine.position = Duration(seconds: startInProgress ? 39 : 29);
+        await tester.pump(const Duration(seconds: 19));
+        expect(calls, thresholdReport);
+
+        final periodicPosition = startInProgress ? 40000 : 30000;
+        engine.position = Duration(milliseconds: periodicPosition);
+        await tester.pump(const Duration(seconds: 1));
+        expect(calls, [
+          ...thresholdReport,
+          'record:${episode.id}:$periodicPosition',
+        ]);
+      },
+    );
+  }
+
   testWidgets('position reports carry only a positive engine duration', (
     _,
   ) async {
@@ -606,20 +789,26 @@ void main() {
   });
 
   testWidgets(
-    'retry after a stream failure during a seek reports the requested position',
+    'retry after a stream failure during a seek keeps the latest target',
     (tester) async {
       openPlayer();
-      const target = Duration(minutes: 2);
+      const target = Duration(minutes: 2, seconds: 30);
       library.change(2, position: const Duration(seconds: 64));
       await player.play(2);
       final checkpoint = library.stateOf(2);
-      engine.onSeek = (_) {
+      final fail = Completer<void>();
+      engine.onSeek = (_) async {
+        await fail.future;
         engine.processingState = ProcessingState.idle;
         engine.events.add(null);
         throw OfflineException();
       };
 
-      await player.seekTo(target);
+      final first = player.seekTo(const Duration(minutes: 2));
+      await tester.pump();
+      final moved = player.seekBy(const Duration(seconds: 30));
+      fail.complete();
+      await Future.wait([first, moved]);
       await player.reportBeforeBackground();
       expect(
         player.lastPlaybackError?.reason,
@@ -801,26 +990,25 @@ void main() {
     },
   );
 
-  testWidgets(
-    'cold Recent and empty search share the newest sub-minute candidate',
-    (_) async {
-      openPlayer();
-      library.change(2, position: const Duration(minutes: 2));
-      library.change(3, position: const Duration(seconds: 12));
-      final recent = await handler.getChildren(AudioService.recentRootId);
-      expect(recent.single.id, 'episode:3');
-      await handler.prepare();
-      await handler.prepareFromMediaId(recent.single.id);
-      expect(calls, isEmpty);
-      expect(player.current, isNull);
-      sync.onRefresh = (id) =>
-          library.change(id, position: const Duration(seconds: 42));
-      await handler.playFromSearch(' ');
-      expect(player.current, _third);
-      expect(engine.position, const Duration(seconds: 42));
-      expect(calls.first, 'refresh:3');
-    },
-  );
+  testWidgets('cold Recent and empty search can pick a position below 10 s', (
+    _,
+  ) async {
+    openPlayer();
+    library.change(2, position: const Duration(minutes: 2));
+    library.change(3, position: const Duration(seconds: 5));
+    final recent = await handler.getChildren(AudioService.recentRootId);
+    expect(recent.single.id, 'episode:3');
+    await handler.prepare();
+    await handler.prepareFromMediaId(recent.single.id);
+    expect(calls, isEmpty);
+    expect(player.current, isNull);
+    sync.onRefresh = (id) =>
+        library.change(id, position: const Duration(seconds: 42));
+    await handler.playFromSearch(' ');
+    expect(player.current, _third);
+    expect(engine.position, const Duration(seconds: 42));
+    expect(calls.first, 'refresh:3');
+  });
 
   testWidgets('a cold headset play falls back to the eligible queue head', (
     _,
@@ -838,7 +1026,7 @@ void main() {
     'voice play by podcast title prefers unfinished over newer new episodes',
     (_) async {
       openPlayer();
-      library.change(2, position: const Duration(seconds: 15));
+      library.change(2, position: const Duration(seconds: 5));
       await handler.playFromSearch(' NOTES  FÍELD ');
       expect(player.current, _second);
       expect(calls.first, 'refresh:2');
@@ -1005,8 +1193,9 @@ void main() {
           'content://covers/${episode?.id ?? 'podcast-${podcast!.id}'}',
         ),
       );
+      library.change(1, position: const Duration(milliseconds: 9999));
       library.change(2, position: const Duration(seconds: 90));
-      library.change(3, position: const Duration(minutes: 5));
+      library.change(3, position: const Duration(seconds: 10));
       const started = {
         'android.media.extra.PLAYBACK_STATUS': 1,
         'androidx.media.MediaItem.Extras.COMPLETION_PERCENTAGE': 0.75,
@@ -1441,7 +1630,7 @@ void main() {
 
     for (final remoteWins in [false, true]) {
       test(
-        'a paused seek keeps its target and respects a ${remoteWins ? 'later' : 'prior'} remote edit',
+        'a paused seek uses the last move time against a ${remoteWins ? 'later' : 'prior'} remote edit',
         () async {
           final id = ids.first;
           await activePlayer.play(id);
@@ -1459,7 +1648,6 @@ void main() {
 
           if (!remoteWins) await editRemotely();
           clock.advance(const Duration(seconds: 1));
-          final issuedAt = clock.now;
           final seeking = Completer<void>();
           final release = Completer<void>();
           const target = Duration(minutes: 20);
@@ -1470,8 +1658,13 @@ void main() {
             decoder.position = const Duration(minutes: 21);
           };
           final seek = activePlayer.seekTo(target);
+          late final DateTime issuedAt;
+          Future<void>? skip;
           try {
             await seeking.future;
+            clock.advance(const Duration(seconds: 1));
+            issuedAt = clock.now;
+            skip = activePlayer.seekBy(const Duration(seconds: 30));
             if (remoteWins) await editRemotely();
             await local.sync.syncNow();
             expect(local.library.stateOf(id).positionMs, 2100000);
@@ -1479,13 +1672,14 @@ void main() {
           } finally {
             release.complete();
             await seek;
+            await skip;
           }
           await local.sync.whenIdle();
           expect(
             local.library.stateOf(id).positionMs,
-            remoteWins ? 2100000 : 1200000,
+            remoteWins ? 2100000 : 1230000,
           );
-          expect(server.states[id]?.positionMs, remoteWins ? 2100000 : 1200000);
+          expect(server.states[id]?.positionMs, remoteWins ? 2100000 : 1230000);
           if (!remoteWins) expect(server.states[id]?.updatedAt, issuedAt);
         },
       );
@@ -1639,6 +1833,7 @@ class _Library extends Library {
   final List<String> calls;
   final completed = <int>[];
   final reportedDurations = <Duration?>[];
+  int pendingSendRequests = 0;
   final _states = <int, EpisodeState>{};
   final queued = [_first, _second];
   List<Episode> podcastEpisodes = [_third, _second, _first];
@@ -1720,6 +1915,9 @@ class _Library extends Library {
       change(id, position: position);
     }
   }
+
+  @override
+  void requestPendingSend() => pendingSendRequests++;
 
   @override
   Future<void> markCompleted(int id) async {

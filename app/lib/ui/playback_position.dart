@@ -137,10 +137,8 @@ class PlaybackTimeline extends StatefulWidget {
 class _PlaybackTimelineState extends State<PlaybackTimeline> {
   static const _trackInset = 9.0;
   Duration? _preview;
-  bool _seeking = false;
 
   void _drag(double x, double width, Duration duration) {
-    if (_seeking) return;
     final fraction = ((x - _trackInset) / math.max(1, width - 2 * _trackInset))
         .clamp(0.0, 1.0);
     final target = Duration(
@@ -150,22 +148,18 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
   }
 
   void _cancel() {
-    if (!_seeking && _preview != null) setState(() => _preview = null);
+    if (_preview != null) setState(() => _preview = null);
   }
 
-  Future<void> _seek() async {
+  void _seek() {
     final target = _preview;
-    if (target == null || _seeking) return;
-    setState(() => _seeking = true);
-    try {
-      await widget.playback.seekTo(widget.episode.id, target);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _preview = null;
-          _seeking = false;
-        });
-      }
+    _cancel();
+    final playback = widget.playback;
+    final id = widget.episode.id;
+    if (target != null) {
+      unawaited(playback.seekTo(id, target));
+    } else if (!playback.canSeek(id)) {
+      playback.showSeekUnavailable();
     }
   }
 
@@ -230,14 +224,7 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
                             move(details.localPosition);
                         recognizer.onUpdate = (details) =>
                             move(details.localPosition);
-                        recognizer.onEnd = (_) {
-                          if (canSeek) {
-                            unawaited(_seek());
-                          } else {
-                            _cancel();
-                            widget.playback.showSeekUnavailable();
-                          }
-                        };
+                        recognizer.onEnd = (_) => _seek();
                         recognizer.onCancel = _cancel;
                       },
                     ),

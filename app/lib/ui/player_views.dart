@@ -202,7 +202,11 @@ class PlayerPage extends StatelessWidget {
       return PageList(
         children: [
           PlaybackProblem(playback: playback),
-          if (playback.seekUnavailable) PageMessage(strings.seekUnavailable),
+          if (playback.seekUnavailable)
+            Semantics(
+              liveRegion: true,
+              child: PageMessage(strings.seekUnavailable),
+            ),
           PageMessage(strings.noPlayback),
         ],
       );
@@ -308,11 +312,6 @@ class PlayerPage extends StatelessWidget {
             ),
           ],
         ),
-        if (playback.seekUnavailable)
-          Semantics(
-            liveRegion: true,
-            child: Text(strings.seekUnavailable, style: detailStyle),
-          ),
         if (settings.showSpeedAndSleep)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,27 +349,40 @@ class PlayerPage extends StatelessWidget {
           ),
       ],
     );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: LayoutBuilder(
-        builder: (context, bounds) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (covers.isNotEmpty)
-              Flexible(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  heightFactor: 1,
-                  child: CoverArt(urls: covers, bottomGap: 8),
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: LayoutBuilder(
+            builder: (context, bounds) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (covers.isNotEmpty)
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: 1,
+                      child: CoverArt(urls: covers, bottomGap: 8),
+                    ),
+                  ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: bounds.maxHeight),
+                  child: SingleChildScrollView(child: controls),
                 ),
-              ),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: bounds.maxHeight),
-              child: SingleChildScrollView(child: controls),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        if (playback.seekUnavailable)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: EinkError(strings.seekUnavailable, inset: true),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -565,8 +577,11 @@ class DesktopPlayer extends StatelessWidget {
         : services.library.podcast(episode.podcastId);
     final scaler = MediaQuery.textScalerOf(context);
     final covers = coverUrls(episode, podcast);
+    final seekUnavailable = playback.seekUnavailable;
     final status = episode == null
         ? null
+        : seekUnavailable
+        ? strings.seekUnavailable
         : _waitingText(strings, playback, episode);
     Widget button(
       String label,
@@ -644,13 +659,16 @@ class DesktopPlayer extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (status ?? podcast?.title case final String line)
-                        Text(
-                          line,
+                      Semantics(
+                        container: seekUnavailable,
+                        liveRegion: seekUnavailable,
+                        child: Text(
+                          status ?? podcast?.title ?? '',
                           style: detailStyle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -676,11 +694,6 @@ class DesktopPlayer extends StatelessWidget {
                 playback: playback,
                 episode: episode,
                 inline: true,
-              ),
-            if (playback.seekUnavailable)
-              Semantics(
-                liveRegion: true,
-                child: Text(strings.seekUnavailable, style: detailStyle),
               ),
             Row(
               spacing: 8,

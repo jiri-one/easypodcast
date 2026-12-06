@@ -6,6 +6,7 @@ import 'package:easypodcast/ui/episode_text.dart';
 import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/playback_position.dart';
 import 'package:easypodcast/ui/player_views.dart';
+import 'package:easypodcast/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -276,12 +277,17 @@ void main() {
       final player = app.services.player;
       try {
         await app.mini(app.episode(101));
+        await tester.pump(doubleTapGuard);
         final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
         final drag = await tester.startGesture(track.center);
         await drag.moveBy(const Offset(70, 0));
         await drag.up();
         await tester.pumpAndSettle();
         expect(find.text(l.seekUnavailable), findsOneWidget);
+        expect(
+          find.widgetWithText(EinkError, l.seekUnavailable),
+          findsOneWidget,
+        );
         expect(player.current, isNull);
         expect(app.services.library.stateOf(101).positionMs, 32 * 60 * 1000);
 
@@ -291,31 +297,221 @@ void main() {
         await tester.pumpAndSettle();
         await app.tapText(l.skipBackValue(15));
         expect(find.text(l.seekUnavailable), findsOneWidget);
+        final title = find.descendant(
+          of: find.byType(PlayerPage),
+          matching: find.widgetWithText(UnderlinedText, app.episode(101)),
+        );
+        expect(
+          tester
+              .getRect(find.text(l.seekUnavailable))
+              .overlaps(tester.getRect(title)),
+          isTrue,
+        );
+        await app.tap(title);
+        expect(
+          find.widgetWithText(EpisodePage, app.episode(101)),
+          findsOneWidget,
+        );
       } finally {
         await app.finish();
       }
     },
   );
 
-  testWidgets('a drag that ends while buffering leaves no preview behind', (
+  testWidgets('a drag that ends while buffering applies its seek', (
     tester,
   ) async {
     final app = await UiHarness.open(tester, size: const Size(392, 785));
     final position = find.byKey(PlaybackTimeline.positionKey);
+    final release = Completer<void>();
     try {
-      await app.mini(app.strings.play);
-      await app.mini(app.episode(101));
+      await _start(app);
+      await tester.pump(doubleTapGuard);
+      app.engine.beforeSeek = (_) => release.future;
+      final original = tester.widget<Text>(position).data;
       final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
       final drag = await tester.startGesture(track.center);
       await drag.moveBy(const Offset(70, 0));
       await tester.pump();
-      expect(tester.widget<Text>(position).data, isNot('32:00'));
+      final preview = tester.widget<Text>(position).data;
+      expect(preview, isNot(original));
       app.engine.buffer();
       await tester.pump();
       await drag.up();
       await tester.pump();
-      expect(find.text(app.strings.seekUnavailable), findsOneWidget);
-      expect(tester.widget<Text>(position).data, '32:00');
+      expect(find.text(app.strings.seekUnavailable), findsNothing);
+      expect(tester.widget<Text>(position).data, preview);
+
+      final expected =
+          app.services.player.position.value - const Duration(seconds: 15);
+      await tester.tap(
+        find.widgetWithText(TextButton, app.strings.skipBackValue(15)),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<Text>(position).data,
+        positionText(expected, padMinutes: true),
+      );
+
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(app.engine.position, expected);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await app.finish();
+    }
+  });
+
+  testWidgets('quick phone skips show each target while the engine buffers', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(tester, size: const Size(392, 785));
+    final release = Completer<void>();
+    final positions = <Duration>[];
+    try {
+      await _start(app);
+      await tester.pump(doubleTapGuard);
+      app.engine.beforeSeek = (target) async {
+        positions.add(target);
+        app.engine.buffer();
+        await release.future;
+      };
+      final skip = find.widgetWithText(
+        TextButton,
+        app.strings.skipBackValue(15),
+      );
+      final clock = find.byKey(PlaybackTimeline.positionKey);
+      final start = app.engine.position;
+      for (var press = 1; press <= 3; press++) {
+        await tester.tap(skip);
+        await tester.pump();
+        final target = start - Duration(seconds: 15 * press);
+        expect(app.services.player.isBuffering, isTrue);
+        expect(find.text(app.strings.seekUnavailable), findsNothing);
+        expect(
+          tester.widget<Text>(clock).data,
+          positionText(target, padMinutes: true),
+        );
+      }
+      expect(positions, [start - const Duration(seconds: 15)]);
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(positions, [
+        start - const Duration(seconds: 15),
+        start - const Duration(seconds: 45),
+      ]);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await app.finish();
+    }
+  });
+
+  for (final (phone, size, scale) in [
+    ('HiBreak', const Size(392, 785), 1.8),
+    ('Palma', palmaSize, palmaTextScale),
+  ]) {
+    for (final language in ['cs', 'en']) {
+      testWidgets('the seek notice overlays the $phone player ($language)', (
+        tester,
+      ) async {
+        final app = await UiHarness.open(
+          tester,
+          size: size,
+          textScale: scale,
+          locale: Locale(language),
+          playerCover: true,
+        );
+        try {
+          await app.mini(app.episode(101));
+          await tester.pump(doubleTapGuard);
+          final cover = find.byType(ColorFiltered);
+          final skip = find.widgetWithText(
+            TextButton,
+            app.strings.skipBackValue(15),
+          );
+          final notice = find.widgetWithText(
+            EinkError,
+            app.strings.seekUnavailable,
+          );
+          List<Rect> rects() => [
+            tester.getRect(cover),
+            tester.getRect(find.byKey(PlaybackTimeline.trackKey)),
+            tester.getRect(skip),
+            tester.getRect(
+              find.descendant(
+                of: find.byType(PlayerPage),
+                matching: find.byType(FilledButton),
+              ),
+            ),
+            tester.getRect(
+              find.widgetWithText(TextButton, app.strings.skipForwardValue(30)),
+            ),
+          ];
+          final original = rects();
+
+          await tester.tap(skip);
+          await tester.pump();
+          expect(app.services.player.current, isNull);
+          expect(notice, findsOneWidget);
+          expect(tester.getRect(notice).overlaps(original.first), isTrue);
+          expect(rects(), original);
+          expect(tester.takeException(), isNull);
+
+          await tester.pump(const Duration(seconds: 3));
+          await tester.tap(skip);
+          await tester.pump(const Duration(milliseconds: 3999));
+          expect(notice, findsOneWidget);
+          expect(rects(), original);
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(notice, findsNothing);
+          expect(rects(), original);
+        } finally {
+          await app.finish();
+        }
+      });
+    }
+  }
+
+  testWidgets('the PC seek notice replaces the second heading line', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(
+      tester,
+      size: dasungSize,
+      desktopFont: font,
+      playerCover: true,
+    );
+    final l = app.strings;
+    final bar = find.byType(DesktopPlayer);
+    Finder inBar(Finder finder) => find.descendant(of: bar, matching: finder);
+    final skip = inBar(find.widgetWithText(EinkButton, l.skipBackValue(15)));
+    final podcast = inBar(find.text(app.services.library.podcast(1)!.title));
+    final notice = inBar(find.text(l.seekUnavailable));
+    List<Rect> rects() => [
+      tester.getRect(bar),
+      tester.getRect(inBar(find.byKey(PlaybackTimeline.trackKey))),
+      for (final label in [l.skipBackValue(15), l.play, l.skipForwardValue(30)])
+        tester.getRect(inBar(find.widgetWithText(EinkButton, label))),
+    ];
+    try {
+      await tester.pump(doubleTapGuard);
+      final original = rects();
+      final line = tester.getTopLeft(podcast);
+      await tester.tap(skip);
+      await tester.pump();
+      expect(app.services.player.current, isNull);
+      expect(notice, findsOneWidget);
+      expect(podcast, findsNothing);
+      expect(tester.getTopLeft(notice), line);
+      final text = tester.widget<Text>(notice);
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(rects(), original);
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(notice, findsNothing);
+      expect(podcast, findsOneWidget);
+      expect(rects(), original);
     } finally {
       await app.finish();
     }

@@ -97,7 +97,8 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   bool _loaded = false;
   bool _loading = false;
   bool _advancing = false;
-  bool _seeking = false;
+  bool _engineSeeking = false;
+  Future<void>? _seekCommand;
   (Duration, DateTime)? _pendingSeek;
   bool _exiting = false;
   int? _syncEpisode;
@@ -118,6 +119,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   _visibleState;
 
   bool get _disposed => _commands.isClosed;
+  bool get _seeking => _engineSeeking || _seekCommand != null;
 
   @override
   Episode? get current => _current;
@@ -541,43 +543,78 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   }
 
   @override
-  Future<void> seekBy(Duration delta) =>
-      _commands.run(() => _seek(delta, relative: true));
+  Future<void> seekBy(Duration delta) => _requestSeek(delta, relative: true);
 
   @override
-  Future<void> seekTo(Duration position) =>
-      _commands.run(() => _seek(position));
+  Future<void> seekTo(Duration position) => _requestSeek(position);
+
+  Future<void> _requestSeek(Duration position, {bool relative = false}) {
+    final id = _current?.id;
+    if (id == null || _disposed) return Future.value();
+    if (_seekCommand case final running?) {
+      _moveSeek(id, relative ? _pendingSeek!.$1 + position : position);
+      return running;
+    }
+    late final Future<void> command;
+    command = _commands.run(
+      () => _seek(id, position, relative: relative, command: command),
+    );
+    return command;
+  }
+
+  void _moveSeek(int id, Duration position) {
+    final target = _positionBeforeEnd(position, _measuredDuration);
+    final issuedAt = stampAfter(_library.stateOf(id).updatedAt, _clock());
+    _pendingSeek = (target, issuedAt);
+    _position.value = target;
+  }
 
   Future<void> _seekEngine(Duration target) async {
-    _seeking = true;
+    _engineSeeking = true;
     try {
       await _engine.seek(target).timeout(const Duration(seconds: 5));
     } finally {
-      _seeking = false;
+      _engineSeeking = false;
     }
   }
 
-  Future<void> _seek(Duration position, {bool relative = false}) async {
-    if (!_loaded) return;
+  Future<void> _seek(
+    int id,
+    Duration position, {
+    required bool relative,
+    required Future<void> command,
+  }) async {
+    if (!_loaded || _current?.id != id) return;
     try {
       if (_pausedAt != null && !await _preparePaused(resuming: false)) return;
-      final target = _positionBeforeEnd(
-        relative ? _engine.position + position : position,
-        _measuredDuration,
-      );
-      final issuedAt = stampAfter(
-        _library.stateOf(_current!.id).updatedAt,
-        _clock(),
-      );
-      _pendingSeek = (target, issuedAt);
-      await _seekEngine(target);
-      if (_failureAttempt != null) return;
+      if (_disposed ||
+          _failureAttempt != null ||
+          _endObservedAt != null ||
+          _finishedSinceStart ||
+          !_isUnfinished(id)) {
+        return;
+      }
+      _seekCommand = command;
+      try {
+        _moveSeek(id, relative ? _engine.position + position : position);
+        while (true) {
+          final target = _pendingSeek!.$1;
+          await _seekEngine(target);
+          if (_disposed || _failureAttempt != null || _endObservedAt != null) {
+            return;
+          }
+          if (target == _pendingSeek!.$1) break;
+        }
+      } finally {
+        _seekCommand = null;
+      }
+      final (target, issuedAt) = _pendingSeek!;
       _pendingSeek = null;
       await _report(position: target, updatedAt: issuedAt);
       _library.requestPendingSend();
       _publish();
     } on Object {
-      if (_endObservedAt == null && _failureAttempt == null) {
+      if (!_disposed && _endObservedAt == null && _failureAttempt == null) {
         await _fail(PlaybackErrorReason.seekFailed);
       }
     }
@@ -723,7 +760,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
           }
       }
     }
-    _publish(updatePosition: !isPlaying && !_seeking, forceMediaUpdate: false);
+    _publish(updatePosition: !isPlaying, forceMediaUpdate: false);
   }
 
   void _observeStreamFailure(Object attempt, {Duration? sample}) {
@@ -739,7 +776,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
       _clock(),
     );
     sample ??= _seeking ? null : _engine.position;
-    _publish(updatePosition: !_seeking);
+    _publish();
     background(
       _commands.run(() async {
         if (identical(_playAttempt, attempt)) {
@@ -847,6 +884,31 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     }
   }
 
+  bool _needsProgressReport(int id, Duration sample) =>
+      isPlaying &&
+      _pausedAt == null &&
+      !_finishedSinceStart &&
+      sample.inMilliseconds >= inProgressThresholdMs &&
+      _library.stateOf(id).isNew;
+
+  void _tickPosition() {
+    if (_seeking || !isPlaying) return;
+    final id = _current!.id;
+    final sample = _engine.position;
+    _position.value = sample;
+    if (!_needsProgressReport(id, sample)) return;
+    final attempt = _playAttempt;
+    background(
+      _commands.run(() async {
+        if (!identical(_playAttempt, attempt)) return;
+        final sample = _engine.position;
+        if (!_needsProgressReport(id, sample)) return;
+        await _report(position: sample);
+        _library.requestPendingSend();
+      }),
+    );
+  }
+
   Future<void> reportBeforeBackground() => _commands.run(() async {
     if (isPlaying && _pausedAt == null) {
       await _report();
@@ -894,10 +956,10 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
       notifyListeners();
     }
     if (isPlaying) {
-      _positionTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_seeking || !isPlaying) return;
-        _position.value = _engine.position;
-      });
+      _positionTimer ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _tickPosition(),
+      );
       _reportTimer ??= Timer.periodic(
         const Duration(seconds: 30),
         (_) => background(
@@ -909,7 +971,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     } else {
       _stopTimers();
     }
-    if (updatePosition && (_loaded || _current == null)) {
+    if (updatePosition && !_seeking && (_loaded || _current == null)) {
       _position.value = _loaded ? _engine.position : Duration.zero;
     }
     _mediaChanges.add(forceMediaUpdate);

@@ -1,6 +1,6 @@
-const inProgressThresholdMs = 60000;
+const inProgressThresholdMs = 10000;
 
-// Positions this close count as the same: the library does not store them.
+// Small decoder corrections need no write unless they change progress membership.
 const samePositionTolerance = Duration(seconds: 1);
 
 DateTime? _time(Object? value) =>

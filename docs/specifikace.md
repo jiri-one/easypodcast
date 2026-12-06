@@ -71,7 +71,7 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Seznam podcastů je řazený podle počtu přehraných dílů, po přepnutí abecedně.
 - Detail podcastu ukazuje díly od nejnovějšího a u každého stav: nový, nepřehraný,
   rozposlouchaný se zbývajícím časem, přehraný, vyřazený, stažený. Díl, který není přehraný ani
-  vyřazený a má pozici pod jednu minutu, je „nový“, jen když vyšel v posledních 30 dnech, stejně
+  vyřazený a má pozici pod 10 s, je „nový“, jen když vyšel v posledních 30 dnech, stejně
   jako v Nových dílech. Starší díly a díly bez data jsou „nepřehrané“. Popis dílu je prostý text
   s klikacími odkazy.
 - Hledat jde v jednom podcastu nebo přes nabídku „Hledat“ ve všech odběrech. Hledání ve všech
@@ -82,9 +82,10 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   nepřehrané patří i rozposlouchané a vyřazené díly. V jednom podcastu funguje filtr i bez zadaného
   textu. Když popisy prohledat nejde, hledání to řekne. Prázdné hledání ve všech odběrech vysvětlí,
   co prohledává, a odkaz „Hledat v Apple Podcasts“ předá zadaný text hledání nových podcastů.
-- **Rozposlouchané:** díly, které nejsou přehrané ani vyřazené a mají pozici aspoň jednu minutu,
-  naposledy poslouchané nahoře. Samostatný seznam, nezávislý na frontě. Minutový práh chrání seznam
-  před omylem puštěnými díly. Všechna zařízení to odvozují stejně, jen ze stavu dílu.
+- **Rozposlouchané:** díly, které nejsou přehrané ani vyřazené a mají pozici aspoň 10 s,
+  naposledy poslouchané nahoře. Samostatný seznam, nezávislý na frontě. Když posluchač omylem
+  spustí díl a hned ho zastaví, do seznamu se nedostane. Všechna zařízení to odvozují stejně,
+  jen ze stavu dílu.
 - **Fronta:** ručně seřazené díly, které se mají poslouchat. Přehrané a vyřazené díly v ní nejsou
   vidět a nepřehrávají se.
 - **Vyřadit díl** („už nechci poslouchat“, název akce: O21): díl zmizí z rozposlouchaných, z fronty
@@ -112,7 +113,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Díly se přehrávají přímo z adresy vydavatele, server je nestahuje ani nepřeposílá. Povolené jsou
   i adresy `http://`, protože některé feedy https nemají.
 - Stažení do telefonu pro poslech bez sítě (O12).
-- Ovládání: přehrát a pauza, skok zpět a vpřed (O9). Rychlost a časovač spánku (O8) jsou
+- Ovládání: přehrát a pauza, skok zpět a vpřed (O9). Rychlé stisky tlačítek pro skok se sčítají,
+  i když přehrávač ještě načítá zvuk po předchozím skoku. Rychlost a časovač spánku (O8) jsou
   ve výchozím stavu skryté; ukáže je jeden přepínač v Nastavení.
 - Oznámení a zamykací obrazovka s ovládáním (posuvník: O10).
 - Sluchátka a Bluetooth: pauza, pokračování, „další“ a „předchozí“ (O9).
@@ -183,12 +185,13 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
    nezahodí. AntennaPod takové pozice zahazoval.
 2. **Zařízení posílá stav dílu** při každé jeho změně: při každé pauze včetně automatické (vytažení
    sluchátek, hovor, převzetí zvuku jinou aplikací), při skoku a posunu, na konci dílu, při vyřazení
-   a ručním označení a během přehrávání pravidelně (O19). Stav nese čas, kdy změna na zařízení
-   nastala, a tento čas se nemění, ani když se stav odešle později. Co nelze odeslat (zařízení je
-   bez sítě, server neodpovídá nebo hlásí chybu), si zařízení pamatuje, u každého dílu jen poslední
-   stav, a zkouší to znovu: s rostoucí prodlevou, dokud proces aplikace běží, i na pozadí, a navíc
-   při každém spuštění aplikace, návratu do popředí, přechodu na pozadí a zavření. U PinePods se
-   automatická pauza neuložila (#1050) a Palma 22. 11. odeslala večerní pozici až ráno.
+   a ručním označení a během přehrávání pravidelně (O19) i jednou navíc při dosažení prahu 10 s
+   pro Rozposlouchané. Stav nese čas, kdy změna na zařízení nastala, a tento čas se nemění, ani
+   když se stav odešle později. Co nelze odeslat (zařízení je bez sítě, server neodpovídá nebo hlásí
+   chybu), si zařízení pamatuje, u každého dílu jen poslední stav, a zkouší to znovu: s rostoucí
+   prodlevou, dokud proces aplikace běží, i na pozadí, a navíc při každém spuštění aplikace, návratu
+   do popředí, přechodu na pozadí a zavření. U PinePods se automatická pauza neuložila (#1050)
+   a Palma 22. 11. odeslala večerní pozici až ráno.
 3. **Server stav přijme, jen když je novější** než ten uložený. Rozhoduje čas změny ze zařízení,
    ne pořadí doručení, takže pozdě odeslaný poslech bez sítě nepřepíše novější poslech z jiného
    zařízení. Přetočení zpět je obyčejný novější stav a projde všude (PinePods 0.9.2 ho
@@ -397,7 +400,7 @@ pravidlo 6).
   Wi-Fi)? Mazat stažené po dohrání?
 - **O13 Přehráno (rozhodnuto):** až když přehrávač ohlásí skutečný konec. Původní návrh s 30 s
   před koncem usekával závěr dílu. Nové spuštění přehraného dílu zruší označení a díl hraje od
-  začátku, po minutě poslechu je tedy znovu mezi rozposlouchanými.
+  začátku, po 10 s poslechu je tedy znovu mezi rozposlouchanými.
 - **O14 Hledání podcastů** (rozhodnuto): v adresáři Apple Podcasts přes iTunes Search API, bez klíče a v českém obchodě (`country=CZ`), protože jen ten spolehlivě najde české podcasty. Hledá server, jedno volání na jedno odeslané hledání, nejvýš 25 výsledků. Vložení adresy feedu zůstává pro podcasty, které Apple nemá. Podcast Index najde české podcasty jen zčásti, fyyd je nenajde vůbec a gpodder.net už neindexuje.
 - **O15 Čas na e-inku:** jak často ho během přehrávání obnovovat?
 - **O16 Web:** stačí aplikace pro Linux, nebo i verze do prohlížeče (ze stejného kódu)?
