@@ -79,7 +79,10 @@ class PlaybackActions extends ChangeNotifier {
       _skip(Duration(seconds: services.settings.skipForwardSeconds));
 
   Future<void> _skip(Duration delta) =>
-      _seek(services.player.current?.id, () => services.player.seekBy(delta));
+      seekBy(services.player.current?.id, delta);
+
+  Future<void> seekBy(int? episodeId, Duration delta) =>
+      _seek(episodeId, () => services.player.seekBy(delta));
 
   Future<void> seekTo(int episodeId, Duration position) =>
       _seek(episodeId, () => services.player.seekTo(position));

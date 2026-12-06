@@ -323,6 +323,48 @@ void main() {
     expect(calls, ['seek:30000', 'seek:55000', 'seek:85000', 'record:2:85000']);
   });
 
+  testWidgets('quick skips clamp to a duration that arrives with the seek', (
+    tester,
+  ) async {
+    openPlayer();
+    engine.duration = null;
+    await player.play(_second.id);
+    engine.position = const Duration(seconds: 2);
+    final release = Completer<void>();
+    engine.onSeek = (_) async {
+      await release.future;
+      engine.duration = const Duration(seconds: 8);
+      engine.position = const Duration(milliseconds: 7999);
+    };
+    const forward = Duration(seconds: 30);
+    calls.clear();
+
+    final first = player.seekBy(forward);
+    await tester.pump();
+    final second = player.seekBy(forward);
+    release.complete();
+    await Future.wait([first, second]);
+    expect(calls, ['seek:32000', 'record:${_second.id}:7999']);
+    expect(player.position.value, const Duration(milliseconds: 7999));
+  });
+
+  testWidgets('a finished episode takes no more seeks', (tester) async {
+    openPlayer();
+    await player.play(_second.id);
+    final release = Completer<void>();
+    engine.onSeek = (_) => release.future;
+    calls.clear();
+
+    final first = player.seekTo(const Duration(minutes: 2));
+    await tester.pump();
+    final moved = player.seekBy(const Duration(seconds: 30));
+    library.change(_second.id, status: EpisodeStatus.played);
+    release.complete();
+    await Future.wait([first, moved]);
+    await player.seekBy(const Duration(seconds: 30));
+    expect(calls, ['seek:120000']);
+  });
+
   testWidgets('each quick skip clamps the target before the next press', (
     tester,
   ) async {
@@ -446,6 +488,21 @@ void main() {
       },
     );
   }
+
+  testWidgets('a crossing just past the stored position is reported once', (
+    tester,
+  ) async {
+    openPlayer();
+    library.change(_second.id, position: const Duration(milliseconds: 9999));
+    await player.play(_second.id);
+    final sends = library.pendingSendRequests;
+    calls.clear();
+
+    engine.position = const Duration(seconds: 10);
+    await tester.pump(const Duration(seconds: 3));
+    expect(calls, ['record:${_second.id}:10000']);
+    expect(library.pendingSendRequests, sends + 1);
+  });
 
   testWidgets('position reports carry only a positive engine duration', (
     _,
@@ -790,49 +847,52 @@ void main() {
     expect(calls.where((call) => call == 'load'), hasLength(2));
   });
 
-  testWidgets(
-    'retry after a stream failure during a seek keeps the latest target',
-    (tester) async {
-      openPlayer();
-      const target = Duration(minutes: 2, seconds: 30);
-      library.change(2, position: const Duration(seconds: 64));
-      await player.play(2);
-      final checkpoint = library.stateOf(2);
-      final fail = Completer<void>();
-      engine.onSeek = (_) async {
-        await fail.future;
-        engine.processingState = ProcessingState.idle;
-        engine.events.add(null);
-        throw OfflineException();
-      };
+  for (final throws in [true, false]) {
+    testWidgets(
+      'retry after a stream failure during a seek keeps the latest target '
+      '(seek throws: $throws)',
+      (tester) async {
+        openPlayer();
+        const target = Duration(minutes: 2, seconds: 30);
+        library.change(2, position: const Duration(seconds: 64));
+        await player.play(2);
+        final checkpoint = library.stateOf(2);
+        final fail = Completer<void>();
+        engine.onSeek = (_) async {
+          await fail.future;
+          engine.processingState = ProcessingState.idle;
+          engine.events.add(null);
+          if (throws) throw OfflineException();
+        };
 
-      final first = player.seekTo(const Duration(minutes: 2));
-      await tester.pump();
-      final moved = player.seekBy(const Duration(seconds: 30));
-      fail.complete();
-      await Future.wait([first, moved]);
-      await player.reportBeforeBackground();
-      expect(
-        player.lastPlaybackError?.reason,
-        PlaybackErrorReason.streamFailed,
-      );
-      expect(player.position.value, target);
-      expect(library.stateOf(2), same(checkpoint));
+        final first = player.seekTo(const Duration(minutes: 2));
+        await tester.pump();
+        final moved = player.seekBy(const Duration(seconds: 30));
+        fail.complete();
+        await Future.wait([first, moved]);
+        await player.reportBeforeBackground();
+        expect(
+          player.lastPlaybackError?.reason,
+          PlaybackErrorReason.streamFailed,
+        );
+        expect(player.position.value, target);
+        expect(library.stateOf(2), same(checkpoint));
 
-      engine.onSeek = null;
-      final starting = Completer<void>();
-      engine.onPlay = () => starting.future;
-      final retry = player.resume();
-      await tester.pump();
-      expect(engine.position, target);
-      expect(library.stateOf(2), same(checkpoint));
-      starting.complete();
-      await retry;
-      expect(player.isPlaying, isTrue);
-      expect(player.lastPlaybackError, isNull);
-      expect(library.stateOf(2).resumePosition, target);
-    },
-  );
+        engine.onSeek = null;
+        final starting = Completer<void>();
+        engine.onPlay = () => starting.future;
+        final retry = player.resume();
+        await tester.pump();
+        expect(engine.position, target);
+        expect(library.stateOf(2), same(checkpoint));
+        starting.complete();
+        await retry;
+        expect(player.isPlaying, isTrue);
+        expect(player.lastPlaybackError, isNull);
+        expect(library.stateOf(2).resumePosition, target);
+      },
+    );
+  }
 
   testWidgets(
     'hung seek releases pause and later commands without saving its target',
@@ -1912,8 +1972,12 @@ class _Library extends Library {
     calls.add('record:$id:${position.inMilliseconds}');
     reportedDurations.add(duration);
     final previous = stateOf(id);
+    final crossed =
+        previous.isInProgress !=
+        (position.inMilliseconds >= inProgressThresholdMs);
     if (!previous.isFinished &&
-        (position.inMilliseconds - previous.positionMs).abs() > 1000) {
+        (crossed ||
+            (position.inMilliseconds - previous.positionMs).abs() > 1000)) {
       change(id, position: position);
     }
   }

@@ -579,7 +579,10 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   }
 
   bool get _seekStopped =>
-      _disposed || _failureAttempt != null || _endObservedAt != null;
+      _disposed ||
+      _failureAttempt != null ||
+      _endObservedAt != null ||
+      _finishedSinceStart;
 
   Future<void> _seek(
     int id,
@@ -590,7 +593,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     if (!_loaded || _current?.id != id) return;
     try {
       if (_pausedAt != null && !await _preparePaused(resuming: false)) return;
-      if (_seekStopped || _finishedSinceStart || !_isUnfinished(id)) return;
+      if (_seekStopped || !_isUnfinished(id)) return;
       _seekCommand = command;
       try {
         _moveSeek(id, relative ? _engine.position + position : position);
@@ -598,7 +601,13 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
           final target = _pendingSeek!.$1;
           await _seekEngine(target);
           if (_seekStopped) return;
-          if (target == _pendingSeek!.$1) break;
+          // The duration may arrive with the seek, after the presses were clamped.
+          final end = _measuredDuration;
+          final (latest, issuedAt) = _pendingSeek!;
+          final next = _positionBeforeEnd(latest, end);
+          _pendingSeek = (next, issuedAt);
+          _position.value = next;
+          if (_positionBeforeEnd(target, end) == next) break;
         }
       } finally {
         _seekCommand = null;

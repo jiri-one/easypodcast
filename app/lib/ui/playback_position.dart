@@ -137,6 +137,7 @@ class PlaybackTimeline extends StatefulWidget {
 class _PlaybackTimelineState extends State<PlaybackTimeline> {
   static const _trackInset = 9.0;
   Duration? _preview;
+  Object? _previewOwner;
 
   void _drag(double x, double width, Duration duration) {
     final fraction = ((x - _trackInset) / math.max(1, width - 2 * _trackInset))
@@ -144,10 +145,12 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
     final target = Duration(
       milliseconds: (duration.inMilliseconds * fraction).round(),
     );
+    _previewOwner = null;
     if (_preview != target) setState(() => _preview = target);
   }
 
   void _cancel() {
+    _previewOwner = null;
     if (_preview != null) setState(() => _preview = null);
   }
 
@@ -159,15 +162,24 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
       if (!playback.canSeek(id)) playback.showSeekUnavailable();
       return;
     }
-    // A queued seek would otherwise show the old position until it starts.
+    // Until the player adopts the target, the track would show an older time.
+    final owner = _previewOwner = Object();
     final position = playback.services.player.position;
     void release() {
-      position.removeListener(release);
-      if (mounted && _preview == target) setState(() => _preview = null);
+      if (mounted && identical(_previewOwner, owner)) _cancel();
     }
 
-    position.addListener(release);
-    unawaited(playback.seekTo(id, target).whenComplete(release));
+    void adopt() {
+      if (position.value == target) release();
+    }
+
+    position.addListener(adopt);
+    unawaited(
+      playback.seekTo(id, target).whenComplete(() {
+        position.removeListener(adopt);
+        release();
+      }),
+    );
   }
 
   @override
@@ -199,10 +211,10 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
               ? positionText(later, padMinutes: true)
               : null,
           onDecrease: canSeek
-              ? () => widget.playback.seekTo(widget.episode.id, earlier)
+              ? () => widget.playback.seekBy(widget.episode.id, -step)
               : null,
           onIncrease: canSeek
-              ? () => widget.playback.seekTo(widget.episode.id, later)
+              ? () => widget.playback.seekBy(widget.episode.id, step)
               : null,
           child: Listener(
             onPointerCancel: (_) => _cancel(),

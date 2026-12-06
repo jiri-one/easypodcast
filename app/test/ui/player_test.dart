@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
+import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/episode_text.dart';
@@ -367,12 +369,12 @@ void main() {
   ) async {
     final app = await UiHarness.open(tester, size: const Size(392, 785));
     final position = find.byKey(PlaybackTimeline.positionKey);
-    final check = Completer<void>();
+    final hold = Completer<void>();
     try {
       await _start(app);
       await tester.pump(doubleTapGuard);
-      (app.services.sync as DemoSyncService).beforePlay = (_) => check.future;
-      unawaited(app.services.player.play(204));
+      app.engine.beforeSeek = (_) => hold.future;
+      unawaited(app.services.player.setSpeed(1.2));
       await tester.pump();
       final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
       final drag = await tester.startGesture(track.center);
@@ -380,11 +382,91 @@ void main() {
       await tester.pump();
       final preview = tester.widget<Text>(position).data;
       await drag.up();
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(tester.widget<Text>(position).data, preview);
     } finally {
-      check.complete();
+      if (!hold.isCompleted) hold.complete();
       await app.finish();
+    }
+  });
+
+  testWidgets('a newer drag to the same time outlives the older seek', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(tester, size: const Size(392, 785));
+    final position = find.byKey(PlaybackTimeline.positionKey);
+    final release = Completer<void>();
+    try {
+      await _start(app);
+      await tester.pump(doubleTapGuard);
+      app.engine.beforeSeek = (_) => release.future;
+      final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
+      final first = await tester.startGesture(track.center);
+      await first.moveBy(const Offset(70, 0));
+      await tester.pump();
+      await first.up();
+      await tester.pump();
+      final dragged = app.services.player.position.value;
+      final shown = tester.widget<Text>(position).data;
+      await tester.tap(
+        find.widgetWithText(TextButton, app.strings.skipBackValue(15)),
+      );
+      await tester.pump();
+      expect(tester.widget<Text>(position).data, isNot(shown));
+
+      final second = await tester.startGesture(track.center);
+      await second.moveBy(const Offset(70, 0));
+      await tester.pump();
+      app.engine.beforeSeek = null;
+      release.complete();
+      await tester.pump();
+      expect(tester.widget<Text>(position).data, shown);
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(app.engine.position, dragged);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await app.finish();
+    }
+  });
+
+  testWidgets('a slider step during the position check uses the checked time', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final app = await UiHarness.open(tester, size: const Size(392, 785));
+    final check = Completer<void>();
+    try {
+      await _start(app);
+      await tester.pump(doubleTapGuard);
+      await app.services.player.pause();
+      await tester.pump();
+      final library = app.services.library as DemoLibrary;
+      (app.services.sync as DemoSyncService).beforePlay = (id) async {
+        await check.future;
+        library.applyChanges([
+          EpisodeState(
+            episodeId: id,
+            positionMs: const Duration(minutes: 5).inMilliseconds,
+            status: EpisodeStatus.none,
+            updatedAt: nowUtc().add(const Duration(minutes: 1)),
+          ),
+        ]);
+      };
+      final play = app.services.player.play(101);
+      await tester.pump();
+      final node = tester.getSemantics(find.byKey(PlaybackTimeline.trackKey));
+      node.owner!.performAction(node.id, SemanticsAction.increase);
+      await tester.pump();
+
+      check.complete();
+      await play;
+      await tester.pumpAndSettle();
+      expect(app.engine.position, const Duration(minutes: 5, seconds: 10));
+    } finally {
+      if (!check.isCompleted) check.complete();
+      await app.finish();
+      semantics.dispose();
     }
   });
 
