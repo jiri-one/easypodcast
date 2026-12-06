@@ -1,6 +1,5 @@
 const inProgressThresholdMs = 10000;
 
-// Small decoder corrections need no write unless they change progress membership.
 const samePositionTolerance = Duration(seconds: 1);
 
 DateTime? _time(Object? value) =>

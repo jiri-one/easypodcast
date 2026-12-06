@@ -339,20 +339,20 @@ class SqfliteLibrary extends Library {
     required DateTime updatedAt,
   }) async {
     if (!_canRecord(episodeId, updatedAt)) return;
-    final positionMs = position.isNegative ? 0 : position.inMilliseconds;
     final previous = stateOf(episodeId);
-    if (previous.isInProgress == (positionMs >= inProgressThresholdMs) &&
-        (previous.positionMs - positionMs).abs() <=
-            samePositionTolerance.inMilliseconds) {
-      return;
-    }
     final state = _state(
       episodeId,
-      positionMs,
+      position.isNegative ? 0 : position.inMilliseconds,
       EpisodeStatus.none,
       durationMs: duration?.inMilliseconds,
       updatedAt: updatedAt,
     );
+    // A move across the In progress threshold must be stored, however small.
+    if (previous.isInProgress == state.isInProgress &&
+        (previous.positionMs - state.positionMs).abs() <=
+            samePositionTolerance.inMilliseconds) {
+      return;
+    }
     final visibleChange =
         episodeId != playingEpisodeId ||
         _changesProgressVisibility(previous, state) ||

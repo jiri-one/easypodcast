@@ -19,7 +19,7 @@ class PlaybackActions extends ChangeNotifier {
   bool failedPlaying = false;
   int? failedEpisodeId;
   Listenable get interaction => _interaction;
-  bool get seekUnavailable => _seekNoticeTimer != null;
+  bool get seekUnavailable => _seekNoticeTimer?.isActive ?? false;
 
   Episode? get target {
     final current = services.player.current;
@@ -68,16 +68,8 @@ class PlaybackActions extends ChangeNotifier {
     if (_disposed) return;
     final wasVisible = seekUnavailable;
     _seekNoticeTimer?.cancel();
-    _seekNoticeTimer = Timer(const Duration(seconds: 4), () {
-      _seekNoticeTimer = null;
-      notifyListeners();
-    });
+    _seekNoticeTimer = Timer(const Duration(seconds: 4), notifyListeners);
     if (!wasVisible) notifyListeners();
-  }
-
-  void _clearSeekUnavailable() {
-    _seekNoticeTimer?.cancel();
-    _seekNoticeTimer = null;
   }
 
   Future<void> skipBack() =>
@@ -86,29 +78,18 @@ class PlaybackActions extends ChangeNotifier {
   Future<void> skipForward() =>
       _skip(Duration(seconds: services.settings.skipForwardSeconds));
 
-  Future<void> _skip(Duration delta) {
-    final id = services.player.current?.id;
-    if (!canSeek(id)) {
-      showSeekUnavailable();
-      return Future.value();
-    }
-    return _run(
-      () => services.player.seekBy(delta),
-      episodeId: id,
-      exclusive: false,
-    );
-  }
+  Future<void> _skip(Duration delta) =>
+      _seek(services.player.current?.id, () => services.player.seekBy(delta));
 
-  Future<void> seekTo(int episodeId, Duration position) {
+  Future<void> seekTo(int episodeId, Duration position) =>
+      _seek(episodeId, () => services.player.seekTo(position));
+
+  Future<void> _seek(int? episodeId, Future<void> Function() operation) {
     if (!canSeek(episodeId)) {
       showSeekUnavailable();
       return Future.value();
     }
-    return _run(
-      () => services.player.seekTo(position),
-      episodeId: episodeId,
-      exclusive: false,
-    );
+    return _run(operation, episodeId: episodeId, exclusive: false);
   }
 
   Future<void> speed(double value) =>
@@ -131,7 +112,7 @@ class PlaybackActions extends ChangeNotifier {
   }
 
   void _playerChanged() {
-    if (canSeek(services.player.current?.id)) _clearSeekUnavailable();
+    if (canSeek(services.player.current?.id)) _seekNoticeTimer?.cancel();
     notifyListeners();
   }
 
@@ -146,7 +127,7 @@ class PlaybackActions extends ChangeNotifier {
     final hadNotice = failed || seekUnavailable;
     failed = false;
     failedPlaying = false;
-    _clearSeekUnavailable();
+    _seekNoticeTimer?.cancel();
     failedEpisodeId = null;
     if (hadNotice) notifyListeners();
     try {
@@ -158,7 +139,7 @@ class PlaybackActions extends ChangeNotifier {
     } finally {
       if (exclusive) _busy = false;
       if (!_disposed) {
-        if (canSeek(services.player.current?.id)) _clearSeekUnavailable();
+        if (canSeek(services.player.current?.id)) _seekNoticeTimer?.cancel();
         refreshTime();
         notifyListeners();
       }
@@ -168,7 +149,7 @@ class PlaybackActions extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _clearSeekUnavailable();
+    _seekNoticeTimer?.cancel();
     services.player.removeListener(_playerChanged);
     _interaction.dispose();
     super.dispose();

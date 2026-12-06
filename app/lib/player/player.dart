@@ -578,6 +578,9 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     }
   }
 
+  bool get _seekStopped =>
+      _disposed || _failureAttempt != null || _endObservedAt != null;
+
   Future<void> _seek(
     int id,
     Duration position, {
@@ -587,22 +590,14 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     if (!_loaded || _current?.id != id) return;
     try {
       if (_pausedAt != null && !await _preparePaused(resuming: false)) return;
-      if (_disposed ||
-          _failureAttempt != null ||
-          _endObservedAt != null ||
-          _finishedSinceStart ||
-          !_isUnfinished(id)) {
-        return;
-      }
+      if (_seekStopped || _finishedSinceStart || !_isUnfinished(id)) return;
       _seekCommand = command;
       try {
         _moveSeek(id, relative ? _engine.position + position : position);
         while (true) {
           final target = _pendingSeek!.$1;
           await _seekEngine(target);
-          if (_disposed || _failureAttempt != null || _endObservedAt != null) {
-            return;
-          }
+          if (_seekStopped) return;
           if (target == _pendingSeek!.$1) break;
         }
       } finally {
@@ -614,9 +609,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
       _library.requestPendingSend();
       _publish();
     } on Object {
-      if (!_disposed && _endObservedAt == null && _failureAttempt == null) {
-        await _fail(PlaybackErrorReason.seekFailed);
-      }
+      if (!_seekStopped) await _fail(PlaybackErrorReason.seekFailed);
     }
   }
 
@@ -884,26 +877,21 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     }
   }
 
-  bool _needsProgressReport(int id, Duration sample) =>
+  bool get _needsProgressReport =>
       isPlaying &&
       _pausedAt == null &&
       !_finishedSinceStart &&
-      sample.inMilliseconds >= inProgressThresholdMs &&
-      _library.stateOf(id).isNew;
+      _engine.position.inMilliseconds >= inProgressThresholdMs &&
+      _library.stateOf(_current!.id).isNew;
 
   void _tickPosition() {
     if (_seeking || !isPlaying) return;
-    final id = _current!.id;
-    final sample = _engine.position;
-    _position.value = sample;
-    if (!_needsProgressReport(id, sample)) return;
-    final attempt = _playAttempt;
+    _position.value = _engine.position;
+    if (!_needsProgressReport) return;
     background(
       _commands.run(() async {
-        if (!identical(_playAttempt, attempt)) return;
-        final sample = _engine.position;
-        if (!_needsProgressReport(id, sample)) return;
-        await _report(position: sample);
+        if (!_needsProgressReport) return;
+        await _report();
         _library.requestPendingSend();
       }),
     );

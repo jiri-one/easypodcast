@@ -362,6 +362,32 @@ void main() {
     }
   });
 
+  testWidgets('a released drag keeps its target while the seek waits', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(tester, size: const Size(392, 785));
+    final position = find.byKey(PlaybackTimeline.positionKey);
+    final check = Completer<void>();
+    try {
+      await _start(app);
+      await tester.pump(doubleTapGuard);
+      (app.services.sync as DemoSyncService).beforePlay = (_) => check.future;
+      unawaited(app.services.player.play(204));
+      await tester.pump();
+      final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
+      final drag = await tester.startGesture(track.center);
+      await drag.moveBy(const Offset(70, 0));
+      await tester.pump();
+      final preview = tester.widget<Text>(position).data;
+      await drag.up();
+      await tester.pump();
+      expect(tester.widget<Text>(position).data, preview);
+    } finally {
+      check.complete();
+      await app.finish();
+    }
+  });
+
   testWidgets('quick phone skips show each target while the engine buffers', (
     tester,
   ) async {

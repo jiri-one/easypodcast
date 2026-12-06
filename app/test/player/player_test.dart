@@ -406,40 +406,42 @@ void main() {
     expect(player.position.value, Duration.zero);
   });
 
-  for (final (episode, startInProgress) in [(_second, false), (_first, true)]) {
+  for (final (episode, start) in [
+    (_second, Duration.zero),
+    (_first, const Duration(seconds: 10)),
+  ]) {
+    final startInProgress = start > Duration.zero;
     testWidgets(
       'reports the progress threshold once (already started: $startInProgress)',
       (tester) async {
         openPlayer();
         await player.play(episode.id);
         calls.clear();
+        final thresholdReport = [
+          if (!startInProgress) 'record:${episode.id}:10000',
+        ];
 
-        engine.position = Duration(
-          milliseconds: startInProgress ? 19999 : 9999,
-        );
+        engine.position = start + const Duration(milliseconds: 9999);
         await tester.pump(const Duration(seconds: 9));
         expect(library.inProgress.contains(episode), startInProgress);
         expect(calls, isEmpty);
 
-        engine.position = Duration(seconds: startInProgress ? 20 : 10);
+        engine.position = start + const Duration(seconds: 10);
         await tester.pump(const Duration(seconds: 1));
         expect(library.inProgress, contains(episode));
-        final thresholdReport = startInProgress
-            ? <String>[]
-            : ['record:2:10000'];
         expect(calls, thresholdReport);
-        expect(library.pendingSendRequests, startInProgress ? 0 : 1);
+        expect(library.pendingSendRequests, thresholdReport.length);
 
-        engine.position = Duration(seconds: startInProgress ? 39 : 29);
+        engine.position = start + const Duration(seconds: 29);
         await tester.pump(const Duration(seconds: 19));
         expect(calls, thresholdReport);
 
-        final periodicPosition = startInProgress ? 40000 : 30000;
-        engine.position = Duration(milliseconds: periodicPosition);
+        final periodic = start + const Duration(seconds: 30);
+        engine.position = periodic;
         await tester.pump(const Duration(seconds: 1));
         expect(calls, [
           ...thresholdReport,
-          'record:${episode.id}:$periodicPosition',
+          'record:${episode.id}:${periodic.inMilliseconds}',
         ]);
       },
     );

@@ -153,14 +153,21 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
 
   void _seek() {
     final target = _preview;
-    _cancel();
     final playback = widget.playback;
     final id = widget.episode.id;
-    if (target != null) {
-      unawaited(playback.seekTo(id, target));
-    } else if (!playback.canSeek(id)) {
-      playback.showSeekUnavailable();
+    if (target == null) {
+      if (!playback.canSeek(id)) playback.showSeekUnavailable();
+      return;
     }
+    // A queued seek would otherwise show the old position until it starts.
+    final position = playback.services.player.position;
+    void release() {
+      position.removeListener(release);
+      if (mounted && _preview == target) setState(() => _preview = null);
+    }
+
+    position.addListener(release);
+    unawaited(playback.seekTo(id, target).whenComplete(release));
   }
 
   @override
