@@ -142,8 +142,12 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
   void _drag(double x, double width, Duration duration) {
     final fraction = ((x - _trackInset) / math.max(1, width - 2 * _trackInset))
         .clamp(0.0, 1.0);
+    // The player clamps a millisecond before the end; the preview must match it.
     final target = Duration(
-      milliseconds: (duration.inMilliseconds * fraction).round(),
+      milliseconds: math.min(
+        (duration.inMilliseconds * fraction).round(),
+        duration.inMilliseconds - 1,
+      ),
     );
     _previewOwner = null;
     if (_preview != target) setState(() => _preview = target);
@@ -174,6 +178,7 @@ class _PlaybackTimelineState extends State<PlaybackTimeline> {
     }
 
     position.addListener(adopt);
+    adopt();
     unawaited(
       playback.seekTo(id, target).whenComplete(() {
         position.removeListener(adopt);

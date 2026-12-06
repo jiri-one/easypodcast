@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:easypodcast/core/models.dart';
+import 'package:easypodcast/l10n/app_localizations.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/episode_text.dart';
@@ -373,22 +374,83 @@ void main() {
     try {
       await _start(app);
       await tester.pump(doubleTapGuard);
-      app.engine.beforeSeek = (_) => hold.future;
+      var seeks = 0;
+      app.engine.beforeSeek = (_) =>
+          seeks++ == 0 ? hold.future : Future.value();
       unawaited(app.services.player.setSpeed(1.2));
       await tester.pump();
       final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
-      final drag = await tester.startGesture(track.center);
-      await drag.moveBy(const Offset(70, 0));
+      final first = await tester.startGesture(track.center);
+      await first.moveBy(const Offset(70, 0));
       await tester.pump();
       final preview = tester.widget<Text>(position).data;
-      await drag.up();
+      await first.up();
       await tester.pump(const Duration(seconds: 1));
       expect(tester.widget<Text>(position).data, preview);
+
+      final second = await tester.startGesture(track.center);
+      await second.moveBy(const Offset(-70, 0));
+      await tester.pump();
+      final newer = tester.widget<Text>(position).data;
+      hold.complete();
+      await tester.pump();
+      expect(tester.widget<Text>(position).data, newer);
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(positionText(app.engine.position, padMinutes: true), newer);
     } finally {
       if (!hold.isCompleted) hold.complete();
       await app.finish();
     }
   });
+
+  for (final (place, dx, skipLabel) in [
+    ('the end', 1000.0, (AppLocalizations l) => l.skipBackValue(15)),
+    (
+      'where the player is',
+      -1000.0,
+      (AppLocalizations l) => l.skipForwardValue(30),
+    ),
+  ]) {
+    testWidgets('a drag to $place shows later skips while its seek buffers', (
+      tester,
+    ) async {
+      final app = await UiHarness.open(tester, size: const Size(392, 785));
+      final position = find.byKey(PlaybackTimeline.positionKey);
+      final release = Completer<void>();
+      try {
+        app.engine.duration = const Duration(minutes: 55);
+        await _start(app);
+        await tester.pump(doubleTapGuard);
+        final track = tester.getRect(find.byKey(PlaybackTimeline.trackKey));
+        Future<void> drag() async {
+          final gesture = await tester.startGesture(track.center);
+          await gesture.moveBy(Offset(dx, 0));
+          await tester.pump();
+          await gesture.up();
+          await tester.pump();
+        }
+
+        if (dx < 0) {
+          await drag();
+          await tester.pumpAndSettle();
+        }
+        app.engine.beforeSeek = (_) => release.future;
+        await drag();
+        await tester.tap(
+          find.widgetWithText(TextButton, skipLabel(app.strings)),
+        );
+        await tester.pump();
+        expect(
+          tester.widget<Text>(position).data,
+          positionText(app.services.player.position.value, padMinutes: true),
+        );
+      } finally {
+        if (!release.isCompleted) release.complete();
+        await app.finish();
+      }
+    });
+  }
 
   testWidgets('a newer drag to the same time outlives the older seek', (
     tester,

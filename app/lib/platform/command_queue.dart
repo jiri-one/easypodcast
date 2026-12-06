@@ -4,13 +4,20 @@ import 'package:flutter/foundation.dart';
 
 class CommandQueue {
   Future<void> _tail = Future.value();
+  int _pending = 0;
   bool _closed = false;
 
   bool get isClosed => _closed;
+  bool get hasWaiting => _pending > 1;
 
   Future<void> run(Future<void> Function() command) {
+    _pending++;
     final result = _tail.then((_) async {
-      if (!_closed) await command();
+      try {
+        if (!_closed) await command();
+      } finally {
+        _pending--;
+      }
     });
     _tail = result.catchError((Object _, StackTrace _) {});
     return result;

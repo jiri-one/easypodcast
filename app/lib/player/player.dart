@@ -551,7 +551,8 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   Future<void> _requestSeek(Duration position, {bool relative = false}) {
     final id = _current?.id;
     if (id == null || _disposed) return Future.value();
-    if (_seekCommand case final running?) {
+    // Folding past a waiting command would reorder the listener's actions.
+    if (_seekCommand case final running? when !_commands.hasWaiting) {
       _moveSeek(id, relative ? _pendingSeek!.$1 + position : position);
       return running;
     }
@@ -593,7 +594,7 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
     if (!_loaded || _current?.id != id) return;
     try {
       if (_pausedAt != null && !await _preparePaused(resuming: false)) return;
-      if (_seekStopped || !_isUnfinished(id)) return;
+      if (_seekStopped) return;
       _seekCommand = command;
       try {
         _moveSeek(id, relative ? _engine.position + position : position);
@@ -957,14 +958,15 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
         const Duration(seconds: 1),
         (_) => _tickPosition(),
       );
-      _reportTimer ??= Timer.periodic(
-        const Duration(seconds: 30),
-        (_) => background(
+      _reportTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        // A waiting report would stop presses from folding into the seek.
+        if (_seeking) return;
+        background(
           _commands.run(() async {
             if (isPlaying) await _report();
           }),
-        ),
-      );
+        );
+      });
     } else {
       _stopTimers();
     }

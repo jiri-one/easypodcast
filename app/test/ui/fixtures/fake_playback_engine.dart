@@ -43,7 +43,7 @@ class FakePlaybackEngine implements PlaybackEngine {
   Duration get bufferedPosition => position;
 
   @override
-  Duration? get duration => null;
+  Duration? duration;
 
   @override
   Future<void> prepareToPlay() async {}

@@ -348,6 +348,46 @@ void main() {
     expect(player.position.value, const Duration(milliseconds: 7999));
   });
 
+  testWidgets('a seek after a waiting seek keeps the order of requests', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_second.id);
+    final release = Completer<void>();
+    engine.onSeek = (_) => release.future;
+    calls.clear();
+
+    final first = player.seekTo(const Duration(minutes: 3));
+    final second = player.seekTo(const Duration(minutes: 4));
+    await tester.pump();
+    final third = player.seekTo(const Duration(minutes: 5));
+    release.complete();
+    await Future.wait([first, second, third]);
+    expect(player.position.value, const Duration(minutes: 5));
+    expect(
+      library.stateOf(_second.id).resumePosition,
+      const Duration(minutes: 5),
+    );
+  });
+
+  testWidgets('the periodic report lets presses fold into an open seek', (
+    tester,
+  ) async {
+    openPlayer();
+    await player.play(_second.id);
+    await tester.pump(const Duration(seconds: 29));
+    final release = Completer<void>();
+    engine.onSeek = (_) => release.future;
+    calls.clear();
+
+    final first = player.seekBy(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 1));
+    final second = player.seekBy(const Duration(seconds: 30));
+    release.complete();
+    await Future.wait([first, second]);
+    expect(calls, ['seek:30000', 'seek:60000', 'record:${_second.id}:60000']);
+  });
+
   testWidgets('a finished episode takes no more seeks', (tester) async {
     openPlayer();
     await player.play(_second.id);

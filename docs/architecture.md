@@ -308,8 +308,9 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
   when `downloads.localFileOf(id)` is set, otherwise the enclosure URL; it calls
   `sync.freshStateBeforePlay`, then `library.prepareForPlayback`, reports through
   `library.recordPosition` and `library.markCompleted`, and tells `sync.setPlayingEpisode`. While
-  a seek is in flight, skips add to its target and an absolute seek replaces it. The player shows
-  each target as it changes and records the last one once the engine settles on it. The download
+  a seek is in flight and no other command waits behind it, skips add to its target and an
+  absolute seek replaces it; otherwise they queue in order. The player shows each target as it
+  changes and records the last one once the engine settles on it. The download
   service listens to `library.finishedEpisodes` and deletes those files when
   `settings.deleteAfterPlayed` is on (dismissed episodes always).
 - WP-U: `EasyPodcastApp` plus `lib/ui/demo/demo_main.dart`, an entry point with fake services and
