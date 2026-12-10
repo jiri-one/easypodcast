@@ -301,7 +301,8 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 ```
 
 - WP-D: `class DataLayer { final ApiClient api; final Library library; final SyncService sync; }`
-  and `Future<DataLayer> openDataLayer(Settings settings)`.
+  and `Future<DataLayer> openDataLayer(Settings settings)`. The local database also holds the
+  device token, so on Linux `openDataLayer` sets its folder to mode 0700.
 - WP-P: `Future<DownloadService> openDownloads({required Library library, required Settings settings})`
   and `Future<PlayerController> openPlayer({required Library library, required SyncService sync,
   required DownloadService downloads, required Settings settings})`. The player plays the local file

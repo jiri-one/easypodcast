@@ -327,6 +327,7 @@ položky s krátkými popisky, pátá už těžko (O7).
   token toho zařízení.
 - Omezený počet pokusů o přihlášení, žádná registrace.
 - Hesla ani tokeny se nikdy nedostanou do logu.
+- Na Linuxu smí do složky s daty aplikace, kde je místní databáze i token, jen její uživatel.
 - Žádná telemetrie. Navenek se server připojuje jen k adresám feedů a při hledání podcastu k adresáři Apple Podcasts (O14). Apple dostane jen hledaný text, a to od serveru, ne od telefonu. Náhledy obrázků ve výsledcích načítá aplikace přímo ze serverů Applu, stejně jako obrázky podcastů načítá od vydavatelů.
 
 ## 10. Postup
