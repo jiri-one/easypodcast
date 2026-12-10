@@ -474,21 +474,26 @@ func TestYouradioFallbackFailures(t *testing.T) {
 
 func TestYouradioFallbackWithoutMatches(t *testing.T) {
 	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	var requests atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/apple" {
 			_, _ = io.WriteString(w, `{"results":[]}`)
 			return
 		}
+		requests.Add(1)
 		_, _ = io.WriteString(w, `[{"rss_feed_url":"https://feeds.example/other","headline":"Other show"}]`)
 	}))
 	defer upstream.Close()
 	r := directoryRefresher(t, upstream.URL+"/apple")
 	r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
-	for _, query := range []string{"listener-query", "%CC%81%CC%81"} {
+	for _, tc := range []struct {
+		query    string
+		requests int32
+	}{{"listener-query", 1}, {"%CC%81%CC%81", 0}} {
 		w := httptest.NewRecorder()
-		newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q="+query, nil))
-		if w.Code != http.StatusOK || w.Body.String() != "[]" {
-			t.Fatalf("no matches for %q: %d %s", query, w.Code, w.Body.String())
+		newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q="+tc.query, nil))
+		if got := requests.Swap(0); w.Code != http.StatusOK || w.Body.String() != "[]" || got != tc.requests {
+			t.Fatalf("no matches for %q: %d %s, %d Youradio requests", tc.query, w.Code, w.Body.String(), got)
 		}
 	}
 }
