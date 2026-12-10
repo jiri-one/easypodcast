@@ -57,10 +57,14 @@ Future<DataLayer> openDataLayer(Settings settings) async {
 /// Other local users must not read the device token in the database.
 Future<void> protectDataDirectory(Directory directory) async {
   if (!Platform.isLinux) return;
-  if ((await directory.stat()).modeString().endsWith('------')) return;
+  final stat = await directory.stat();
+  if (stat.type == FileSystemEntityType.directory &&
+      stat.modeString().endsWith('------')) {
+    return;
+  }
   try {
-    await Process.run('chmod', ['700', '--', directory.path]);
-  } on ProcessException {
+    await Process.run('chmod', ['--', '700', directory.path]);
+  } on Exception {
     // Best effort; the app works without it.
   }
 }
