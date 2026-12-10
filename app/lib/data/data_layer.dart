@@ -26,7 +26,8 @@ Future<DataLayer> openDataLayer(Settings settings) async {
     factory = databaseFactoryFfi;
   }
   final directory = await getApplicationSupportDirectory();
-  await prepareDataDirectory(directory);
+  await directory.create(recursive: true);
+  await protectDataDirectory(directory);
   final db = await LocalStore.open(
     factory,
     p.join(directory.path, 'easypodcast.db'),
@@ -53,13 +54,13 @@ Future<DataLayer> openDataLayer(Settings settings) async {
   return (api: api, library: library, sync: sync);
 }
 
-/// The database holds the session token, so on Linux only the user may open the folder.
-Future<void> prepareDataDirectory(Directory directory) async {
-  await directory.create(recursive: true);
+/// Other local users must not read the device token in the database.
+Future<void> protectDataDirectory(Directory directory) async {
   if (!Platform.isLinux) return;
+  if ((await directory.stat()).modeString().endsWith('------')) return;
   try {
     await Process.run('chmod', ['700', '--', directory.path]);
   } on ProcessException {
-    // Without chmod the folder keeps its mode and the app still works.
+    // Best effort; the app works without it.
   }
 }
