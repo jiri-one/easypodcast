@@ -45,6 +45,14 @@ flutter build linux --release
 
 Output: a relocatable bundle in `build/linux/x64/release/bundle/` (or `arm64` on ARM64 Linux) containing the `easypodcast` executable, `share/applications/one.jiri.easypodcast.desktop`, and icons under `share/icons/`.
 
+### MCP server
+
+```sh
+dart build cli -t bin/easypodcast_mcp.dart
+```
+
+On Linux x86-64, use `build/cli/linux_x64/bundle/bin/easypodcast_mcp`. See the [root README](../README.md#mcp-server) for registration.
+
 ## Tests
 
 ```sh

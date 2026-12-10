@@ -24,6 +24,7 @@ keeps a local copy so that it works offline.
 | `.github/workflows/server.yml` | server CI and image build | WP-S |
 | `app/pubspec.yaml`, `app/lib/main.dart`, `app/lib/app.dart`, `app/lib/core/` | dependencies, entry point, shared models and interfaces | orchestrator |
 | `app/lib/data/`, `app/test/data/` | API client, local database, repository, sync | WP-D |
+| `app/bin/easypodcast_mcp.dart`, `app/lib/mcp/` | Linux stdio MCP server | orchestrator |
 | `app/lib/player/`, `app/lib/downloads/`, `app/test/player/`, `app/test/downloads/` | audio, notification, headset, Android Auto, downloads | WP-P |
 | `app/android/`, `app/linux/`, `.github/workflows/app.yml` | platform configuration, app CI | WP-P |
 | `app/lib/ui/`, `app/lib/l10n/`, `app/l10n.yaml`, `app/test/ui/` | screens, theme, texts | WP-U |
@@ -70,7 +71,8 @@ Derived values, the same everywhere:
   `updated_at`, newest first.
 - **New state** (`EpisodeState.isNew`): no state, or `status == ""` and `position_ms < 10000`.
   The app labels this state **new** (nový) for episodes published within the New episodes window
-  of 30 days, and **unplayed** (nepřehraný) for older or undated episodes.
+  of 30 days, and **unplayed** (nepřehraný) for older or undated episodes. The app and the MCP
+  share `newEpisodesCutoff` and `labelledNew` in `core/models.dart`. The cutoff date is inclusive.
 - **Played** and **dismissed**: the status says so. Only `played` counts into `played_count`.
 - **Queue as shown and played**: the stored `episode_ids` without played and dismissed episodes.
 - An episode without a state behaves as `{position_ms: 0, status: ""}` with the oldest possible
@@ -261,6 +263,21 @@ gets 413.
 - `app/lib/core/` holds the shared models and the interfaces below; the implementations live in
   the owners' folders. The UI depends only on `core/`.
 - Texts in Czech and English via `flutter gen-l10n` (`app/lib/l10n/app_cs.arb`, `app_en.arb`).
+
+### Local MCP server
+
+- The Dart stdio entry point builds with `dart build cli -t bin/easypodcast_mcp.dart`. It reuses
+  the Flutter-free `core/api.dart`, `core/models.dart`, `data/http_api_client.dart`, and
+  `ui/podcast_search.dart`.
+- It reads the Linux app's saved server URL and token from `meta` through a short-lived,
+  read-only SQLite connection. A 401 clears the cached session. The next tool call reads the
+  desktop database again.
+- It computes In progress, Queue, New episodes, and title matches from API v1. Its in-memory
+  cache uses ETags and episode-list versions, and clears on a server identity change.
+- It sends all library edits through the existing HTTP API. The private SQLite journal records
+  the before and verified after values for each write, scoped to the server URL and ID. Undo
+  checks the after values and sends the previous ones as a new write. The existing Go server
+  provides the same API to the app and the MCP.
 
 ### Interfaces in `app/lib/core/`
 

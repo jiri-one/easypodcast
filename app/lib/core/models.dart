@@ -21,6 +21,12 @@ DateTime stampAfter(DateTime previous, DateTime now) =>
 
 final DateTime oldestTime = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
+DateTime newEpisodesCutoff([DateTime? now]) =>
+    (now ?? DateTime.now()).subtract(const Duration(days: 30));
+
+bool labelledNew(Episode episode, EpisodeState state, {DateTime? now}) =>
+    state.isNew && episode.publishedSince(newEpisodesCutoff(now));
+
 enum EpisodeStatus {
   none(''),
   played('played'),

@@ -1,0 +1,103 @@
+import '../core/api.dart';
+import '../core/models.dart';
+import 'errors.dart';
+
+class ListeningState {
+  ListeningState(StateSnapshot snapshot, this.serverId)
+    : episodes = {
+        for (final state in snapshot.episodes) state.episodeId: state,
+      },
+      queue = snapshot.queue;
+
+  final String serverId;
+  final Map<int, EpisodeState> episodes;
+  final QueueState? queue;
+
+  EpisodeState stateOf(int id) => episodes[id] ?? EpisodeState.initial(id);
+
+  Iterable<int> get visibleQueue => (queue?.episodeIds ?? const <int>[]).where(
+    (id) => !stateOf(id).isFinished,
+  );
+}
+
+class LibraryCache {
+  LibraryCache(this.api);
+
+  final ApiClient api;
+  String? _serverId;
+  Fetched<ListeningState>? _state;
+  Fetched<Map<int, Podcast>>? _podcasts;
+  final _episodes = <int, ({String? version, Fetched<List<Episode>> data})>{};
+
+  void clear(String? serverId) {
+    _serverId = serverId;
+    _state = null;
+    _podcasts = null;
+    _episodes.clear();
+  }
+
+  Future<ListeningState> state({bool forWrite = false}) async {
+    final response = await api.fetchState(ifNoneMatch: _state?.etag);
+    if (response == null) return _state!.value;
+    final id = response.value.serverId;
+    if (id == null || id.isEmpty) {
+      throw const FormatException('Missing server ID');
+    }
+    final changed = _serverId != null && id != _serverId;
+    if (changed) clear(id);
+    _serverId = id;
+    final state = ListeningState(response.value, id);
+    _state = Fetched(state, response.etag);
+    if (changed && forWrite) throw serverChanged;
+    return state;
+  }
+
+  Future<Map<int, Podcast>> podcasts() async {
+    final response = await api.podcasts(ifNoneMatch: _podcasts?.etag);
+    if (response != null) {
+      _podcasts = Fetched({
+        for (final podcast in response.value) podcast.id: podcast,
+      }, response.etag);
+    }
+    return _podcasts!.value;
+  }
+
+  Future<List<Episode>> episodes(int podcastId, String? version) async {
+    final previous = _episodes[podcastId];
+    if (version != null && previous != null && previous.version == version) {
+      return previous.data.value;
+    }
+    final response = await api.episodes(
+      podcastId,
+      ifNoneMatch: previous?.data.etag,
+    );
+    final data = response ?? previous!.data;
+    _episodes[podcastId] = (version: version, data: data);
+    return data.value;
+  }
+
+  Future<Iterable<Episode>> episodeLists(Iterable<Podcast> podcasts) async {
+    final lists = await inBatches(
+      podcasts,
+      (podcast) => episodes(podcast.id, podcast.episodesVersion),
+    );
+    return lists.expand((list) => list);
+  }
+}
+
+Future<List<R>> inBatches<T, R>(
+  Iterable<T> input,
+  Future<R> Function(T) read,
+) async {
+  final results = <R>[];
+  final batch = <Future<R>>[];
+  for (final item in input) {
+    batch.add(read(item));
+    if (batch.length == 4) {
+      results.addAll(await Future.wait(batch));
+      batch.clear();
+    }
+  }
+  results.addAll(await Future.wait(batch));
+  return results;
+}

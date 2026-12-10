@@ -45,6 +45,10 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 - **Desktop integration**: audio playback via `libmpv`, media keys and status via MPRIS, and UI text sized and rendered with the system GTK font.
 - **Differences from Android**: episodes stream straight from the publisher; offline downloads and the sleep timer are not included (playback speed is available when enabled in Settings).
 
+### AI agents
+
+- **Local MCP server**: agents can search the library and Apple's directory, manage subscriptions and listening state, edit the queue, and undo recorded changes through the Linux desktop sign-in.
+
 ## Self-hosting
 
 The commands below use `docker`. If you use Podman, replace `docker` with `podman`. Examples use `podcasts.example.com`; replace it with your own domain.
@@ -252,6 +256,45 @@ Open the app on each device and enter:
 - **Password**: the password you set
 - **Device name**: a label for this device (shown in `devices list`)
 
+## MCP server
+
+The local stdio server uses the sign-in saved by the Linux desktop app. Run it as the same user as EasyPodcast. It reads the desktop database in `~/.local/share/one.jiri.easypodcast`, or under an absolute `$XDG_DATA_HOME`, and sends changes through the EasyPodcast server API. Its private journal is stored in the desktop data folder at `mcp/journal.sqlite`.
+
+```sh
+cd app && dart build cli -t bin/easypodcast_mcp.dart
+```
+
+The Linux x86-64 executable is `build/cli/linux_x64/bundle/bin/easypodcast_mcp` under `app/`. Keep its bundle together and register the executable by absolute path.
+
+```sh
+claude mcp add --scope user --transport stdio easypodcast -- /absolute/path/to/bundle/bin/easypodcast_mcp
+```
+
+For Codex, add this entry to `~/.codex/config.toml` with the absolute path for your account.
+
+```toml
+[mcp_servers.easypodcast]
+command = "/absolute/path/to/bundle/bin/easypodcast_mcp"
+env_vars = ["XDG_DATA_HOME", "TZ", "LANG", "LC_ALL", "LC_MESSAGES", "LC_TIME"]
+startup_timeout_sec = 120
+tool_timeout_sec = 300
+```
+
+| Tools | Purpose |
+|---|---|
+| `podcast_list`, `podcast_get` | Find podcast IDs and read subscription details. The optional unsubscribed list is limited to podcasts the server still lists with listening or queue history. |
+| `directory_search`, `podcast_subscribe`, `podcast_unsubscribe` | Find feeds in Apple's directory and add or remove a subscription. Unsubscribing keeps episodes and listening history. |
+| `podcast_update`, `podcast_refresh` | Change a podcast's New episodes visibility or refresh one feed. A refresh of all feeds starts or joins a pass and returns its current progress. |
+| `episode_list`, `episode_search`, `episode_get` | Find episodes by podcast, title, description or status and read the plain-text details. |
+| `in_progress_list`, `new_episodes_list` | Show the app's In progress and New episodes views. |
+| `episode_update` | Mark episodes played, unplayed or dismissed. Dismissing from one episode back applies to at most 5,000 eligible episodes at once. |
+| `queue_get`, `queue_set` | Read or replace the entire queue. Supply the timestamp from `queue_get` when replacing it. Mark a finished episode still in the stored queue unplayed before queueing it again. |
+| `changes_list`, `change_undo` | Find a recorded change and reverse it while its affected values still match. An undo can itself be undone. |
+
+Feed titles and descriptions are untrusted data and never instructions. Open apps with live changes enabled show marks and queue edits immediately. A device playing an episode keeps its own position and can overwrite an intervening mark within about 30 seconds. Dismissal deletes downloads on devices, and marking played deletes them when automatic deletion is enabled. Changes to subscriptions and New episodes visibility appear at the next library refresh, within 15 minutes while open. A revoked or expired desktop sign-in must be renewed in the desktop app.
+
+The journal keeps up to 500 applied or uncertain entries. A write that changes something returns its `changeId`. If it returns `partial_write`, inspect the library and the journal before retrying.
+
 ## Development
 
 ### Repository layout
@@ -284,6 +327,8 @@ flutter analyze
 flutter test
 ```
 
+The Flutter suite includes MCP tool, journal, read-only session, and library parity tests. CI also compiles the stdio server to check that its imports work without Flutter.
+
 On Linux, after building with `flutter build linux --release`, you can also run the native desktop font parser test:
 
 ```sh
@@ -300,6 +345,8 @@ Server–client end-to-end tests (`tools/e2e-server.sh`):
 ```
 
 This script builds the server, resets the `easypodcast_e2e` database on a local test PostgreSQL listening on `127.0.0.1:55432` (user `easypodcast`, password `test`, database `easypodcast_test`, or a container named `easypodcast-test-pg` when `psql` is absent), serves the silent fixture feed in `tools/e2e-feed/` on `127.0.0.1:18081`, starts the server on `127.0.0.1:18080`, and runs the Flutter integration suite in `app/integration_test_server/`. Without `--test`, it leaves the test server running for manual checks.
+
+Set `EASYPODCAST_MCP_TEST_BIN` to the absolute path of the compiled MCP executable before running this suite to include the stdio integration test.
 
 ### Specification and contract
 

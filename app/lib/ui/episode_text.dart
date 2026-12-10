@@ -8,12 +8,6 @@ import 'eink_widgets.dart';
 
 const metadataSeparator = ' · ';
 
-DateTime newEpisodesCutoff() =>
-    DateTime.now().subtract(const Duration(days: 30));
-
-bool labelledNew(Episode episode, EpisodeState state) =>
-    state.isNew && episode.publishedSince(newEpisodesCutoff());
-
 String positionText(Duration position, {bool padMinutes = false}) {
   final minutes = position.inMinutes.remainder(60);
   final seconds = position.inSeconds.remainder(60).toString().padLeft(2, '0');

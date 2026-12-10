@@ -113,7 +113,7 @@ if [[ ${1:-} == --test ]]; then
   (
     # Flutter classifies this path as device tests when invoked from app/.
     cd -- "$root/app/integration_test_server"
-    exec setsid flutter test --no-pub --reporter expanded .
+    exec setsid flutter test --no-pub --reporter expanded --concurrency=1 .
   ) 9>&- >"$logs/flutter.log" 2>&1 &
   test_pid=$!
   status=0

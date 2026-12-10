@@ -162,9 +162,17 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   obrazovku, #934).
 - Webová verze: O16.
 
+### 4.4 MCP pro vlastní agenty
+
+Lokální MCP server na Linuxu používá přihlášení desktopové aplikace a komunikuje přes standardní
+vstup a výstup. Agent může hledat podcasty a díly, spravovat odběry, označovat díly a upravovat
+frontu. Změny posílá přes API serveru. Soukromý deník umožňuje vrátit zaznamenanou změnu, pokud
+se její hodnoty mezitím nezměnily. Názvy a popisy z feedů jsou nedůvěryhodný obsah.
+
 ## 5. Co systém dělat nebude
 
-- video a YouTube, přepisy, AI;
+- video a YouTube, přepisy, funkce AI přímo v aplikaci. Vlastní agenti posluchače mohou
+  spravovat knihovnu přes MCP server (§4.4);
 - doporučování a objevování, komentáře, hodnocení, sdílení;
 - štítky, inbox, chytré playlisty, statistiky kromě počtu přehraných dílů;
 - upozornění na nové díly;
