@@ -295,10 +295,10 @@ void main() {
     );
     expect(api.playedFilter, isFalse);
     expect(_ids(await call('episode_search', {...args, 'podcastId': 1})), [
-      mixedId,
       bothId,
-      descriptionId,
       titleId,
+      mixedId,
+      descriptionId,
     ]);
     expect(api.searchedPodcast, 1);
     await expectLater(
@@ -395,6 +395,7 @@ void main() {
       journal: journal,
       serverUrl: _serverUrl,
       clock: () => clock().add(const Duration(hours: 25)),
+      token: _desktopToken,
     );
     await expectLater(
       ahead.call('episode_update', {

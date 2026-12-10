@@ -58,7 +58,7 @@ void secureJournalDirectory(String directory) {
       FileSystemEntityType.directory) {
     throw _insecure;
   }
-  _setMode(directory, 0x1c0, '0700');
+  _setMode(directory, '700');
 }
 
 void secureJournalFiles(String database) {
@@ -71,18 +71,20 @@ void secureJournalFiles(String database) {
     final type = FileSystemEntity.typeSync(file, followLinks: false);
     if (type == FileSystemEntityType.notFound) continue;
     if (type != FileSystemEntityType.file) throw _insecure;
-    _setMode(file, 0x180, '0600');
+    _setMode(file, '600');
   }
 }
 
-void _setMode(String target, int mode, String octal) {
+void _setMode(String target, String octal) {
   const permissionBits = 0xfff;
+  final mode = int.parse(octal, radix: 8);
   final before = FileStat.statSync(target);
   if (before.type == FileSystemEntityType.notFound ||
       before.mode & permissionBits == mode) {
     return;
   }
-  Process.runSync('chmod', ['0$octal', '--', target]);
+  // GNU chmod keeps a directory's setgid bit unless the mode has two leading zeros.
+  Process.runSync('chmod', ['--', '00$octal', target]);
   final after = FileStat.statSync(target);
   if (after.type != FileSystemEntityType.notFound &&
       after.mode & permissionBits != mode) {

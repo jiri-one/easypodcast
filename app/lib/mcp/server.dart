@@ -67,7 +67,9 @@ final class EasyPodcastMcp extends MCPServer with ToolsSupport {
       path.join(directory, 'mcp', 'journal.sqlite'),
     );
     final http = IOClient(
-      HttpClient()..userAgent = 'EasyPodcast-MCP/$_version',
+      HttpClient()
+        ..userAgent = 'EasyPodcast-MCP/$_version'
+        ..idleTimeout = const Duration(seconds: 45),
     );
     _http = http;
     return PodcastTools(

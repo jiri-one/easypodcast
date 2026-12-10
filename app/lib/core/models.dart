@@ -27,6 +27,17 @@ DateTime newEpisodesCutoff([DateTime? now]) =>
 bool labelledNew(Episode episode, EpisodeState state, {DateTime? now}) =>
     state.isNew && episode.publishedSince(newEpisodesCutoff(now));
 
+/// "Dismiss this and older": [episodes] come in the server's newest-first order.
+List<Episode> olderNewEpisodes(
+  Iterable<Episode> episodes,
+  int episodeId,
+  EpisodeState Function(int) stateOf,
+  Set<int> queued,
+) => [
+  for (final item in episodes.skipWhile((e) => e.id != episodeId))
+    if (stateOf(item.id).isNew && !queued.contains(item.id)) item,
+];
+
 enum EpisodeStatus {
   none(''),
   played('played'),

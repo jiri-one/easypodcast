@@ -138,7 +138,7 @@ class ChangeJournal {
         scope,
         tool,
         formatTime(time),
-        _encode(steps),
+        jsonEncode(steps),
         _summary(steps),
         reverses,
       ],
@@ -160,14 +160,8 @@ class ChangeJournal {
   void finish(int id, List<ChangeStep> steps) => _transaction(() {
     _db.execute(
       "UPDATE changes SET state = 'applied', steps = ?, summary = ? WHERE id = ?",
-      [_encode(steps), _summary(steps), id],
+      [jsonEncode(steps), _summary(steps), id],
     );
-    if (_db.updatedRows == 0) {
-      throw const ToolFailure(
-        'storage',
-        'The journal entry is no longer available.',
-      );
-    }
     _prune();
   });
 
@@ -227,8 +221,6 @@ class ChangeJournal {
     )
   ''');
 }
-
-String _encode(List<ChangeStep> steps) => jsonEncode(steps);
 
 String _summary(List<ChangeStep> steps) {
   final episodes = steps.where((step) => step.kind == StepKind.episode).length;

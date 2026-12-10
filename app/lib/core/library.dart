@@ -103,12 +103,9 @@ abstract class Library extends ChangeNotifier {
   List<Episode> dismissOlderCandidates(int episodeId) {
     final chosen = episode(episodeId);
     if (chosen == null) return const [];
-    final queued = queue.map((item) => item.id).toSet();
-    final episodes = episodesOf(chosen.podcastId);
-    return [
-      for (final item in episodes.skipWhile((e) => e.id != episodeId))
-        if (stateOf(item.id).isNew && !queued.contains(item.id)) item,
-    ];
+    return olderNewEpisodes(episodesOf(chosen.podcastId), episodeId, stateOf, {
+      for (final item in queue) item.id,
+    });
   }
 
   /// Dismisses this and older episodes of its podcast that are new and unqueued.

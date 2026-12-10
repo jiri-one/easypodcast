@@ -16,17 +16,18 @@ class PodcastTools {
     required ApiClient api,
     required this.serverUrl,
     required this.journal,
+    required this._token,
     this._clock = nowUtc,
-    this._token,
   }) : _api = api,
        _cache = LibraryCache(api);
 
   final ApiClient _api;
   final LibraryCache _cache;
   final DateTime Function() _clock;
-  final String? _token;
+  final String _token;
   final String serverUrl;
   final ChangeJournal journal;
+  final _foldedTitles = <String, String>{};
 
   Future<Json> call(String name, Json args) async {
     try {
@@ -55,10 +56,9 @@ class PodcastTools {
       });
       return _redact(result) as Json;
     } on ApiException catch (error) {
-      if (error.statusCode == 409) _cache.clear(error.serverId);
+      if (error.statusCode == 409) _cache.clear();
       rethrow;
     } on ToolFailure catch (error) {
-      if (_token == null) rethrow;
       throw ToolFailure(
         error.code,
         _redact(error.message) as String,
@@ -67,16 +67,12 @@ class PodcastTools {
     }
   }
 
-  Object? _redact(Object? value) {
-    final token = _token;
-    if (token == null) return value;
-    return switch (value) {
-      String() => value.replaceAll(token, '[redacted]'),
-      Json() => value.map((key, item) => MapEntry(key, _redact(item))),
-      Iterable<Object?>() => value.map(_redact).toList(),
-      _ => value,
-    };
-  }
+  Object? _redact(Object? value) => switch (value) {
+    String() => value.replaceAll(_token, '[redacted]'),
+    Json() => value.map((key, item) => MapEntry(key, _redact(item))),
+    Iterable<Object?>() => value.map(_redact).toList(),
+    _ => value,
+  };
 
   String _scope(ListeningState state) =>
       jsonEncode([serverUrl, state.serverId]);
@@ -154,33 +150,27 @@ class PodcastTools {
     final statuses = _statuses(args);
     final played = _playedFilter(statuses);
     final words = podcastSearchWords(query);
+    bool keeps(Episode episode) => view.keeps(episode, statuses);
+    final EpisodeMatches matches;
     if (args['podcastId'] case final int id) {
       final ids = await _api.searchPodcast(id, query, played: played);
       final episodes = await _cache.episodes(id, podcasts[id]?.episodesVersion);
-      final byId = {for (final episode in episodes) episode.id: episode};
-      return {
-        'episodes': [
-          for (final id in ids)
-            if (byId[id] case final Episode episode
-                when view.keeps(episode, statuses))
-              {
-                ...view.summary(episode),
-                'match': podcastTitleMatches(episode.title, words)
-                    ? 'title'
-                    : 'description',
-              },
-        ],
-      };
+      matches = matchPodcastEpisodes(
+        episodes.where(keeps).toList(),
+        words,
+        ids.toSet(),
+      );
+    } else {
+      final subscribed = podcasts.values.where((podcast) => podcast.subscribed);
+      final episodes = await _cache.episodeLists(subscribed);
+      final descriptions = await _api.searchAll(query, played: played);
+      matches = matchLibraryEpisodes(
+        episodes.where(keeps),
+        words,
+        descriptions.toSet(),
+        _foldedTitles,
+      );
     }
-    final subscribed = podcasts.values.where((podcast) => podcast.subscribed);
-    final episodes = await _cache.episodeLists(subscribed);
-    final descriptions = await _api.searchAll(query, played: played);
-    final matches = matchLibraryEpisodes(
-      episodes.where((episode) => view.keeps(episode, statuses)),
-      words,
-      descriptions.toSet(),
-      {},
-    );
     return {
       'episodes': [
         for (final (index, episode) in matches.episodes.indexed)
@@ -207,17 +197,14 @@ class PodcastTools {
 
   Future<Json> _queueGet() async {
     final state = await _cache.state();
-    final ids = state.visibleQueue.toList();
-    final podcasts = ids.isEmpty
-        ? const <int, Podcast>{}
-        : await _cache.podcasts();
-    final episodes = ids.isEmpty
+    final empty = state.visibleQueue.isEmpty;
+    final podcasts = empty ? const <int, Podcast>{} : await _cache.podcasts();
+    final episodes = empty
         ? const <Episode>[]
         : await _cache.episodeLists(podcasts.values);
     return {
       'episodes': _queueSummaries(
         _EpisodeView(state, podcasts, _clock()),
-        ids,
         episodes,
       ),
       'updatedAt': _time(state.queue?.updatedAt),
@@ -287,9 +274,7 @@ class PodcastTools {
     }
     await _cache.state(forWrite: true);
     if (!(await _requirePodcast(id)).subscribed) throw _refreshMissing;
-    await _cache.state(forWrite: true);
     await _api.refreshPodcast(id);
-    await _cache.state(forWrite: true);
     final podcast = await _requirePodcast(id);
     return {
       'lastSuccessAt': _time(podcast.lastSuccessAt),
@@ -341,17 +326,13 @@ Json _page(Json args, Iterable<Episode> episodes, _EpisodeView view) {
   };
 }
 
-List<Json> _queueSummaries(
-  _EpisodeView view,
-  Iterable<int> ids,
-  Iterable<Episode> episodes,
-) {
+List<Json> _queueSummaries(_EpisodeView view, Iterable<Episode> episodes) {
   final byId = {
     for (final episode in episodes)
       if (view.queue.contains(episode.id)) episode.id: episode,
   };
   return [
-    for (final id in ids)
+    for (final id in view.state.visibleQueue)
       if (byId[id] case final Episode episode) view.summary(episode),
   ];
 }

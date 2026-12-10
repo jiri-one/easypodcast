@@ -24,13 +24,11 @@ class LibraryCache {
   LibraryCache(this.api);
 
   final ApiClient api;
-  String? _serverId;
   Fetched<ListeningState>? _state;
   Fetched<Map<int, Podcast>>? _podcasts;
   final _episodes = <int, ({String? version, Fetched<List<Episode>> data})>{};
 
-  void clear(String? serverId) {
-    _serverId = serverId;
+  void clear() {
     _state = null;
     _podcasts = null;
     _episodes.clear();
@@ -43,9 +41,9 @@ class LibraryCache {
     if (id == null || id.isEmpty) {
       throw const FormatException('Missing server ID');
     }
-    final changed = _serverId != null && id != _serverId;
-    if (changed) clear(id);
-    _serverId = id;
+    final previous = _state?.value.serverId;
+    final changed = previous != null && id != previous;
+    if (changed) clear();
     final state = ListeningState(response.value, id);
     _state = Fetched(state, response.etag);
     if (changed && forWrite) throw serverChanged;
@@ -77,7 +75,7 @@ class LibraryCache {
   }
 
   Future<Iterable<Episode>> episodeLists(Iterable<Podcast> podcasts) async {
-    final lists = await inBatches(
+    final lists = await fetchAll(
       podcasts,
       (podcast) => episodes(podcast.id, podcast.episodesVersion),
     );
@@ -85,19 +83,20 @@ class LibraryCache {
   }
 }
 
-Future<List<R>> inBatches<T, R>(
+Future<List<R>> fetchAll<T, R>(
   Iterable<T> input,
   Future<R> Function(T) read,
 ) async {
-  final results = <R>[];
-  final batch = <Future<R>>[];
-  for (final item in input) {
-    batch.add(read(item));
-    if (batch.length == 4) {
-      results.addAll(await Future.wait(batch));
-      batch.clear();
+  final items = input.toList();
+  final results = List<R?>.filled(items.length, null);
+  var next = 0;
+  Future<void> worker() async {
+    while (next < items.length) {
+      final index = next++;
+      results[index] = await read(items[index]);
     }
   }
-  results.addAll(await Future.wait(batch));
-  return results;
+
+  await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+  return results.cast<R>();
 }

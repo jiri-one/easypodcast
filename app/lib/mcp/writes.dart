@@ -6,7 +6,6 @@ extension _PodcastWrites on PodcastTools {
     if (feedUrl.isEmpty) throw invalidInput('Enter a feed URL.');
     final state = await _cache.state(forWrite: true);
     final before = await _cache.podcasts();
-    await _cache.state(forWrite: true);
     try {
       return await _write(
         'podcast_subscribe',
@@ -47,7 +46,6 @@ extension _PodcastWrites on PodcastTools {
     if (!podcast.subscribed) {
       return {'podcast': _podcastSummary(podcast), 'unchanged': true};
     }
-    await _cache.state(forWrite: true);
     final step = ChangeStep(
       StepKind.subscribed,
       id,
@@ -71,7 +69,6 @@ extension _PodcastWrites on PodcastTools {
     if (podcast.showInNewEpisodes == show) {
       return {'podcast': _podcastSummary(podcast), 'unchanged': true};
     }
-    await _cache.state(forWrite: true);
     final step = ChangeStep(StepKind.showInNewEpisodes, id, !show, show);
     return _write('podcast_update', state, [step], (sent) async {
       sent();
@@ -119,10 +116,14 @@ extension _PodcastWrites on PodcastTools {
       } else if (selected.isDismissed && selected.positionMs == 0) {
         unchanged.add(boundary);
       }
-      final queue = state.visibleQueue.toSet();
       ids = [
-        for (final item in episodes.skipWhile((item) => item.id != boundary))
-          if (state.stateOf(item.id).isNew && !queue.contains(item.id)) item.id,
+        for (final item in olderNewEpisodes(
+          episodes,
+          boundary,
+          state.stateOf,
+          state.visibleQueue.toSet(),
+        ))
+          item.id,
       ];
       if (ids.length > 5000) {
         throw invalidInput(
@@ -134,14 +135,14 @@ extension _PodcastWrites on PodcastTools {
           .where((id) => !state.episodes.containsKey(id))
           .toList();
       if (unchecked.isNotEmpty) {
-        final found = await inBatches(unchecked, _findEpisode);
+        final found = await fetchAll(unchecked, _findEpisode);
         for (final (index, episode) in found.indexed) {
           if (episode == null) notFound.add(unchecked[index]);
         }
         state = await _cache.state(forWrite: true);
       }
     }
-    final now = _writeTime();
+    final now = _clock();
     final steps = <ChangeStep>[];
     for (final id in ids) {
       if (notFound.contains(id)) continue;
@@ -187,11 +188,6 @@ extension _PodcastWrites on PodcastTools {
   }
 
   Future<Json> _queueSet(Json args) async {
-    if (!args.containsKey('expectedUpdatedAt')) {
-      throw invalidInput(
-        'Use updatedAt from queue_get, including null for no queue.',
-      );
-    }
     final expected = args['expectedUpdatedAt'] as String?;
     if (expected != null) {
       final time = DateTime.tryParse(expected);
@@ -214,7 +210,7 @@ extension _PodcastWrites on PodcastTools {
         if (requested.contains(episode.id)) episode.id: episode,
     };
     // A feed with no history can enter the catalogue as soon as its episode is queued.
-    final otherEpisodes = await inBatches(
+    final otherEpisodes = await fetchAll(
       ids.where((id) => !known.containsKey(id)),
       _findEpisode,
     );
@@ -222,7 +218,7 @@ extension _PodcastWrites on PodcastTools {
       state = await _cache.state(forWrite: true);
       if (expected != _time(state.queue?.updatedAt)) throw _queueConflict;
     }
-    final now = _writeTime();
+    final now = _clock();
     final stored = state.queue?.episodeIds.toSet() ?? {};
     final wanted = <int>[];
     final dropped = <int>[];
@@ -264,7 +260,7 @@ extension _PodcastWrites on PodcastTools {
       return _WriteResult(
         push.applied,
         {
-          'episodes': _queueSummaries(view, result.visibleQueue, [
+          'episodes': _queueSummaries(view, [
             ...known.values,
             ...otherEpisodes.nonNulls,
           ]),
@@ -280,12 +276,7 @@ extension _PodcastWrites on PodcastTools {
         failure:
             push.clockFailure ??
             (push.lost.any((step) => step.kind == StepKind.queue)
-                ? ToolFailure('conflict', _queueConflict.message, {
-                    if (push.skippedEpisodes.isNotEmpty)
-                      'skipped': push.skippedEpisodes,
-                    if (push.reply.unknown.isNotEmpty)
-                      'notFound': push.reply.unknown,
-                  })
+                ? ToolFailure('conflict', _queueConflict.message, push.details)
                 : null),
       );
     });
@@ -317,7 +308,6 @@ extension _PodcastWrites on PodcastTools {
       ];
       if (changed.isNotEmpty) throw _undoConflict(changed);
       if (!stateWrite) {
-        await _cache.state(forWrite: true);
         final step = reversed.single;
         final id = step.id!;
         final restore = step.after as bool;
@@ -334,7 +324,7 @@ extension _PodcastWrites on PodcastTools {
         }
         return _WriteResult([step], {'reverses': changeId});
       }
-      final now = _writeTime();
+      final now = _clock();
       final steps = [for (final step in reversed) _stampUndo(step, now)];
       sent();
       final push = await _push(listening, steps);
@@ -353,11 +343,6 @@ extension _PodcastWrites on PodcastTools {
     }, reverses: changeId);
   }
 
-  DateTime _writeTime() => DateTime.fromMillisecondsSinceEpoch(
-    _clock().millisecondsSinceEpoch,
-    isUtc: true,
-  );
-
   Future<_StatePush> _push(ListeningState state, List<ChangeStep> steps) async {
     final reply = await _api.pushState(
       serverId: state.serverId,
@@ -369,10 +354,6 @@ extension _PodcastWrites on PodcastTools {
           ? steps.last.after as QueueState
           : null,
     );
-    if (reply.serverId != state.serverId) {
-      _cache.clear(reply.serverId);
-      throw serverChanged;
-    }
     final applied = <ChangeStep>[];
     final lost = <ChangeStep>[];
     final unknown = reply.unknown.toSet();
@@ -413,12 +394,10 @@ extension _PodcastWrites on PodcastTools {
     Future<_WriteResult> Function(void Function() sent) perform, {
     int? reverses,
   }) async {
-    final scope = _scope(state);
-    _checkJournalValues(scope, steps);
     final id = journal.begin(
-      scope,
+      _scope(state),
       tool,
-      _writeTime(),
+      _clock(),
       steps,
       reverses: reverses,
     );
@@ -426,7 +405,6 @@ extension _PodcastWrites on PodcastTools {
     late final _WriteResult result;
     try {
       result = await perform(() => sent = true);
-      _checkJournalValues(scope, result.applied);
       if (result.applied.isEmpty) {
         journal.cancel(id);
       } else {
@@ -460,17 +438,6 @@ extension _PodcastWrites on PodcastTools {
     }
     return {...result.data, ...change};
   }
-
-  void _checkJournalValues(String scope, List<ChangeStep> steps) {
-    final token = _token;
-    if (token != null &&
-        (scope.contains(token) ||
-            steps.any((step) => step.feedUrl?.contains(token) == true))) {
-      throw invalidInput(
-        'A server or feed address contains the desktop sign-in token.',
-      );
-    }
-  }
 }
 
 class _WriteResult {
@@ -494,14 +461,21 @@ class _StatePush {
         {'episodeId': step.id, 'reason': 'changedElsewhere'},
   ];
 
-  ToolFailure? get clockFailure {
-    if (reply.future.isEmpty) return null;
+  Json get details {
     final skipped = skippedEpisodes;
-    return ToolFailure(clockError.code, clockError.message, {
+    return {
       if (skipped.isNotEmpty) 'skipped': skipped,
       if (reply.unknown.isNotEmpty) 'notFound': reply.unknown,
-    });
+    };
   }
+
+  ToolFailure? get clockFailure => reply.future.isEmpty
+      ? null
+      : ToolFailure(
+          'clock',
+          'The server rejected a timestamp more than 24 hours ahead. Check this computer’s clock.',
+          details,
+        );
 }
 
 const _queueConflict = ToolFailure(

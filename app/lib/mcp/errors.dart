@@ -1,7 +1,5 @@
-import 'dart:async';
 import 'dart:io';
 
-import 'package:http/http.dart' as http;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../core/api.dart';
@@ -26,10 +24,6 @@ const serverChanged = ToolFailure(
   'server_changed',
   'The server identity changed. Read the library again before writing.',
 );
-const clockError = ToolFailure(
-  'clock',
-  'The server rejected a timestamp more than 24 hours ahead. Check this computer’s clock.',
-);
 
 ToolFailure invalidInput(String message) =>
     ToolFailure('invalid_input', message);
@@ -53,10 +47,7 @@ ToolFailure describeError(Object error) => switch (error) {
     'server',
     'The EasyPodcast server could not complete the request.',
   ),
-  OfflineException() ||
-  TimeoutException() ||
-  SocketException() ||
-  http.ClientException() => const ToolFailure(
+  OfflineException() => const ToolFailure(
     'network',
     'Could not reach the EasyPodcast server in time.',
   ),
