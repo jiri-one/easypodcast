@@ -114,6 +114,18 @@ void main() {
     expect(journal.get(_scope, cancelled), isNull);
   });
 
+  test('symlinks in place of the mcp directory or journal are refused', () {
+    final target = Directory(path.join(directory.parent.path, 'elsewhere'))
+      ..createSync();
+    Link(directory.path).createSync(target.path);
+    expect(() => ChangeJournal(file), throwsA(isA<ToolFailure>()));
+    Link(directory.path).deleteSync();
+    directory.createSync();
+    Link(file).createSync(path.join(target.path, 'journal.sqlite'));
+    expect(() => ChangeJournal(file), throwsA(isA<ToolFailure>()));
+    expect(target.listSync(), isEmpty);
+  });
+
   test(
     'the mcp directory and journal are private on creation and reopen',
     () async {

@@ -27,7 +27,6 @@ class PodcastTools {
   final String _token;
   final String serverUrl;
   final ChangeJournal journal;
-  final _foldedTitles = <String, String>{};
 
   Future<Json> call(String name, Json args) async {
     try {
@@ -101,8 +100,9 @@ class PodcastTools {
     };
   }
 
-  Future<Podcast> _requirePodcast(int id) async =>
-      (await _cache.podcasts())[id] ?? (throw _podcastMissing);
+  Future<Podcast> _requirePodcast(int id, {bool forWrite = false}) async =>
+      (await _cache.podcasts(forWrite: forWrite))[id] ??
+      (throw _podcastMissing);
 
   Future<Json> _directorySearch(String query) async {
     try {
@@ -168,12 +168,12 @@ class PodcastTools {
         episodes.where(keeps),
         words,
         descriptions.toSet(),
-        _foldedTitles,
+        {},
       );
     }
     return {
       'episodes': [
-        for (final (index, episode) in matches.episodes.indexed)
+        for (final (index, episode) in matches.episodes.take(200).indexed)
           {
             ...view.summary(episode),
             'match': index < matches.titleMatches ? 'title' : 'description',
@@ -272,8 +272,10 @@ class PodcastTools {
         'total': progress.total,
       };
     }
-    await _cache.state(forWrite: true);
-    if (!(await _requirePodcast(id)).subscribed) throw _refreshMissing;
+    await _cache.state();
+    if (!(await _requirePodcast(id, forWrite: true)).subscribed) {
+      throw _refreshMissing;
+    }
     await _api.refreshPodcast(id);
     final podcast = await _requirePodcast(id);
     return {

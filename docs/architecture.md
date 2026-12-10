@@ -275,7 +275,8 @@ gets 413.
 - It computes In progress, Queue, New episodes, and title matches from API v1. Its in-memory
   cache uses ETags and episode-list versions, and clears on a server identity change.
 - It sends all library edits through the existing HTTP API. The private SQLite journal records
-  the before and verified after values for each write, scoped to the server URL and ID. Undo
+  the before and verified after values for each edit except feed refreshes, scoped to the server
+  URL and ID. Undo
   checks the after values and sends the previous ones as a new write. The existing Go server
   provides the same API to the app and the MCP.
 

@@ -49,6 +49,7 @@ final _status = Schema.list(
   items: UntitledSingleSelectEnumSchema(
     values: ['new', 'unplayed', 'inProgress', 'played', 'dismissed'],
   ),
+  minItems: 1,
   description: 'Include only episodes with one of these statuses.',
 );
 

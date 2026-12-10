@@ -459,6 +459,17 @@ void main() {
       expect(api.podcastUpdates, 0);
       await call('episode_list', {'podcastId': 1});
       expect(api.episodesCalls[1], 3);
+      server.serverId = 'third-replacement';
+      await expectLater(
+        call('changes_list'),
+        throwsA(_failure('server_changed')),
+      );
+      api.beforePodcasts = () async => server.serverId = 'fourth-replacement';
+      await expectLater(
+        call('podcast_unsubscribe', {'podcastId': 1}),
+        throwsA(_failure('server_changed')),
+      );
+      expect(api.unsubscriptions, 0);
     },
   );
 
@@ -508,6 +519,12 @@ void main() {
     await undo(result['changeId'] as int);
     expect(server.states[boundary]!.isNew, isTrue);
     expect(server.states[oldest]!.isNew, isTrue);
+    expect((await mark([started], 'dismissed', older: true))['skipped'], [
+      {'episodeId': started, 'reason': 'started'},
+    ]);
+    expect((await mark([queued], 'dismissed', older: true))['skipped'], [
+      {'episodeId': queued, 'reason': 'queued'},
+    ]);
     for (final (ids, status) in [
       ([oldest, boundary], 'dismissed'),
       ([oldest], 'played'),
@@ -519,16 +536,25 @@ void main() {
     }
   });
 
-  test('andOlder rejects more than 5000 candidates before sending', () async {
-    server.addPodcast(1, 'Garden Radio');
-    final ids = server.addEpisodes(1, 5001);
-    await expectLater(
-      mark([ids.last], 'dismissed', older: true),
-      throwsA(_failure('invalid_input')),
-    );
-    expect(api.pushCalls, 0);
-    expect(await changes(), isEmpty);
-  });
+  test(
+    'andOlder accepts 5000 candidates and rejects more before sending',
+    () async {
+      server.addPodcast(1, 'Garden Radio');
+      final ids = server.addEpisodes(1, 5001);
+      await expectLater(
+        mark([ids.last], 'dismissed', older: true),
+        throwsA(_failure('invalid_input')),
+      );
+      expect(api.pushCalls, 0);
+      expect(await changes(), isEmpty);
+      final result = await mark(
+        [ids[ids.length - 2]],
+        'dismissed',
+        older: true,
+      );
+      expect(result['updated'], hasLength(5000));
+    },
+  );
 
   test(
     'queue conflicts before writing and keeps resets when a newer queue wins',
@@ -538,6 +564,7 @@ void main() {
       seedState(finished, status: EpisodeStatus.dismissed, duration: 57000);
       server.push([], QueueState(episodeIds: [other], updatedAt: clock()));
       await expectLater(queue([finished]), throwsA(_failure('conflict')));
+      await expectLater(queue([]), throwsA(_failure('conflict')));
       expect(api.pushCalls, 0);
 
       api.beforePush = () async => server.push(

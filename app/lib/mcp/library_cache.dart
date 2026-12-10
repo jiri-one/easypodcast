@@ -34,7 +34,7 @@ class LibraryCache {
     _episodes.clear();
   }
 
-  Future<ListeningState> state({bool forWrite = false}) async {
+  Future<ListeningState> state() async {
     final response = await api.fetchState(ifNoneMatch: _state?.etag);
     if (response == null) return _state!.value;
     final id = response.value.serverId;
@@ -46,18 +46,21 @@ class LibraryCache {
     if (changed) clear();
     final state = ListeningState(response.value, id);
     _state = Fetched(state, response.etag);
-    if (changed && forWrite) throw serverChanged;
+    if (changed) throw serverChanged;
     return state;
   }
 
-  Future<Map<int, Podcast>> podcasts() async {
+  Future<Map<int, Podcast>> podcasts({bool forWrite = false}) async {
     final response = await api.podcasts(ifNoneMatch: _podcasts?.etag);
     if (response != null) {
       _podcasts = Fetched({
         for (final podcast in response.value) podcast.id: podcast,
       }, response.etag);
     }
-    return _podcasts!.value;
+    final podcasts = _podcasts!.value;
+    // Podcast writes have no server-side identity check, so the list they act on must come from the checked server.
+    if (forWrite) await state();
+    return podcasts;
   }
 
   Future<List<Episode>> episodes(int podcastId, String? version) async {

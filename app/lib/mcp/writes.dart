@@ -4,8 +4,8 @@ extension _PodcastWrites on PodcastTools {
   Future<Json> _subscribe(String url) async {
     final feedUrl = url.trim();
     if (feedUrl.isEmpty) throw invalidInput('Enter a feed URL.');
-    final state = await _cache.state(forWrite: true);
-    final before = await _cache.podcasts();
+    final state = await _cache.state();
+    final before = await _cache.podcasts(forWrite: true);
     try {
       return await _write(
         'podcast_subscribe',
@@ -41,8 +41,8 @@ extension _PodcastWrites on PodcastTools {
   }
 
   Future<Json> _unsubscribe(int id) async {
-    final state = await _cache.state(forWrite: true);
-    final podcast = await _requirePodcast(id);
+    final state = await _cache.state();
+    final podcast = await _requirePodcast(id, forWrite: true);
     if (!podcast.subscribed) {
       return {'podcast': _podcastSummary(podcast), 'unchanged': true};
     }
@@ -64,8 +64,8 @@ extension _PodcastWrites on PodcastTools {
   }
 
   Future<Json> _podcastUpdate(int id, bool show) async {
-    final state = await _cache.state(forWrite: true);
-    final podcast = await _requirePodcast(id);
+    final state = await _cache.state();
+    final podcast = await _requirePodcast(id, forWrite: true);
     if (podcast.showInNewEpisodes == show) {
       return {'podcast': _podcastSummary(podcast), 'unchanged': true};
     }
@@ -94,7 +94,7 @@ extension _PodcastWrites on PodcastTools {
         'andOlder requires exactly one episode ID and dismissed status.',
       );
     }
-    var state = await _cache.state(forWrite: true);
+    var state = await _cache.state();
     final notFound = <int>{};
     final unchanged = <int>[];
     final skipped = <Json>[];
@@ -109,19 +109,27 @@ extension _PodcastWrites on PodcastTools {
         episode.podcastId,
         podcast?.episodesVersion,
       );
-      state = await _cache.state(forWrite: true);
+      state = await _cache.state();
       final selected = state.stateOf(boundary);
-      if (selected.isPlayed) {
-        skipped.add({'episodeId': boundary, 'reason': 'played'});
-      } else if (selected.isDismissed && selected.positionMs == 0) {
+      final queued = state.visibleQueue.toSet();
+      if (selected.isDismissed) {
         unchanged.add(boundary);
+      } else if (!selected.isNew || queued.contains(boundary)) {
+        skipped.add({
+          'episodeId': boundary,
+          'reason': selected.isPlayed
+              ? 'played'
+              : selected.isInProgress
+              ? 'started'
+              : 'queued',
+        });
       }
       ids = [
         for (final item in olderNewEpisodes(
           episodes,
           boundary,
           state.stateOf,
-          state.visibleQueue.toSet(),
+          queued,
         ))
           item.id,
       ];
@@ -139,7 +147,7 @@ extension _PodcastWrites on PodcastTools {
         for (final (index, episode) in found.indexed) {
           if (episode == null) notFound.add(unchecked[index]);
         }
-        state = await _cache.state(forWrite: true);
+        state = await _cache.state();
       }
     }
     final now = _clock();
@@ -196,7 +204,7 @@ extension _PodcastWrites on PodcastTools {
       }
     }
     final ids = (args['episodeIds'] as List).cast<int>();
-    var state = await _cache.state(forWrite: true);
+    var state = await _cache.state();
     if (expected != _time(state.queue?.updatedAt)) throw _queueConflict;
     final podcasts = ids.isEmpty
         ? const <int, Podcast>{}
@@ -215,7 +223,7 @@ extension _PodcastWrites on PodcastTools {
       _findEpisode,
     );
     if (ids.isNotEmpty) {
-      state = await _cache.state(forWrite: true);
+      state = await _cache.state();
       if (expected != _time(state.queue?.updatedAt)) throw _queueConflict;
     }
     final now = _clock();
@@ -283,25 +291,22 @@ extension _PodcastWrites on PodcastTools {
   }
 
   Future<Json> _undo(int changeId) async {
-    final state = await _cache.state(forWrite: true);
+    final state = await _cache.state();
     final entry = journal.get(_scope(state), changeId);
     if (entry == null) {
       throw const ToolFailure('not_found', 'Change not found for this server.');
-    }
-    if (entry.state != 'applied' || entry.reversedBy != null) {
-      throw const ToolFailure('conflict', 'This change cannot be undone.');
     }
     final reversed = [
       for (final step in entry.steps) step.withValues(step.after, step.before),
     ];
     return _write('change_undo', state, reversed, (sent) async {
-      final listening = await _cache.state(forWrite: true);
+      final listening = await _cache.state();
       final stateWrite =
           reversed.first.kind == StepKind.episode ||
           reversed.first.kind == StepKind.queue;
       final podcasts = stateWrite
           ? const <int, Podcast>{}
-          : await _cache.podcasts();
+          : await _cache.podcasts(forWrite: true);
       final changed = [
         for (final step in reversed)
           if (!_stillCurrent(step, listening, podcasts)) step.target,
