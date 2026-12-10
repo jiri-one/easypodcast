@@ -301,6 +301,14 @@ void main() {
       descriptionId,
     ]);
     expect(api.searchedPodcast, 1);
+    server.addEpisodes(2, 200);
+    expect(
+      _rows(
+        await call('episode_search', {'query': 'episode', 'podcastId': 2}),
+        'episodes',
+      ),
+      hasLength(200),
+    );
     await expectLater(
       call('episode_search', {'query': ' x '}),
       throwsA(_failure('invalid_input')),
@@ -464,12 +472,28 @@ void main() {
         call('changes_list'),
         throwsA(_failure('server_changed')),
       );
-      api.beforePodcasts = () async => server.serverId = 'fourth-replacement';
-      await expectLater(
-        call('podcast_unsubscribe', {'podcastId': 1}),
-        throwsA(_failure('server_changed')),
-      );
-      expect(api.unsubscriptions, 0);
+      final change = await call('podcast_update', {
+        'podcastId': 1,
+        'showInNewEpisodes': false,
+      });
+      var swaps = 0;
+      api.beforePodcasts = () async => server.serverId = 'swap-${swaps++}';
+      for (final (tool, args) in [
+        ('change_undo', {'changeId': change['changeId']}),
+        ('podcast_unsubscribe', {'podcastId': 1}),
+        ('podcast_update', {'podcastId': 1, 'showInNewEpisodes': true}),
+        ('podcast_refresh', {'podcastId': 1}),
+        ('podcast_subscribe', {'feedUrl': 'https://feeds.example.test/2.xml'}),
+      ]) {
+        await expectLater(
+          call(tool, args),
+          throwsA(_failure('server_changed')),
+          reason: tool,
+        );
+      }
+      expect(api.unsubscriptions + api.subscriptions, 0);
+      expect(api.podcastUpdates, 1);
+      expect(api.refreshedPodcast, isNull);
     },
   );
 

@@ -101,7 +101,7 @@ final _tools = [
   ),
   _tool(
     'episode_search',
-    'Match words in episode titles and descriptions. Across subscriptions, up to 100 title matches precede up to 100 description matches.',
+    'Match words in episode titles and descriptions; title matches come first. Across subscriptions, up to 100 title matches precede up to 100 description matches. Within one podcast, up to 200 results.',
     {'query': _querySchema, 'podcastId': _podcastId, 'status': _status},
     required: ['query'],
     readOnly: true,
@@ -176,7 +176,7 @@ final _tools = [
   _tool(
     'episode_update',
     'Mark episodes played, unplayed or dismissed and reset their positions. Played episodes cannot be dismissed. '
-        'Use andOlder with one dismissed episode ID from episode_list to dismiss it and older episodes that haven’t been started or queued. '
+        'Use andOlder with status dismissed and one episode ID from episode_list to dismiss it and older episodes that haven’t been started or queued. '
         'Dismissal keeps played counts and podcast order. If more than 5000 would change, dismiss from an older episode first. '
         '$_downloads $_playing $_statePickup',
     {

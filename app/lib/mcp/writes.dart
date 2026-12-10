@@ -300,10 +300,10 @@ extension _PodcastWrites on PodcastTools {
       for (final step in entry.steps) step.withValues(step.after, step.before),
     ];
     return _write('change_undo', state, reversed, (sent) async {
-      final listening = await _cache.state();
       final stateWrite =
           reversed.first.kind == StepKind.episode ||
           reversed.first.kind == StepKind.queue;
+      final listening = stateWrite ? await _cache.state() : state;
       final podcasts = stateWrite
           ? const <int, Podcast>{}
           : await _cache.podcasts(forWrite: true);
