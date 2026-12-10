@@ -305,7 +305,9 @@ func TestYouradioFallback(t *testing.T) {
 				 "archived":true,"active":false,"visible":false,"private":true},
 				{"rss_feed_url":"https://feeds.example/a","headline":"Noční! vlak"},
 				{"rss_feed_url":"https://feeds.example/b","headline":"Vlak pod noční! oblohou","image_square_url":"javascript:void(0)"},
-				{"rss_feed_url":"https://feeds.example/c","headline":"Půlnoční! spoje","source":"Vlak"}
+				{"rss_feed_url":"https://feeds.example/c","headline":"Půlnoční! spoje","source":"Vlak"},
+				{"rss_feed_url":"https://feeds.example/d","headline":"Ranní spoj"},
+				{"rss_feed_url":"https://feeds.example/d","headline":"Noční! vlak"}
 			]`)
 		default:
 			t.Errorf("unexpected directory path %q", req.URL.Path)
@@ -482,10 +484,12 @@ func TestYouradioFallbackWithoutMatches(t *testing.T) {
 	defer upstream.Close()
 	r := directoryRefresher(t, upstream.URL+"/apple")
 	r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
-	w := httptest.NewRecorder()
-	newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil))
-	if w.Code != http.StatusOK || w.Body.String() != "[]" {
-		t.Fatalf("no matches: %d %s", w.Code, w.Body.String())
+	for _, query := range []string{"listener-query", "%CC%81%CC%81"} {
+		w := httptest.NewRecorder()
+		newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q="+query, nil))
+		if w.Code != http.StatusOK || w.Body.String() != "[]" {
+			t.Fatalf("no matches for %q: %d %s", query, w.Code, w.Body.String())
+		}
 	}
 }
 
@@ -495,7 +499,9 @@ func TestYouradioFallbackClientGone(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == r.directoryURL.Host {
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(
+				`{"results":[{"feedUrl":"https://feeds.example/sound","collectionName":"Folding Sounds"}]}`,
+			))}, nil
 		}
 		cancel()
 		return nil, req.Context().Err()
@@ -504,8 +510,8 @@ func TestYouradioFallbackClientGone(t *testing.T) {
 	w := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil)
 	newAPI(store{}, r).searchDirectory(w, request.WithContext(ctx))
-	if logs.Len() != 0 {
-		t.Fatalf("client gone during Youradio: log %q", logs.String())
+	if w.Code != http.StatusBadGateway || logs.Len() != 0 {
+		t.Fatalf("client gone during Youradio: %d, log %q", w.Code, logs.String())
 	}
 }
 

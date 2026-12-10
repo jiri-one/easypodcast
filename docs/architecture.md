@@ -236,9 +236,9 @@ gets 413.
   fetch attempt of a scheduled pass for that feed at once, due or not, and answers when it ends.
   Subscription and single-podcast refresh requests have an overall 80-second limit. Only the manual
   pass over all feeds reports progress.
-- Directory search makes at most two GETs through the feed HTTP client (public addresses only
-  unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot). They share an
-  8-second deadline and each has a 1 MiB body limit. Apple uses `term`, `media=podcast`,
+- Directory search makes at most two directory requests through the feed HTTP client (public
+  addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot,
+  redirects followed). They share an 8-second deadline and each has a 1 MiB body limit. Apple uses `term`, `media=podcast`,
   `entity=podcast` and `limit=25`, keeping other configured parameters such as `country`.
   Results need a usable HTTP(S) feed URL and a title. Apple results keep their order and the
   first result for each normalized feed URL. After a successful Apple search with no match,

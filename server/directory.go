@@ -80,17 +80,15 @@ func (r *refresher) searchDirectory(ctx context.Context, query string) ([]direct
 		logDirectoryFailure(ctx, "apple", err)
 		return nil, err
 	}
-	if r.youradioURL == nil {
-		return apple, nil
-	}
 	words := strings.Fields(normalizeSearchText(query))
-	if slices.ContainsFunc(apple, func(result directoryPodcast) bool { return result.matches(words) }) {
+	if r.youradioURL == nil || len(words) == 0 ||
+		slices.ContainsFunc(apple, func(result directoryPodcast) bool { return result.matches(words) }) {
 		return apple, nil
 	}
 	youradio, err := r.searchYouradioDirectory(search, query)
 	if err != nil {
 		logDirectoryFailure(ctx, "youradio", err)
-		return apple, nil
+		return apple, ctx.Err()
 	}
 	return mergeDirectoryResults(youradio, apple, words), nil
 }
@@ -164,11 +162,11 @@ func mergeDirectoryResults(youradio, apple []directoryPodcast, words []string) [
 	}
 	results := make([]directoryPodcast, 0, len(youradio)+len(apple))
 	for _, item := range youradio {
-		if seenFeeds[item.FeedURL] || !item.matches(words) {
+		if seenFeeds[item.FeedURL] {
 			continue
 		}
 		seenFeeds[item.FeedURL] = true
-		if !appleTitles[foldedDirectoryTitle(item.Title)] {
+		if item.matches(words) && !appleTitles[foldedDirectoryTitle(item.Title)] {
 			results = append(results, item)
 		}
 	}
