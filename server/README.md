@@ -23,8 +23,8 @@ export EASYPODCAST_DATABASE_URL='postgres://easypodcast@localhost/easypodcast?ss
 | `EASYPODCAST_USER_AGENT` | `EasyPodcast/<version> (+https://github.com/jiri-one/easypodcast)` |
 | `EASYPODCAST_TRUSTED_PROXIES` | Empty (comma-separated IPv4 or IPv6 addresses or CIDRs) |
 | `EASYPODCAST_ALLOW_PRIVATE_FEEDS` | `false` (set to `true` for local test feeds and directories) |
-| `EASYPODCAST_DIRECTORY_URL` | `https://itunes.apple.com/search` (Apple's US storefront). Add `?country=CZ` or another country code, or set `off` to disable directory search. |
-| `EASYPODCAST_YOURADIO_URL` | `https://api.youradio.cz/news/v2.0/shows`. Set `off` to disable the Youradio Talk fallback. |
+| `EASYPODCAST_DIRECTORY_URL` | `https://itunes.apple.com/search` (Apple's US storefront; add `?country=CZ` or another country code, or set `off`) |
+| `EASYPODCAST_YOURADIO_URL` | `https://api.youradio.cz/news/v2.0/shows` (Youradio Talk fallback; set `off` to disable it) |
 
 ## Commands
 

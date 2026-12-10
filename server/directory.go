@@ -62,9 +62,6 @@ func (a *api) searchDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 	results, err := a.refresh.searchDirectory(r.Context(), query)
 	if err != nil {
-		if r.Context().Err() == nil {
-			slog.Warn("Podcast directory request failed", "directory", "apple", "reason", err.Error())
-		}
 		apiError(w, http.StatusBadGateway, "podcast directory unavailable")
 		return
 	}
@@ -76,22 +73,32 @@ func (a *api) searchDirectory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (r *refresher) searchDirectory(ctx context.Context, query string) ([]directoryPodcast, error) {
-	ctx, cancel := context.WithTimeout(ctx, directoryTimeout)
+	search, cancel := context.WithTimeout(ctx, directoryTimeout)
 	defer cancel()
-	apple, err := r.searchAppleDirectory(ctx, query)
-	if err != nil || r.youradioURL == nil {
-		return apple, err
+	apple, err := r.searchAppleDirectory(search, query)
+	if err != nil {
+		logDirectoryFailure(ctx, "apple", err)
+		return nil, err
+	}
+	if r.youradioURL == nil {
+		return apple, nil
 	}
 	words := strings.Fields(normalizeSearchText(query))
 	if slices.ContainsFunc(apple, func(result directoryPodcast) bool { return result.matches(words) }) {
 		return apple, nil
 	}
-	results, err := r.searchYouradioFallback(ctx, query, words, apple)
+	youradio, err := r.searchYouradioDirectory(search, query)
 	if err != nil {
-		slog.Warn("Podcast directory request failed", "directory", "youradio", "reason", err.Error())
+		logDirectoryFailure(ctx, "youradio", err)
 		return apple, nil
 	}
-	return results, nil
+	return mergeDirectoryResults(youradio, apple, words), nil
+}
+
+func logDirectoryFailure(ctx context.Context, directory string, err error) {
+	if ctx.Err() == nil {
+		slog.Warn("Podcast directory request failed", "directory", directory, "reason", err.Error())
+	}
 }
 
 func (r *refresher) searchAppleDirectory(ctx context.Context, query string) ([]directoryPodcast, error) {
@@ -126,7 +133,7 @@ func (r *refresher) searchAppleDirectory(ctx context.Context, query string) ([]d
 	return results, nil
 }
 
-func (r *refresher) searchYouradioFallback(ctx context.Context, query string, words []string, apple []directoryPodcast) ([]directoryPodcast, error) {
+func (r *refresher) searchYouradioDirectory(ctx context.Context, query string) ([]directoryPodcast, error) {
 	var response []struct {
 		FeedURL  string `json:"rss_feed_url"`
 		Title    string `json:"headline"`
@@ -139,31 +146,34 @@ func (r *refresher) searchYouradioFallback(ctx context.Context, query string, wo
 	if response == nil {
 		return nil, errInvalidDirectoryResponse
 	}
-	results := make([]directoryPodcast, 0, min(directoryLimit, len(apple)+len(response)))
-	seenFeeds := make(map[string]bool, cap(results))
+	results := make([]directoryPodcast, 0, len(response))
+	for _, item := range response {
+		if result, ok := directoryResult(item.FeedURL, item.Title, item.Author, item.ImageURL); ok {
+			results = append(results, result)
+		}
+	}
+	return results, nil
+}
+
+func mergeDirectoryResults(youradio, apple []directoryPodcast, words []string) []directoryPodcast {
+	seenFeeds := make(map[string]bool, len(apple)+len(youradio))
 	appleTitles := make(map[string]bool, len(apple))
 	for _, item := range apple {
 		seenFeeds[item.FeedURL] = true
 		appleTitles[foldedDirectoryTitle(item.Title)] = true
 	}
-	for _, item := range response {
-		result, ok := directoryResult(item.FeedURL, item.Title, item.Author, item.ImageURL)
-		if !ok || !result.matches(words) || seenFeeds[result.FeedURL] {
+	results := make([]directoryPodcast, 0, len(youradio)+len(apple))
+	for _, item := range youradio {
+		if seenFeeds[item.FeedURL] || !item.matches(words) {
 			continue
 		}
-		seenFeeds[result.FeedURL] = true
-		if appleTitles[foldedDirectoryTitle(result.Title)] {
-			continue
-		}
-		results = append(results, result)
-		if len(results) == directoryLimit {
-			break
+		seenFeeds[item.FeedURL] = true
+		if !appleTitles[foldedDirectoryTitle(item.Title)] {
+			results = append(results, item)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, feedTransportError(err, "directory request canceled")
-	}
-	return append(results, apple[:min(len(apple), directoryLimit-len(results))]...), nil
+	results = append(results, apple...)
+	return results[:min(len(results), directoryLimit)]
 }
 
 func directoryResult(feed, title, author, image string) (directoryPodcast, bool) {

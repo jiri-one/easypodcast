@@ -53,9 +53,9 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 
 ### 4.1 Odběry a díly
 
-- Nový podcast se přidá hledáním podle názvu nebo vložením adresy feedu. Podcasty, které už
-  jsou v odběrech, jsou ve výsledcích označené a klepnutí je rovnou otevře. U ostatních se
-  klepnutí nejdřív potvrdí, pak se podcast přidá a otevře (O14).
+- Nový podcast se přidá hledáním podle názvu v adresářích podcastů nebo vložením adresy
+  feedu. Podcasty, které už jsou v odběrech, jsou ve výsledcích označené a klepnutí je rovnou
+  otevře. U ostatních se klepnutí nejdřív potvrdí, pak se podcast přidá a otevře (O14).
 - Import a export OPML. Import z PinePods: odběry, fronta, pozice a přehrané díly i s časy. Import
   lze spouštět opakovaně až do přechodu z PinePods. U každého dílu platí novější stav. Frontu
   import převezme, jen pokud je fronta v EasyPodcastu prázdná. Díly, které už ve feedu nejsou,
@@ -273,7 +273,7 @@ API (náčrt, JSON):
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
 | `POST /api/podcasts`, `DELETE /api/podcasts/{id}` | přidat a zrušit odběr (díly i stav zůstanou) |
 | `POST /api/podcasts/{id}/refresh` | obnovit jeden odebíraný podcast a počkat na konec pokusu |
-| `GET /api/directory` | nejvýš 25 výsledků z Apple Podcasts, při chybějící shodě nejdřív shody z Youradio Talk, odebírané označené (O14) |
+| `GET /api/directory` | hledání podcastů v adresářích, odebírané označené (O14) |
 | `POST /api/refresh` | spustit ruční obnovení všech odběrů nebo se připojit k probíhajícímu, vrátit jeho stav |
 | `GET /api/refresh` | stav ručního obnovení všech odběrů (`running`, `done`, `total`) |
 | `GET` a `POST /api/opml` | export a import |
@@ -337,11 +337,7 @@ položky s krátkými popisky, pátá už těžko (O7).
 - Hesla ani tokeny se nikdy nedostanou do logu.
 - Na Linuxu aplikace při startu odebere ostatním uživatelům přístup ke složce s daty, kde je
   místní databáze i token. Když to systém nedovolí, aplikace běží dál.
-- Žádná telemetrie. Navenek se server připojuje jen k adresám feedů a při hledání podcastu
-  k adresářům (O14). Apple Podcasts dostane od serveru jen hledaný text. Youradio Talk dostane
-  od serveru jen hledaný text a jen tehdy, když Apple nemá žádnou shodu. Náhledy ve výsledcích
-  načítá aplikace přímo ze serverů Applu a v případě Youradio Talk z `i.actve.net`. Obrázky
-  podcastů načítá od vydavatelů.
+- Žádná telemetrie. Navenek se server připojuje jen k adresám feedů a při hledání podcastu k adresářům Apple Podcasts a Youradio Talk (O14). Oba dostanou jen hledaný text, a to od serveru, ne od telefonu. Youradio se server ptá, jen když Apple nic odpovídajícího nenajde. Náhledy obrázků ve výsledcích načítá aplikace přímo ze serverů Applu a Youradia (`i.actve.net`), stejně jako obrázky podcastů načítá od vydavatelů.
 
 ## 10. Postup
 
@@ -415,16 +411,7 @@ pravidlo 6).
 - **O13 Přehráno (rozhodnuto):** až když přehrávač ohlásí skutečný konec. Původní návrh s 30 s
   před koncem usekával závěr dílu. Nové spuštění přehraného dílu zruší označení a díl hraje od
   začátku, po 10 s poslechu je tedy znovu mezi rozposlouchanými.
-- **O14 Hledání podcastů** (rozhodnuto). Server nejdřív hledá v Apple Podcasts přes iTunes Search
-  API bez klíče, v českém obchodě (`country=CZ`). Apple některé české rozhlasové pořady nemá.
-  Když Apple nenajde žádnou shodu, server se zeptá nezdokumentovaného API Youradio Talk a jeho
-  shody zařadí před výsledky Applu. Pro shodu se každé slovo dotazu musí objevit v názvu nebo
-  u autora bez ohledu na pořadí, velikost písmen a diakritiku. Youradio ve svém hledání spojuje
-  slova pomocí NEBO a doplňuje výsledky částečnými shodami. Příznak `archived` označuje i vysílané
-  rozhlasové pořady, proto se podle něj výsledky nefiltrují. API nemá vlastní podmínky ani
-  dokumentaci a jeho `robots.txt` zakazuje procházení roboty. Server se na něj obrací jen při
-  hledání zadaném posluchačem a jen při chybějící shodě v Applu. `EASYPODCAST_YOURADIO_URL=off`
-  tuto zálohu vypíná. Výsledků je nejvýš 25 a feed lze přidat i vložením jeho adresy.
+- **O14 Hledání podcastů** (rozhodnuto): v adresáři Apple Podcasts přes iTunes Search API, bez klíče a v českém obchodě (`country=CZ`), protože jen ten spolehlivě najde české podcasty. Hledá server, nejvýš 25 výsledků. Některé české rozhlasové pořady ale Apple nemá (třeba Kozub Pytcho z Evropy 2). Když žádný výsledek Applu nemá všechna hledaná slova v názvu či u autora (na pořadí, velikosti písmen a diakritice nezáleží), zeptá se server ještě Youradio Talk a jeho výsledky se všemi slovy zařadí před výsledky Applu. Ostatní výsledky Youradia vynechá, protože Youradio hledá podle kteréhokoli slova a odpovědi doplňuje částečnými shodami. Podle příznaku `archived` nefiltruje, ten mají i vysílané pořady rádií. API Youradia nemá dokumentaci ani podmínky a jeho `robots.txt` zakazuje procházení roboty, proto se ho server ptá jen při hledání zadaném posluchačem a jen v tomto případě. `EASYPODCAST_YOURADIO_URL=off` ho vypne. Vložení adresy feedu zůstává pro podcasty, které nemá ani jeden adresář. Podcast Index najde české podcasty jen zčásti, fyyd je nenajde vůbec a gpodder.net už neindexuje.
 - **O15 Čas na e-inku:** jak často ho během přehrávání obnovovat?
 - **O16 Web:** stačí aplikace pro Linux, nebo i verze do prohlížeče (ze stejného kódu)?
 - **O17 Uživatelé:** opravdu jen jeden?

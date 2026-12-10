@@ -10,7 +10,7 @@ The interface is built for e-ink screens: black and white, no animations or touc
 
 - **Single-listener authentication**: one account with Argon2id password hashing, per-device bearer tokens, CLI device listing and revocation, and per-IP and global login rate limits (with optional trusted-proxy `X-Forwarded-For` handling).
 - **Subscriptions and OPML**: subscribe by RSS, Atom, or JSON Feed URL; unsubscribing stops refreshes while keeping stored episodes and listening history. Import and export OPML via the API or `import-opml`.
-- **Podcast directory search** finds podcasts by name in Apple's directory (iTunes Search API, no API key) and marks subscribed shows. When no Apple result contains all the query words, Youradio Talk's matching shows come first. The server sends only the search text to the directories. `EASYPODCAST_DIRECTORY_URL` configures the Apple storefront or turns directory search off. `EASYPODCAST_YOURADIO_URL=off` disables the fallback.
+- **Podcast directory search**: find podcasts by name in Apple's podcast directory (iTunes Search API, no API key), with subscribed podcasts marked. When no Apple result has every query word in its title or author, Youradio Talk's matching shows come first. The server sends only the search text; the storefront is configurable and the search can be turned off (`EASYPODCAST_DIRECTORY_URL`), and `EASYPODCAST_YOURADIO_URL=off` turns off the Youradio fallback.
 - **Scheduled feed refresh and status**: fetches subscribed feeds on a schedule (default `1h`, with jitter, `ETag`/`Last-Modified`, and backoff up to 24 h on failures) or on demand for all feeds or one podcast, reports all-feed progress and per-feed status (last successful fetch and last error), blocks non-public feed addresses by default, converts HTML descriptions to plain text with links kept as URLs, and archives episodes removed from feeds instead of deleting them.
 - **Cross-device sync**: stores positions, player-measured durations, played/dismissed states, and the queue; the newer device timestamp wins (including rewinding). Uses `ETag`/`If-None-Match` on state and episode lists, lets an open app wait up to 60 s for the next state change (`Prefer: wait=N`), skips timestamps more than 24 h in the future, and tracks a server UUID (`new-server-id`) so clients reset cleanly after a backup restore.
 - **Episode search**: search within one podcast or across all subscribed podcasts, matching all words against titles and plain-text descriptions while ignoring case and diacritics.
@@ -29,7 +29,7 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
   - **Podcasts**: sorted by played count or alphabetically, with feed status, adding by directory search or feed URL, and unsubscribe/resubscribe. Hold a podcast row (right-click on PC) for the same Unsubscribe and Show in New episodes options as on its About page.
   - **Downloads**: offline files and total storage used.
 - **Episode actions**: mark played or unplayed, dismiss (hides from active lists and deletes downloads without counting as played), bulk "Dismiss older too" for older episodes labelled new or unplayed that are not queued, and plain-text episode descriptions with clickable links.
-- **Search** works inside a podcast or across all subscribed podcasts. Titles match offline at once and description matches from the server follow under their own heading, ignoring case and diacritics. Filter episodes with All, Played, or Unplayed. Unplayed includes in-progress and dismissed episodes, and podcast search can filter its list without a query. Global search explains what it covers, reports when descriptions couldn't be searched, and passes its text to **Search for new podcasts**.
+- **Search**: search inside a podcast or across all subscribed podcasts. Titles match offline at once and description matches from the server follow under their own heading, ignoring case and diacritics. Filter episodes with All, Played, or Unplayed. Unplayed includes in-progress and dismissed episodes, and podcast search can filter its list without a query. Global search explains what it covers, reports when descriptions couldn't be searched, and passes its text to the search for new podcasts.
 - **Offline downloads**: manual per-episode downloads plus Settings options for Wi-Fi-only downloads, automatic deletion after playback (dismissed episodes are always deleted), and keeping the first two queued episodes downloaded on Wi-Fi.
 - **Player**: configurable skip back (10, 15, or 30 s) and skip forward (15, 30, or 60 s). Quick skip presses add up while the player buffers. Playback speed (0.8×–2.0×) and sleep timer (15, 30, 45, or 60 min, or end of episode) are hidden by default and enabled with one switch in Settings. Episodes are marked played only when playback reaches the actual end.
 - **Offline cache and handoff**: local SQLite store caches the library and pending changes, checks the server for a newer position before starting playback or resuming after a pause longer than 30 s, and sends pending updates on pause, seek, completion, queue edits, periodically while playing, and on network recovery.
@@ -47,7 +47,7 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 
 ### AI agents
 
-- **Local MCP server** lets agents search the library and find new podcasts through the same directory search as the app, manage subscriptions and listening state, edit the queue, and undo recorded changes through the Linux desktop sign-in.
+- **Local MCP server**: agents can search the library and the podcast directory, manage subscriptions and listening state, edit the queue, and undo recorded changes through the Linux desktop sign-in.
 
 ## Self-hosting
 
@@ -283,8 +283,7 @@ tool_timeout_sec = 300
 | Tools | Purpose |
 |---|---|
 | `podcast_list`, `podcast_get` | Find podcast IDs and read subscription details. The optional unsubscribed list is limited to podcasts the server still lists with listening or queue history. |
-| `directory_search` | Find up to 25 podcasts in Apple’s directory, with Youradio Talk’s matches first when Apple has none. Pass a result’s `feedUrl` to `podcast_subscribe`. |
-| `podcast_subscribe`, `podcast_unsubscribe` | Add or remove a subscription. Unsubscribing keeps episodes and listening history. |
+| `directory_search`, `podcast_subscribe`, `podcast_unsubscribe` | Find feeds in Apple's directory, or Youradio Talk's when Apple has no match, and add or remove a subscription. Unsubscribing keeps episodes and listening history. |
 | `podcast_update`, `podcast_refresh` | Change a podcast's New episodes visibility or refresh one feed. A refresh of all feeds starts or joins a pass and returns its current progress. |
 | `episode_list`, `episode_search`, `episode_get` | Find episodes by podcast, title, description or status and read the plain-text details. |
 | `in_progress_list`, `new_episodes_list` | Show the app's In progress and New episodes views. |

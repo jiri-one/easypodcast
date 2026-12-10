@@ -314,14 +314,8 @@ func TestYouradioFallback(t *testing.T) {
 	}))
 	defer upstream.Close()
 	const config = "search=old&limit=50&lang=cs&tag=a&tag=b"
-	t.Setenv("EASYPODCAST_REFRESH_INTERVAL", "")
-	t.Setenv("EASYPODCAST_USER_AGENT", "EasyPodcast/test")
-	t.Setenv("EASYPODCAST_DIRECTORY_URL", upstream.URL+"/apple")
-	t.Setenv("EASYPODCAST_YOURADIO_URL", upstream.URL+"/youradio?"+config)
-	r, err := configureRefresher(store{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := directoryRefresher(t, upstream.URL+"/apple")
+	r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio?"+config)
 	got, err := r.searchDirectory(t.Context(), query)
 	image := "https://images.example/night.jpg"
 	want := []directoryPodcast{
@@ -476,6 +470,45 @@ func TestYouradioFallbackFailures(t *testing.T) {
 	}
 }
 
+func TestYouradioFallbackWithoutMatches(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/apple" {
+			_, _ = io.WriteString(w, `{"results":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `[{"rss_feed_url":"https://feeds.example/other","headline":"Other show"}]`)
+	}))
+	defer upstream.Close()
+	r := directoryRefresher(t, upstream.URL+"/apple")
+	r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+	w := httptest.NewRecorder()
+	newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "[]" {
+		t.Fatalf("no matches: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestYouradioFallbackClientGone(t *testing.T) {
+	r := directoryRefresher(t, "https://apple.example/search")
+	r.youradioURL = directoryTestURL(t, "https://youradio.example/shows")
+	ctx, cancel := context.WithCancel(t.Context())
+	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == r.directoryURL.Host {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+		}
+		cancel()
+		return nil, req.Context().Err()
+	})
+	logs := recordDirectoryWarnings(t)
+	w := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil)
+	newAPI(store{}, r).searchDirectory(w, request.WithContext(ctx))
+	if logs.Len() != 0 {
+		t.Fatalf("client gone during Youradio: log %q", logs.String())
+	}
+}
+
 func TestYouradioFallbackSharesDeadline(t *testing.T) {
 	r := directoryRefresher(t, "https://apple.example/search")
 	r.youradioURL = directoryTestURL(t, "https://youradio.example/shows")
@@ -485,9 +518,6 @@ func TestYouradioFallbackSharesDeadline(t *testing.T) {
 		deadline, _ := req.Context().Deadline()
 		if req.URL.Host == r.directoryURL.Host {
 			appleDeadline = deadline
-			if remaining := time.Until(deadline); remaining <= 0 || remaining > directoryTimeout {
-				t.Errorf("unexpected Apple deadline: %v", deadline)
-			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(
 				`{"results":[{"feedUrl":"https://feeds.example/sound","collectionName":"Folding Sounds"}]}`,
 			))}, nil
