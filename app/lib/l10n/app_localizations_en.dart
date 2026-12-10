@@ -186,7 +186,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Searches only your subscriptions: podcast and episode titles and episode descriptions.';
 
   @override
-  String get searchApplePodcasts => 'Search Apple Podcasts';
+  String get searchNewPodcasts => 'Search for new podcasts';
 
   @override
   String get episodes => 'Episodes';
@@ -441,7 +441,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addingPodcast => 'Adding…';
 
   @override
-  String get directorySearch => 'Find a podcast on Apple Podcasts';
+  String get directorySearch => 'Find a new podcast';
 
   @override
   String get searching => 'Searching…';

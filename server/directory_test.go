@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,12 +21,17 @@ import (
 func directoryRefresher(t *testing.T, address string) *refresher {
 	t.Helper()
 	r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	var err error
-	r.directoryURL, err = feedURL(address)
+	r.directoryURL = directoryTestURL(t, address)
+	return r
+}
+
+func directoryTestURL(t *testing.T, address string) *url.URL {
+	t.Helper()
+	u, err := feedURL(address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return u
 }
 
 func TestDirectoryRequest(t *testing.T) {
@@ -171,10 +178,7 @@ func TestDirectoryTransportFailures(t *testing.T) {
 		r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return nil, req.Context().Err()
 		})
-		var logs bytes.Buffer
-		previous := slog.Default()
-		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-		defer slog.SetDefault(previous)
+		logs := recordDirectoryWarnings(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		w := httptest.NewRecorder()
@@ -196,18 +200,29 @@ func TestDirectoryTransportFailures(t *testing.T) {
 
 func expectDirectoryFailure(t *testing.T, r *refresher, reason string) {
 	t.Helper()
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	defer slog.SetDefault(previous)
+	logs := recordDirectoryWarnings(t)
 	w := httptest.NewRecorder()
 	newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil))
 	if w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"podcast directory unavailable"}` {
 		t.Fatalf("directory failure: %d %s", w.Code, w.Body.String())
 	}
-	log := logs.String()
-	if strings.Count(log, "level=WARN") != 1 || !strings.Contains(log, reason) ||
-		strings.Contains(log, "listener-query") || strings.Contains(log, r.directoryURL.Host) ||
+	checkDirectoryWarning(t, logs.String(), "apple", reason, r.directoryURL.Hostname())
+}
+
+func recordDirectoryWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	logs := new(bytes.Buffer)
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return logs
+}
+
+func checkDirectoryWarning(t *testing.T, log, directory, reason, host string) {
+	t.Helper()
+	if strings.Count(log, "level=WARN") != 1 || !strings.Contains(log, "Podcast directory request failed") ||
+		!strings.Contains(log, "directory="+directory) || !strings.Contains(log, reason) ||
+		strings.Contains(log, "listener-query") || strings.Contains(log, host) ||
 		strings.Contains(log, "confidential transport details") {
 		t.Fatalf("unexpected log: %s", log)
 	}
@@ -215,6 +230,7 @@ func expectDirectoryFailure(t *testing.T, r *refresher, reason string) {
 
 func TestConfigureDirectory(t *testing.T) {
 	t.Setenv("EASYPODCAST_REFRESH_INTERVAL", "")
+	t.Setenv("EASYPODCAST_YOURADIO_URL", "off")
 	t.Setenv("EASYPODCAST_DIRECTORY_URL", "")
 	r, err := configureRefresher(store{})
 	if err != nil || r.directoryURL == nil || r.directoryURL.String() != "https://itunes.apple.com/search" {
@@ -232,4 +248,259 @@ func TestConfigureDirectory(t *testing.T) {
 			t.Errorf("invalid directory URL %q: %v", address, err)
 		}
 	}
+}
+
+func TestConfigureYouradio(t *testing.T) {
+	t.Setenv("EASYPODCAST_REFRESH_INTERVAL", "")
+	t.Setenv("EASYPODCAST_DIRECTORY_URL", "off")
+	t.Setenv("EASYPODCAST_YOURADIO_URL", "")
+	r, err := configureRefresher(store{})
+	if err != nil || r.youradioURL == nil || r.youradioURL.String() != "https://api.youradio.cz/news/v2.0/shows" {
+		t.Fatalf("default Youradio directory: %v, %v", r, err)
+	}
+	t.Setenv("EASYPODCAST_YOURADIO_URL", "off")
+	r, err = configureRefresher(store{})
+	if err != nil || r.youradioURL != nil {
+		t.Fatalf("Youradio was not disabled: %v, %v", r, err)
+	}
+	for _, address := range []string{"ftp://x.example", "https://user:pw@x.example/", "not a url"} {
+		t.Setenv("EASYPODCAST_YOURADIO_URL", address)
+		if _, err := configureRefresher(store{}); err == nil ||
+			err.Error() != "EASYPODCAST_YOURADIO_URL must be an HTTP or HTTPS URL or off" {
+			t.Errorf("invalid Youradio URL %q: %v", address, err)
+		}
+	}
+}
+
+func TestYouradioFallback(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	const query = "VLAK\tNoCni!"
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/apple":
+			_, _ = io.WriteString(w, `{"results":[
+				{"feedUrl":"https://feeds.example/shared","collectionName":"Podzemní dráha"},
+				{"feedUrl":"https://feeds.example/apple-title","collectionName":"VláK \t ve  TMĚ"}
+			]}`)
+		case "/youradio":
+			requests.Add(1)
+			if req.Method != http.MethodGet || req.UserAgent() != "EasyPodcast/test" {
+				t.Errorf("unexpected method or User-Agent: %s %q", req.Method, req.UserAgent())
+			}
+			wantParams := url.Values{"search": {query}, "limit": {"25"}, "lang": {"cs"}, "tag": {"a", "b"}}
+			if got := req.URL.Query(); !reflect.DeepEqual(got, wantParams) {
+				t.Errorf("Youradio query = %v, want %v", got, wantParams)
+			}
+			_, _ = io.WriteString(w, `[
+				{"rss_feed_url":"https://feeds.example/punctuation","headline":"Noční vlak"},
+				{"rss_feed_url":"https://feeds.example/partial","headline":"Noční! hlídka","description":"Vlak"},
+				{"headline":"Noční! vlak"},
+				{"rss_feed_url":"ftp://feeds.example/invalid","headline":"Noční! vlak"},
+				{"rss_feed_url":"https://feeds.example/no-title","headline":"  ","source":"Noční! vlak"},
+				{"rss_feed_url":" HTTPS://FEEDS.example:443/shared#feed ","headline":"Noční! vlak"},
+				{"rss_feed_url":"https://feeds.example/youradio-title","headline":"Vlak ve tmě","source":"Noční!"},
+				{"rss_feed_url":" HTTPS://FEEDS.example:443/a#feed ","headline":"  Půlnoční! spoje  ",
+				 "source":"  Příměstské vlaky  ","image_square_url":" https://images.example/night.jpg ",
+				 "archived":true,"active":false,"visible":false,"private":true},
+				{"rss_feed_url":"https://feeds.example/a","headline":"Noční! vlak"},
+				{"rss_feed_url":"https://feeds.example/b","headline":"Vlak pod noční! oblohou","image_square_url":"javascript:void(0)"},
+				{"rss_feed_url":"https://feeds.example/c","headline":"Půlnoční! spoje","source":"Vlak"}
+			]`)
+		default:
+			t.Errorf("unexpected directory path %q", req.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	const config = "search=old&limit=50&lang=cs&tag=a&tag=b"
+	t.Setenv("EASYPODCAST_REFRESH_INTERVAL", "")
+	t.Setenv("EASYPODCAST_USER_AGENT", "EasyPodcast/test")
+	t.Setenv("EASYPODCAST_DIRECTORY_URL", upstream.URL+"/apple")
+	t.Setenv("EASYPODCAST_YOURADIO_URL", upstream.URL+"/youradio?"+config)
+	r, err := configureRefresher(store{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.searchDirectory(t.Context(), query)
+	image := "https://images.example/night.jpg"
+	want := []directoryPodcast{
+		{FeedURL: "https://feeds.example/a", Title: "Půlnoční! spoje", Author: "Příměstské vlaky", ImageURL: &image},
+		{FeedURL: "https://feeds.example/b", Title: "Vlak pod noční! oblohou"},
+		{FeedURL: "https://feeds.example/c", Title: "Půlnoční! spoje", Author: "Vlak"},
+		{FeedURL: "https://feeds.example/shared", Title: "Podzemní dráha"},
+		{FeedURL: "https://feeds.example/apple-title", Title: "VláK \t ve  TMĚ"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("directory results = %+v (%v), want %+v", got, err, want)
+	}
+	if requests.Load() != 1 || r.youradioURL.RawQuery != config {
+		t.Fatal("fallback sent the wrong number of requests or changed its configuration")
+	}
+}
+
+func TestYouradioFallbackLimit(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/youradio" {
+			_, _ = io.WriteString(w, `[
+				{"rss_feed_url":"https://feeds.example/coral","headline":"Singing coral"},
+				{"rss_feed_url":"https://feeds.example/kite","headline":"A singing kite"}
+			]`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"results":[`)
+		for i := range 25 {
+			if i > 0 {
+				_, _ = io.WriteString(w, ",")
+			}
+			_, _ = fmt.Fprintf(w, `{"feedUrl":"https://feeds.example/music/%d","collectionName":"Music %d"}`, i, i)
+		}
+		_, _ = io.WriteString(w, `]}`)
+	}))
+	defer upstream.Close()
+	r := directoryRefresher(t, upstream.URL+"/apple")
+	r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+	got, err := r.searchDirectory(t.Context(), "singing")
+	if err != nil || len(got) != 25 || got[0].Title != "Singing coral" || got[1].Title != "A singing kite" {
+		t.Fatalf("unexpected capped results: %+v, %v", got, err)
+	}
+	for i, result := range got[2:] {
+		if result.Title != fmt.Sprintf("Music %d", i) {
+			t.Errorf("Apple result %d: %+v", i, result)
+		}
+	}
+}
+
+func TestYouradioFallbackSkipped(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	const appleReply = `{"results":[
+		{"feedUrl":"https://feeds.example/desk","collectionName":"Psací stůl"},
+		{"feedUrl":"https://feeds.example/window","collectionName":"Ranní okno","artistName":"Studio 2"}
+	]}`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/apple":
+			_, _ = io.WriteString(w, appleReply)
+		case "/broken":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Errorf("unexpected directory request to %q", req.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	for _, tc := range []struct {
+		name     string
+		query    string
+		disabled bool
+	}{
+		{"title match", "ranni okno", false},
+		{"title and author match", "ranni okno studio 2", false},
+		{"Youradio off", "podzim", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := directoryRefresher(t, upstream.URL+"/apple")
+			if !tc.disabled {
+				r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+			}
+			got, err := r.searchDirectory(t.Context(), tc.query)
+			want := []directoryPodcast{
+				{FeedURL: "https://feeds.example/desk", Title: "Psací stůl"},
+				{FeedURL: "https://feeds.example/window", Title: "Ranní okno", Author: "Studio 2"},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("directory results = %+v (%v), want %+v", got, err, want)
+			}
+		})
+	}
+	t.Run("Apple failure", func(t *testing.T) {
+		r := directoryRefresher(t, upstream.URL+"/broken")
+		r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+		expectDirectoryFailure(t, r, "HTTP 503")
+	})
+	t.Run("directory off", func(t *testing.T) {
+		r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
+		r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+		w := httptest.NewRecorder()
+		newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q=ranni+okno", nil))
+		if w.Code != http.StatusNotFound || w.Body.String() != `{"error":"podcast directory is off"}` {
+			t.Fatalf("directory off: %d %s", w.Code, w.Body.String())
+		}
+	})
+}
+
+func TestYouradioFallbackFailures(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		reason string
+	}{
+		{"unavailable", 503, "", "HTTP 503"},
+		{"invalid JSON", 200, "[", "invalid response"},
+		{"null array", 200, "null", "invalid response"},
+		{"too large", 200, strings.Repeat(" ", maxDirectoryBytes) + "[]", "response too large"},
+		{"transport error", 0, "", "directory request failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/apple" {
+					_, _ = io.WriteString(w, `{"results":[]}`)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer upstream.Close()
+			r := directoryRefresher(t, upstream.URL+"/apple")
+			r.youradioURL = directoryTestURL(t, upstream.URL+"/youradio")
+			if tc.status == 0 {
+				transport := r.client.Transport
+				r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/youradio" {
+						return nil, fmt.Errorf("confidential transport details: %s", req.URL)
+					}
+					return transport.RoundTrip(req)
+				})
+			}
+			logs := recordDirectoryWarnings(t)
+			w := httptest.NewRecorder()
+			newAPI(store{}, r).searchDirectory(w, httptest.NewRequest(http.MethodGet, "/api/directory?q=listener-query", nil))
+			if w.Code != http.StatusOK || w.Body.String() != "[]" {
+				t.Fatalf("Youradio failure: %d %s", w.Code, w.Body.String())
+			}
+			checkDirectoryWarning(t, logs.String(), "youradio", tc.reason, r.youradioURL.Hostname())
+		})
+	}
+}
+
+func TestYouradioFallbackSharesDeadline(t *testing.T) {
+	r := directoryRefresher(t, "https://apple.example/search")
+	r.youradioURL = directoryTestURL(t, "https://youradio.example/shows")
+	logs := recordDirectoryWarnings(t)
+	var appleDeadline time.Time
+	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		deadline, _ := req.Context().Deadline()
+		if req.URL.Host == r.directoryURL.Host {
+			appleDeadline = deadline
+			if remaining := time.Until(deadline); remaining <= 0 || remaining > directoryTimeout {
+				t.Errorf("unexpected Apple deadline: %v", deadline)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(
+				`{"results":[{"feedUrl":"https://feeds.example/sound","collectionName":"Folding Sounds"}]}`,
+			))}, nil
+		}
+		if !deadline.Equal(appleDeadline) {
+			t.Errorf("Youradio deadline %v differs from Apple's %v", deadline, appleDeadline)
+		}
+		return nil, context.DeadlineExceeded
+	})
+	got, err := r.searchDirectory(t.Context(), "listener-query")
+	want := []directoryPodcast{{FeedURL: "https://feeds.example/sound", Title: "Folding Sounds"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("directory results = %+v (%v), want %+v", got, err, want)
+	}
+	checkDirectoryWarning(t, logs.String(), "youradio", errFeedTimeout.Error(), r.youradioURL.Hostname())
 }

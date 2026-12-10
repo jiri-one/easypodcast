@@ -151,12 +151,17 @@ func configureRefresher(s store) (*refresher, error) {
 	if agent == "" {
 		agent = "EasyPodcast/" + version + " (+https://github.com/jiri-one/easypodcast)"
 	}
-	directoryURL, err := configuredDirectoryURL(os.Getenv("EASYPODCAST_DIRECTORY_URL"))
+	directoryURL, err := configuredDirectoryURL("EASYPODCAST_DIRECTORY_URL", "https://itunes.apple.com/search")
+	if err != nil {
+		return nil, err
+	}
+	youradioURL, err := configuredDirectoryURL("EASYPODCAST_YOURADIO_URL", "https://api.youradio.cz/news/v2.0/shows")
 	if err != nil {
 		return nil, err
 	}
 	r := newRefresher(s, agent, interval)
 	r.directoryURL = directoryURL
+	r.youradioURL = youradioURL
 	return r, nil
 }
 

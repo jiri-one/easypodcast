@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ const (
 	maxDirectoryBytes = 1 << 20
 )
 
+var errInvalidDirectoryResponse = errors.New("invalid response")
+
 type directoryPodcast struct {
 	FeedURL    string  `json:"feed_url"`
 	Title      string  `json:"title"`
@@ -32,16 +35,17 @@ type directoryPodcast struct {
 	Subscribed bool    `json:"subscribed"`
 }
 
-func configuredDirectoryURL(value string) (*url.URL, error) {
+func configuredDirectoryURL(name, defaultURL string) (*url.URL, error) {
+	value := os.Getenv(name)
 	switch value {
 	case "off":
 		return nil, nil
 	case "":
-		value = "https://itunes.apple.com/search"
+		value = defaultURL
 	}
 	address, err := feedURL(value)
 	if err != nil {
-		return nil, errors.New("EASYPODCAST_DIRECTORY_URL must be an HTTP or HTTPS URL or off")
+		return nil, fmt.Errorf("%s must be an HTTP or HTTPS URL or off", name)
 	}
 	return address, nil
 }
@@ -59,7 +63,7 @@ func (a *api) searchDirectory(w http.ResponseWriter, r *http.Request) {
 	results, err := a.refresh.searchDirectory(r.Context(), query)
 	if err != nil {
 		if r.Context().Err() == nil {
-			slog.Warn("Podcast directory request failed", "reason", err.Error())
+			slog.Warn("Podcast directory request failed", "directory", "apple", "reason", err.Error())
 		}
 		apiError(w, http.StatusBadGateway, "podcast directory unavailable")
 		return
@@ -74,33 +78,23 @@ func (a *api) searchDirectory(w http.ResponseWriter, r *http.Request) {
 func (r *refresher) searchDirectory(ctx context.Context, query string) ([]directoryPodcast, error) {
 	ctx, cancel := context.WithTimeout(ctx, directoryTimeout)
 	defer cancel()
-	address := *r.directoryURL
-	params := address.Query()
-	params.Set("term", query)
-	params.Set("media", "podcast")
-	params.Set("entity", "podcast")
-	params.Set("limit", strconv.Itoa(directoryLimit))
-	address.RawQuery = params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	apple, err := r.searchAppleDirectory(ctx, query)
+	if err != nil || r.youradioURL == nil {
+		return apple, err
+	}
+	words := strings.Fields(normalizeSearchText(query))
+	if slices.ContainsFunc(apple, func(result directoryPodcast) bool { return result.matches(words) }) {
+		return apple, nil
+	}
+	results, err := r.searchYouradioFallback(ctx, query, words, apple)
 	if err != nil {
-		return nil, errors.New("invalid directory URL")
+		slog.Warn("Podcast directory request failed", "directory", "youradio", "reason", err.Error())
+		return apple, nil
 	}
-	req.Header.Set("User-Agent", r.userAgent)
-	resp, err := r.client.Do(req)
-	if err != nil {
-		return nil, feedTransportError(err, "directory request failed")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDirectoryBytes+1))
-	if err != nil {
-		return nil, feedTransportError(err, "could not read directory response")
-	}
-	if len(body) > maxDirectoryBytes {
-		return nil, errors.New("response too large")
-	}
+	return results, nil
+}
+
+func (r *refresher) searchAppleDirectory(ctx context.Context, query string) ([]directoryPodcast, error) {
 	var response struct {
 		Results []struct {
 			FeedURL  string `json:"feedUrl"`
@@ -109,33 +103,128 @@ func (r *refresher) searchDirectory(ctx context.Context, query string) ([]direct
 			ImageURL string `json:"artworkUrl100"`
 		} `json:"results"`
 	}
-	if err := json.Unmarshal(body, &response); err != nil || response.Results == nil {
-		return nil, errors.New("invalid response")
+	params := map[string]string{"term": query, "media": "podcast", "entity": "podcast"}
+	if err := r.fetchDirectory(ctx, *r.directoryURL, params, &response); err != nil {
+		return nil, err
+	}
+	if response.Results == nil {
+		return nil, errInvalidDirectoryResponse
 	}
 	results := make([]directoryPodcast, 0, min(directoryLimit, len(response.Results)))
 	seen := make(map[string]bool, cap(results))
 	for _, item := range response.Results {
-		feed, err := feedURL(item.FeedURL)
-		title := strings.TrimSpace(item.Title)
-		if err != nil || title == "" {
+		result, ok := directoryResult(item.FeedURL, item.Title, item.Author, item.ImageURL)
+		if !ok || seen[result.FeedURL] {
 			continue
 		}
-		key := feed.String()
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		results = append(results, directoryPodcast{
-			FeedURL:  key,
-			Title:    title,
-			Author:   strings.TrimSpace(item.Author),
-			ImageURL: resolveLink(&url.URL{}, item.ImageURL),
-		})
+		seen[result.FeedURL] = true
+		results = append(results, result)
 		if len(results) == directoryLimit {
 			break
 		}
 	}
 	return results, nil
+}
+
+func (r *refresher) searchYouradioFallback(ctx context.Context, query string, words []string, apple []directoryPodcast) ([]directoryPodcast, error) {
+	var response []struct {
+		FeedURL  string `json:"rss_feed_url"`
+		Title    string `json:"headline"`
+		Author   string `json:"source"`
+		ImageURL string `json:"image_square_url"`
+	}
+	if err := r.fetchDirectory(ctx, *r.youradioURL, map[string]string{"search": query}, &response); err != nil {
+		return nil, err
+	}
+	if response == nil {
+		return nil, errInvalidDirectoryResponse
+	}
+	results := make([]directoryPodcast, 0, min(directoryLimit, len(apple)+len(response)))
+	seenFeeds := make(map[string]bool, cap(results))
+	appleTitles := make(map[string]bool, len(apple))
+	for _, item := range apple {
+		seenFeeds[item.FeedURL] = true
+		appleTitles[foldedDirectoryTitle(item.Title)] = true
+	}
+	for _, item := range response {
+		result, ok := directoryResult(item.FeedURL, item.Title, item.Author, item.ImageURL)
+		if !ok || !result.matches(words) || seenFeeds[result.FeedURL] {
+			continue
+		}
+		seenFeeds[result.FeedURL] = true
+		if appleTitles[foldedDirectoryTitle(result.Title)] {
+			continue
+		}
+		results = append(results, result)
+		if len(results) == directoryLimit {
+			break
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, feedTransportError(err, "directory request canceled")
+	}
+	return append(results, apple[:min(len(apple), directoryLimit-len(results))]...), nil
+}
+
+func directoryResult(feed, title, author, image string) (directoryPodcast, bool) {
+	address, err := feedURL(feed)
+	title = strings.TrimSpace(title)
+	if err != nil || title == "" {
+		return directoryPodcast{}, false
+	}
+	return directoryPodcast{
+		FeedURL:  address.String(),
+		Title:    title,
+		Author:   strings.TrimSpace(author),
+		ImageURL: resolveLink(&url.URL{}, image),
+	}, true
+}
+
+func (d directoryPodcast) matches(words []string) bool {
+	text := normalizeSearchText(d.Title + " " + d.Author)
+	for _, word := range words {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func foldedDirectoryTitle(title string) string {
+	return strings.Join(strings.Fields(normalizeSearchText(title)), " ")
+}
+
+func (r *refresher) fetchDirectory(ctx context.Context, address url.URL, params map[string]string, response any) error {
+	query := address.Query()
+	for name, value := range params {
+		query.Set(name, value)
+	}
+	query.Set("limit", strconv.Itoa(directoryLimit))
+	address.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	if err != nil {
+		return errors.New("invalid directory URL")
+	}
+	req.Header.Set("User-Agent", r.userAgent)
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return feedTransportError(err, "directory request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDirectoryBytes+1))
+	if err != nil {
+		return feedTransportError(err, "could not read directory response")
+	}
+	if len(body) > maxDirectoryBytes {
+		return errors.New("response too large")
+	}
+	if err := json.Unmarshal(body, response); err != nil {
+		return errInvalidDirectoryResponse
+	}
+	return nil
 }
 
 func (s store) markDirectorySubscriptions(ctx context.Context, results []directoryPodcast) error {

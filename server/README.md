@@ -23,7 +23,8 @@ export EASYPODCAST_DATABASE_URL='postgres://easypodcast@localhost/easypodcast?ss
 | `EASYPODCAST_USER_AGENT` | `EasyPodcast/<version> (+https://github.com/jiri-one/easypodcast)` |
 | `EASYPODCAST_TRUSTED_PROXIES` | Empty (comma-separated IPv4 or IPv6 addresses or CIDRs) |
 | `EASYPODCAST_ALLOW_PRIVATE_FEEDS` | `false` (set to `true` for local test feeds and directories) |
-| `EASYPODCAST_DIRECTORY_URL` | `https://itunes.apple.com/search` (Apple's US storefront; add `?country=CZ` or another country code, or set `off`) |
+| `EASYPODCAST_DIRECTORY_URL` | `https://itunes.apple.com/search` (Apple's US storefront). Add `?country=CZ` or another country code, or set `off` to disable directory search. |
+| `EASYPODCAST_YOURADIO_URL` | `https://api.youradio.cz/news/v2.0/shows`. Set `off` to disable the Youradio Talk fallback. |
 
 ## Commands
 
@@ -76,9 +77,13 @@ that need another import attempt.
 
 ## Podcast directory
 
-`GET /api/directory?q=nocni+vlak` searches the directory set by `EASYPODCAST_DIRECTORY_URL`;
-`docs/architecture.md` describes the request and the answer. The directory receives only the
-search text and the server's User-Agent. The server neither caches nor logs searches.
+`GET /api/directory?q=nocni+vlak` searches Apple's directory first. After a successful Apple
+search with no match, the server asks Youradio Talk when the fallback is enabled and puts its
+matches before the Apple results. For a match, every query word must occur somewhere in the
+title or author, ignoring case and diacritics. The response has up to 25 results. If Youradio
+fails, the server returns Apple's list with 200. Both requests share an 8-second deadline.
+The directories receive only the search text and the server's User-Agent. The server neither
+caches nor logs searches. See `docs/architecture.md` for the API contract.
 
 ## Search and sync behavior
 

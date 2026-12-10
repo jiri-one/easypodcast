@@ -185,20 +185,20 @@ void main() {
       );
     });
 
+    const appleResult = (
+      feedUrl: '$feedUrl?case=directory',
+      title: 'Papírová letadla',
+      author: 'Tereza Vichrová',
+      imageUrl: 'https://images.example/directory-100.jpg',
+      subscribed: false,
+    );
+
     test('a directory result can be subscribed', () async {
       await login();
       const query = 'papírová letadla';
       final results = await api.searchDirectory(query);
       wire.last.expectStatus(200);
-      expect(results, [
-        (
-          feedUrl: '$feedUrl?case=directory',
-          title: 'Papírová letadla',
-          author: 'Tereza Vichrová',
-          imageUrl: 'https://images.example/directory-100.jpg',
-          subscribed: false,
-        ),
-      ]);
+      expect(results, [appleResult]);
 
       final podcast = await api.subscribe(results.single.feedUrl);
       try {
@@ -208,6 +208,22 @@ void main() {
       } finally {
         await api.unsubscribe(podcast.id);
       }
+    });
+
+    test('a matching Youradio result comes before the Apple result', () async {
+      await login();
+      final results = await api.searchDirectory('kronika ze skleníku');
+      wire.last.expectStatus(200);
+      expect(results, [
+        (
+          feedUrl: '$feedUrl?case=youradio',
+          title: 'Kronika ze skleníku',
+          author: 'Studio Květináč',
+          imageUrl: 'https://images.example/youradio-square.jpg',
+          subscribed: false,
+        ),
+        appleResult,
+      ]);
     });
 
     test('search finds and filters notes across subscribed podcasts', () async {

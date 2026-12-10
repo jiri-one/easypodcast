@@ -82,7 +82,7 @@ final _tools = [
   ),
   _tool(
     'directory_search',
-    'Find up to 25 podcasts in Apple’s directory. Pass a result’s feedUrl to podcast_subscribe.',
+    'Find up to 25 podcasts in Apple’s directory, with Youradio Talk’s matches first when Apple has none. Pass a result’s feedUrl to podcast_subscribe.',
     {'query': _querySchema},
     required: ['query'],
     readOnly: true,

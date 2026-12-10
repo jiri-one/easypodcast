@@ -1099,7 +1099,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
           if (podcastTitleMatches(podcast.title, words)) podcast,
     ];
     final directory = EinkRow(
-      title: strings.searchApplePodcasts,
+      title: strings.searchNewPodcasts,
       leading: const Icon(Icons.search),
       underlined: true,
       compact: true,

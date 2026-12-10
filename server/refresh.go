@@ -42,6 +42,7 @@ type refresher struct {
 	userAgent    string
 	interval     time.Duration
 	directoryURL *url.URL
+	youradioURL  *url.URL
 	slots        chan struct{}
 	large        chan struct{}
 	force        chan struct{}

@@ -1,0 +1,8 @@
+[
+  {
+    "rss_feed_url": "http://127.0.0.1:18081/feed.xml?case=youradio",
+    "headline": "Kronika ze skleníku",
+    "source": "Studio Květináč",
+    "image_square_url": "https://images.example/youradio-square.jpg"
+  }
+]

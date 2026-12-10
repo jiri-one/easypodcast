@@ -169,7 +169,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/podcasts/{id}/episodes` | – | 200 `[Episode]`, newest first; `ETag` |
 | `GET /api/podcasts/{id}/search` | `q` (at least two characters after trimming whitespace), optional `played=true` or `played=false` | 200 `{"episode_ids": [episode IDs]}` in episode list order, up to 200. Every whitespace-separated term must occur in the title or plain-text description, ignoring case and diacritics. `true` selects stored status `played`, `false` selects all other episodes, including those without state. Omit `played` to search all states. The filter applies before the limit. 400 for a missing or short query or an invalid `played` value, 404 for a missing podcast. |
 | `GET /api/search` | `q` (at least two characters after trimming whitespace), optional `played=true` or `played=false` | 200 `{"episode_ids": [episode IDs]}` for subscribed podcasts, up to 100. Uses the same matching and filtering rules before the limit, excluding episodes with every term in the title because the app matches titles itself. Sorts by publication date, newest first, with undated episodes last and higher IDs first when dates tie. 400 for a missing or short query or an invalid `played` value. |
-| `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]`: at most 25 podcasts from the configured directory in its order; `image_url` is nullable; `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when the directory fails, times out or answers with something unusable. A result is subscribed with `POST /api/podcasts`. |
+| `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]` with at most 25 podcasts in Apple’s order, with Youradio Talk matches first when Apple has no match. A failed Youradio request still returns 200 with Apple’s list. `image_url` is nullable. `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when Apple fails, times out or answers with something unusable. Subscribe to a result with `POST /api/podcasts`. |
 | `GET /api/episodes/{id}` | – | 200 Episode plus `"description"` (plain text, links written as URLs) |
 | `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
@@ -196,7 +196,8 @@ gets 413.
 - Configuration from the environment: `EASYPODCAST_DATABASE_URL` (required),
   `EASYPODCAST_LISTEN` (default `:8080`), `EASYPODCAST_REFRESH_INTERVAL` (default `1h`),
   `EASYPODCAST_USER_AGENT` (default `EasyPodcast/<version> (+https://github.com/jiri-one/easypodcast)`),
-  `EASYPODCAST_DIRECTORY_URL` (default `https://itunes.apple.com/search`; `off` turns directory search off; production adds `?country=CZ`).
+  `EASYPODCAST_DIRECTORY_URL` (default `https://itunes.apple.com/search`, with `?country=CZ` in production, or `off` to disable directory search),
+  and `EASYPODCAST_YOURADIO_URL` (default `https://api.youradio.cz/news/v2.0/shows`, or `off` to disable the fallback).
 - Commands of the single binary `easypodcast`: `serve` (runs migrations first), `migrate`,
   `user set-password <name>` (asks twice without echo, creates the user if missing; nothing is
   generated), `devices list`, `devices revoke <id>`, `devices revoke --all`, `new-server-id`,
@@ -235,7 +236,18 @@ gets 413.
   fetch attempt of a scheduled pass for that feed at once, due or not, and answers when it ends.
   Subscription and single-podcast refresh requests have an overall 80-second limit. Only the manual
   pass over all feeds reports progress.
-- Directory search: one GET per search to an iTunes-Search-compatible URL with `term`, `media=podcast`, `entity=podcast` and `limit=25` set and its other parameters (such as `country`) kept, through the feed HTTP client (public addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot), with an 8-second limit, a 1 MiB body limit and no caching. Items without a usable HTTP(S) feed URL or a title and repeated feed URLs are dropped. The search text is never logged.
+- Directory search makes at most two GETs through the feed HTTP client (public addresses only
+  unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot). They share an
+  8-second deadline and each has a 1 MiB body limit. Apple uses `term`, `media=podcast`,
+  `entity=podcast` and `limit=25`, keeping other configured parameters such as `country`.
+  Results need a usable HTTP(S) feed URL and a title. Apple results keep their order and the
+  first result for each normalized feed URL. After a successful Apple search with no match,
+  Youradio Talk uses `search` and `limit=25`, keeping its other configured parameters. A match
+  contains every whitespace-separated query word as a substring of the title or author, ignoring
+  case and diacritics. Matching Youradio results go first in their own order. A Youradio result
+  is dropped when its normalized feed URL repeats an Apple or earlier Youradio feed, or its title
+  matches an Apple title after folding case and diacritics and collapsing whitespace. The answer
+  has at most 25 results. The server never caches searches or logs the search text.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.
 - Logs: plain text via `log/slog`. HTTP 500 logs include the method, route pattern, status and

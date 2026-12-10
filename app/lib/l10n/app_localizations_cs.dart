@@ -186,7 +186,7 @@ class AppLocalizationsCs extends AppLocalizations {
       'Prohledávám jen tvé odběry: názvy podcastů, názvy a popisy dílů.';
 
   @override
-  String get searchApplePodcasts => 'Hledat v Apple Podcasts';
+  String get searchNewPodcasts => 'Hledat nové podcasty';
 
   @override
   String get episodes => 'Díly';
@@ -439,7 +439,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get addingPodcast => 'Přidávám…';
 
   @override
-  String get directorySearch => 'Najít podcast v Apple Podcasts';
+  String get directorySearch => 'Najít nový podcast';
 
   @override
   String get searching => 'Hledám…';

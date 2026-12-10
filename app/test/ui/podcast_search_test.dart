@@ -504,7 +504,7 @@ void main() {
       expect(tester.widget<EinkButton>(all).selected, isTrue);
       await app.tap(unplayed);
       expect(find.text(l.searchScope), findsOneWidget);
-      expect(_titledRow(l.searchApplePodcasts), findsOneWidget);
+      expect(_titledRow(l.searchNewPodcasts), findsOneWidget);
       expect(find.byType(EpisodeList), findsNothing);
       await tester.pump(const Duration(milliseconds: 400));
       expect(api.globalRequests, isEmpty);
@@ -595,17 +595,19 @@ void main() {
   );
 
   testWidgets(
-    'global search explains what it searches and hands the text to Apple Podcasts',
+    'global search explains its scope and hands the text to new podcast search',
     (tester) async {
       final (app, api) = await _openHarness(tester);
       final l = app.strings;
       final field = find.byType(TextField);
-      final apple = find.widgetWithText(EinkRow, l.searchApplePodcasts);
+      final directory = find.widgetWithText(EinkRow, 'Hledat nové podcasty');
       try {
         await app.section(LibrarySection.search);
         expect(find.text(l.searchScope), findsOneWidget);
-        await app.tap(apple);
+        expect(directory, findsOneWidget);
+        await app.tap(directory);
         expect(find.byType(AddPodcastPage), findsOneWidget);
+        expect(find.text('Najít nový podcast'), findsOneWidget);
         expect(api.directoryQueries, isEmpty);
         await app.back();
 
@@ -615,7 +617,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(l.searchScope), findsNothing);
         expect(find.text(l.noMatchingEpisodes), findsOneWidget);
-        await tester.tap(apple);
+        await tester.tap(directory);
         await tester.pump();
         expect(find.widgetWithText(EinkButton, l.searching), findsOneWidget);
         await tester.pumpAndSettle();
@@ -689,27 +691,27 @@ void main() {
       }
     });
 
-    testWidgets('an empty answer leaves the Apple Podcasts row in place on '
+    testWidgets('an empty answer leaves the new podcast search row in place on '
         '$phone', (tester) async {
       final (app, api) = await _openHarness(
         tester,
         size: size,
         textScale: textScale,
       );
-      final apple = find.widgetWithText(
+      final directory = find.widgetWithText(
         EinkRow,
-        app.strings.searchApplePodcasts,
+        app.strings.searchNewPodcasts,
       );
       try {
         await app.section(LibrarySection.search);
         await tester.enterText(find.byType(TextField), 'lex fridman');
         await tester.pump();
-        final top = tester.getTopLeft(apple).dy;
+        final top = tester.getTopLeft(directory).dy;
         await tester.pump(const Duration(milliseconds: 400));
         api.globalRequests.single.$2.complete(const []);
         await tester.pumpAndSettle();
         expect(find.text(app.strings.noMatchingEpisodes), findsOneWidget);
-        expect(tester.getTopLeft(apple).dy, top);
+        expect(tester.getTopLeft(directory).dy, top);
       } finally {
         await app.finish();
       }
@@ -761,12 +763,12 @@ void main() {
     });
   }
 
-  testWidgets('a new query replaces the Apple Podcasts search on Linux', (
+  testWidgets('a new query replaces the new podcast search on Linux', (
     tester,
   ) async {
     final (app, api) = await _openHarness(tester, desktopFont: font);
     final l = app.strings;
-    final apple = find.widgetWithText(EinkRow, l.searchApplePodcasts);
+    final directory = find.widgetWithText(EinkRow, l.searchNewPodcasts);
     final search = find.descendant(
       of: find.byType(PodcastSearchField),
       matching: find.byType(TextField),
@@ -775,10 +777,10 @@ void main() {
       await app.section(LibrarySection.search);
       await tester.enterText(search, 'vlak');
       await tester.pump();
-      await app.tap(apple, within: find.byType(EpisodeList));
+      await app.tap(directory, within: find.byType(EpisodeList));
       await tester.enterText(search, 'noční vlak');
       await tester.pump();
-      await app.tap(apple, within: find.byType(EpisodeList));
+      await app.tap(directory, within: find.byType(EpisodeList));
       expect(find.byType(AddPodcastPage), findsOneWidget);
       expect(api.directoryQueries, ['vlak', 'noční vlak']);
       await app.back();

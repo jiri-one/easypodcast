@@ -435,11 +435,11 @@ abstract class AppLocalizations {
   /// **'Searches only your subscriptions: podcast and episode titles and episode descriptions.'**
   String get searchScope;
 
-  /// No description provided for @searchApplePodcasts.
+  /// No description provided for @searchNewPodcasts.
   ///
   /// In en, this message translates to:
-  /// **'Search Apple Podcasts'**
-  String get searchApplePodcasts;
+  /// **'Search for new podcasts'**
+  String get searchNewPodcasts;
 
   /// No description provided for @episodes.
   ///
@@ -930,7 +930,7 @@ abstract class AppLocalizations {
   /// No description provided for @directorySearch.
   ///
   /// In en, this message translates to:
-  /// **'Find a podcast on Apple Podcasts'**
+  /// **'Find a new podcast'**
   String get directorySearch;
 
   /// No description provided for @searching.
