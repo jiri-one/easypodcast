@@ -113,7 +113,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Díly se přehrávají přímo z adresy vydavatele, server je nestahuje ani nepřeposílá. Povolené jsou
   i adresy `http://`, protože některé feedy https nemají.
 - Stažení do telefonu pro poslech bez sítě (O12). Stažený soubor zůstane, když vydavatel změní jen
-  část adresy za otazníkem, třeba přístupový klíč placeného feedu. Jiná změna adresy ho smaže.
+  část adresy za otazníkem nebo mřížkou, třeba přístupový klíč placeného feedu. Jiná změna adresy
+  ho smaže.
 - Ovládání: přehrát a pauza, skok zpět a vpřed (O9). Rychlé stisky tlačítek pro skok se sčítají,
   i když přehrávač ještě načítá zvuk po předchozím skoku. Rychlost a časovač spánku (O8) jsou
   ve výchozím stavu skryté; ukáže je jeden přepínač v Nastavení.

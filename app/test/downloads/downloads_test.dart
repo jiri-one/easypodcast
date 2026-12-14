@@ -136,6 +136,9 @@ void main() {
   );
 
   test('a new query keeps finished files and drops unfinished tasks, even on restart', () async {
+    for (final id in [1, 2, 3, 4]) {
+      library.updateEnclosure(id, 'https://example.test/$id.mp3?token=old');
+    }
     final live = await saveDownload(1);
     final restored = await saveDownload(2);
     await downloads.download(3);
@@ -149,13 +152,23 @@ void main() {
     expect(downloader.canceled, [liveTask.taskId]);
 
     downloads.dispose();
-    library.updateEnclosure(2, 'https://example.test/2.mp3?token=new');
+    library.updateEnclosure(2, 'https://example.test/2.mp3?token=new#t=1');
     library.updateEnclosure(4, 'https://example.test/4.mp3?token=new');
     downloads = await open();
     expect(downloads.localFileOf(1), live.path);
     expect(downloads.localFileOf(2), restored.path);
     expect(downloads.episodeIds, unorderedEquals([1, 2]));
     expect(downloader.canceled, [liveTask.taskId, restoredTask.taskId]);
+  });
+
+  test('a new host or scheme drops a finished file', () async {
+    final host = await saveDownload(1);
+    final scheme = await saveDownload(2);
+    library.updateEnclosure(1, 'https://other.test/1.mp3');
+    library.updateEnclosure(2, 'http://example.test/2.mp3');
+    await waitFor(() => downloads.episodeIds.isEmpty);
+    expect(await host.exists(), isFalse);
+    expect(await scheme.exists(), isFalse);
   });
 
   test('removes orphaned downloads once the catalogue is populated', () async {
