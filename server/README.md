@@ -72,11 +72,12 @@ or a feed with no episode in common when the podcast already has stored episodes
 Feed fetches require public addresses, including after DNS resolution and redirects. A feed
 may contain up to 10,000 items and 64 MiB of decompressed data. The fetch and parse budget is
 60 seconds once a fetch slot is acquired. Background refresh uses up to three of the four
-slots, leaving one available for subscriptions and single-podcast refreshes. Responses larger
-than 8 MiB are read past that threshold and parsed one at a time. HTTP subscription work and
-single-podcast refreshes have an overall 80-second limit. Automated feed updates can store up
-to 50,000 episodes per podcast, including archived episodes. A refresh that would exceed these
-limits records an error and preserves the stored episodes and their states.
+slots, leaving one available for subscriptions, feed changes and single-podcast refreshes.
+Responses larger than 8 MiB are read past that threshold and parsed one at a time. HTTP
+subscription work, feed changes and single-podcast refreshes have an overall 80-second limit.
+Automated feed updates can store up to 50,000 episodes per podcast, including archived
+episodes. A refresh that would exceed these limits records an error and preserves the stored
+episodes and their states.
 HTTP OPML imports use four workers and have 80 seconds to finish. The result lists feeds
 that need another import attempt.
 

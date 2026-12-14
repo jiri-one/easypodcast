@@ -164,7 +164,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
 | `DELETE /api/podcasts/{id}` | – | 204, unsubscribes and keeps everything |
-| `PUT /api/podcasts/{id}/feed` | `{"feed_url"}` | 200 Podcast after fetching the new feed. Episodes are matched as in a refresh, so episodes, listening states and the queue stay. Earlier addresses stay aliases. Errors leave the podcast, episodes and aliases as they were. 400 for an invalid ID or body, 404 for a missing or unsubscribed podcast, 422 for an unusable feed, an address belonging to another podcast (including after permanent redirects), or a feed sharing no episode with a podcast that has stored episodes. |
+| `PUT /api/podcasts/{id}/feed` | `{"feed_url"}` | 200 Podcast after fetching the new feed (max 80 s overall). Episodes are matched as in a refresh, so episodes, listening states and the queue stay. Earlier addresses stay aliases. Errors leave the podcast, episodes and aliases as they were. 400 for an invalid ID or body, 404 for a missing or unsubscribed podcast, 422 for an unusable feed, an address belonging to another podcast (including after permanent redirects), or a feed sharing no episode with a podcast that has stored episodes. |
 | `POST /api/podcasts/{id}/refresh` | – | 204 when the attempt to fetch this subscribed podcast ends, including feed failures (see `last_error`). 400 for an invalid ID, 404 if missing or unsubscribed, 504 `feed refresh timed out` after 80 s. |
 | `PUT` or `DELETE /api/podcasts/{id}/new-episodes` | – | 204; PUT shows the podcast in New episodes, DELETE hides it (`show_in_new_episodes`). 404 for an unknown podcast |
 | `GET /api/podcasts/{id}/episodes` | – | 200 `[Episode]`, newest first; `ETag` |
@@ -223,8 +223,8 @@ gets 413.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
 - Feeds: each subscribed podcast is fetched every refresh interval with jitter, at most 4 at a
-  time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription and
-  single-podcast refresh requests.
+  time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription, feed
+  change and single-podcast refresh requests.
   Fetching and parsing share a 60-second budget. The decompressed size cap is 64 MiB, and only one
   response over 8 MiB is processed at a time. On errors the interval doubles up to 24 h. A permanent
   redirect updates `feed_url`. Items without an enclosure are skipped. Episodes are matched by
@@ -235,8 +235,8 @@ gets 413.
   memory. The total is zero until the feeds are listed, and done counts finished attempts including
   failures and skips. Both counts are zero when idle. A request to refresh one podcast runs the
   fetch attempt of a scheduled pass for that feed at once, due or not, and answers when it ends.
-  Subscription and single-podcast refresh requests have an overall 80-second limit. Only the manual
-  pass over all feeds reports progress.
+  Subscription, feed change and single-podcast refresh requests have an overall 80-second limit.
+  Only the manual pass over all feeds reports progress.
 - Directory search makes at most two directory requests through the feed HTTP client (public
   addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot,
   redirects followed). They share an 8-second deadline and each has a 1 MiB body limit. Apple uses `term`, `media=podcast`,
