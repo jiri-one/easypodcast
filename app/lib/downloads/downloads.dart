@@ -173,7 +173,7 @@ class EpisodeDownloads extends DownloadService {
   @override
   DownloadInfo statusOf(int episodeId) {
     final entry = _entries[episodeId];
-    if (entry == null || _isStale(episodeId, entry.task)) {
+    if (entry == null || _isStale(episodeId, entry)) {
       return DownloadInfo.none;
     }
     if (entry.completedAt != null) {
@@ -230,7 +230,6 @@ class EpisodeDownloads extends DownloadService {
         if (id == null) continue;
         if (_entries.containsKey(id) ||
             record.status == TaskStatus.canceled ||
-            _isStale(id, task) ||
             _shouldDelete(id, downloadCreatedAt: task.creationTime)) {
           await _discard(task, cancel: record.status.isNotFinalState);
           continue;
@@ -240,8 +239,10 @@ class EpisodeDownloads extends DownloadService {
             ? TaskStatus.enqueued
             : record.status;
         final entry = await _entry(task, status, record.progress);
-        if (record.status == TaskStatus.complete && entry.completedAt == null) {
-          await _discard(task, cancel: false);
+        if ((record.status == TaskStatus.complete &&
+                entry.completedAt == null) ||
+            _isStale(id, entry)) {
+          await _discard(task, cancel: record.status.isNotFinalState);
         } else {
           _entries[id] = entry;
         }
@@ -337,18 +338,26 @@ class EpisodeDownloads extends DownloadService {
         : task.metaData,
   );
 
-  bool _isStale(int id, DownloadTask task) {
+  bool _isStale(int id, _Download download) {
     final episode = _library.episode(id);
     if (episode == null) return _library.podcasts.isNotEmpty;
-    return Uri.tryParse(episode.enclosureUrl)?.toString() != task.url;
+    final current = Uri.tryParse(episode.enclosureUrl);
+    if (current == null) return true;
+    if (download.completedAt == null) {
+      return current.toString() != download.task.url;
+    }
+    // Publishers rotate access tokens in the query without changing the file.
+    final saved = Uri.tryParse(download.task.url);
+    return saved == null ||
+        current.scheme != saved.scheme ||
+        current.authority != saved.authority ||
+        current.path != saved.path;
   }
 
   void _onLibraryChanged() {
     final window = _queueWindow;
     if (listEquals(window, _window) &&
-        !_entries.entries.any(
-          (entry) => _isStale(entry.key, entry.value.task),
-        )) {
+        !_entries.entries.any((entry) => _isStale(entry.key, entry.value))) {
       return;
     }
     _window = window;
@@ -405,7 +414,7 @@ class EpisodeDownloads extends DownloadService {
     await _pruneSuppressed(window);
     for (final entry in _entries.entries.toList()) {
       final id = entry.key;
-      if (_isStale(id, entry.value.task) ||
+      if (_isStale(id, entry.value) ||
           (_isAutomatic(entry.value.task) &&
               id != _currentEpisodeId &&
               _library.stateOf(id).positionMs == 0 &&

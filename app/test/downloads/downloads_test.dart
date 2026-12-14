@@ -135,6 +135,29 @@ void main() {
     },
   );
 
+  test('a new query keeps finished files and drops unfinished tasks, even on restart', () async {
+    final live = await saveDownload(1);
+    final restored = await saveDownload(2);
+    await downloads.download(3);
+    await downloads.download(4);
+    final [..., liveTask, restoredTask] = downloader.enqueued;
+
+    library.updateEnclosure(1, 'https://example.test/1.mp3?token=new');
+    library.updateEnclosure(3, 'https://example.test/3.mp3?token=new');
+    await waitFor(() => !downloads.episodeIds.contains(3));
+    expect(downloads.localFileOf(1), live.path);
+    expect(downloader.canceled, [liveTask.taskId]);
+
+    downloads.dispose();
+    library.updateEnclosure(2, 'https://example.test/2.mp3?token=new');
+    library.updateEnclosure(4, 'https://example.test/4.mp3?token=new');
+    downloads = await open();
+    expect(downloads.localFileOf(1), live.path);
+    expect(downloads.localFileOf(2), restored.path);
+    expect(downloads.episodeIds, unorderedEquals([1, 2]));
+    expect(downloader.canceled, [liveTask.taskId, restoredTask.taskId]);
+  });
+
   test('removes orphaned downloads once the catalogue is populated', () async {
     final live = await saveDownload(1);
     final restored = await saveDownload(2);

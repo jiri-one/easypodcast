@@ -345,7 +345,9 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
   absolute seek replaces it; otherwise they queue in order. The player shows each target as it
   changes and records the last one once the engine settles on it. The download
   service listens to `library.finishedEpisodes` and deletes those files when
-  `settings.deleteAfterPlayed` is on (dismissed episodes always).
+  `settings.deleteAfterPlayed` is on (dismissed episodes always). It drops a download whose
+  enclosure URL changed, except a finished one whose URL differs only in the query, such as a new
+  access token.
 - WP-U: `EasyPodcastApp` plus `lib/ui/demo/demo_main.dart`, an entry point with fake services and
   invented content, so the UI runs without a server: `flutter run -d linux -t lib/ui/demo/demo_main.dart`.
 
