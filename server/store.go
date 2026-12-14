@@ -162,8 +162,10 @@ func (s store) podcasts(ctx context.Context, subscribedOnly bool) ([]podcast, er
 	})
 }
 
+const podcastByID = podcastSelect + " WHERE p.id = $1"
+
 func (s store) podcast(ctx context.Context, id int64) (podcast, error) {
-	return scanPodcast(s.db.QueryRow(ctx, podcastSelect+" WHERE p.id = $1", id))
+	return scanPodcast(s.db.QueryRow(ctx, podcastByID, id))
 }
 
 func (s store) unsubscribe(ctx context.Context, id int64) error {

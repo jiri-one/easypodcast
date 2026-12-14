@@ -859,6 +859,23 @@ void main() {
     },
   );
 
+  test(
+    'feed undo fails when the old address leads to the current one',
+    () async {
+      final podcast = server.addPodcast(1, 'Garden Radio');
+      const moved = 'https://feeds.example.test/moved.xml';
+      final result = await changeFeed(1, moved);
+      api.aliases[podcast.feedUrl] = moved;
+      await expectLater(
+        undo(result['changeId'] as int),
+        throwsA(_failure('conflict')),
+      );
+      final listed = (await changes()).single;
+      expect(listed['changeId'], result['changeId']);
+      expect(listed['reversedBy'], isNull);
+    },
+  );
+
   test('feed undo refuses an intervening address change', () async {
     const moved = 'https://feeds.example.test/moved.xml';
     server.addPodcast(1, 'Garden Radio');

@@ -262,8 +262,5 @@ func (r *refresher) changeFeed(ctx context.Context, id int64, raw string) (podca
 	if err != nil {
 		return podcast{}, err
 	}
-	if err := r.store.changeFeed(ctx, id, address, result, time.Now().Add(r.delay(0))); err != nil {
-		return podcast{}, err
-	}
-	return r.store.podcast(ctx, id)
+	return r.store.changeFeed(ctx, id, address, result, time.Now().Add(r.delay(0)))
 }

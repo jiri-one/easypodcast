@@ -171,7 +171,7 @@ final _tools = [
     'podcast_change_feed',
     'Replace a subscribed podcast’s feed URL, for example when the publisher moves the feed or issues a new private link. '
         'The server fetches the new feed and matches its episodes like a refresh, so episode IDs, listening history and the queue stay. '
-        'It refuses a feed that shares no episodes with the podcast or belongs to another podcast. $_cataloguePickup',
+        'It refuses a feed that belongs to another podcast or, when the podcast already has episodes, shares none of them. $_cataloguePickup',
     {
       'podcastId': _podcastId,
       'feedUrl': Schema.string(

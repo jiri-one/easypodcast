@@ -339,9 +339,16 @@ extension _PodcastWrites on PodcastTools {
         if (step.kind == StepKind.feedUrl) {
           sent();
           final podcast = await _api.changeFeed(id, step.after as String);
+          final kept = podcast.feedUrl == step.before;
           return _WriteResult(
-            [step.withValues(step.before, podcast.feedUrl)],
+            kept ? const [] : [step.withValues(step.before, podcast.feedUrl)],
             {'reverses': changeId},
+            failure: kept
+                ? const ToolFailure(
+                    'conflict',
+                    'The old feed address now leads to the current one, so nothing was undone.',
+                  )
+                : null,
           );
         }
         final restore = step.after as bool;

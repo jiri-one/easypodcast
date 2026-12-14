@@ -120,8 +120,9 @@ func saveFeedAlias(ctx context.Context, tx pgx.Tx, id int64, address string, con
 	return nil
 }
 
-func (s store) changeFeed(ctx context.Context, id int64, original string, result feedResponse, next time.Time) error {
-	return s.withFeedLock(ctx, func(tx pgx.Tx) error {
+func (s store) changeFeed(ctx context.Context, id int64, original string, result feedResponse, next time.Time) (podcast, error) {
+	var p podcast
+	err := s.withFeedLock(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, "SELECT true FROM podcasts WHERE id = $1 AND subscribed FOR UPDATE", id).Scan(new(bool)); err != nil {
 			return err
 		}
@@ -134,19 +135,25 @@ func (s store) changeFeed(ctx context.Context, id int64, original string, result
 		if err := tx.QueryRow(ctx, "SELECT max(id) FROM episodes WHERE podcast_id = $1", id).Scan(&lastEpisodeID); err != nil {
 			return err
 		}
-		if err := saveFeed(ctx, tx, id, result, next); err != nil || lastEpisodeID == nil {
+		if err := saveFeed(ctx, tx, id, result, next); err != nil {
 			return err
 		}
-		var overlaps bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM episodes
-			WHERE podcast_id = $1 AND id <= $2 AND NOT removed_from_feed)`, id, *lastEpisodeID).Scan(&overlaps); err != nil {
-			return err
+		if lastEpisodeID != nil {
+			var overlaps bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM episodes
+				WHERE podcast_id = $1 AND id <= $2 AND NOT removed_from_feed)`, id, *lastEpisodeID).Scan(&overlaps); err != nil {
+				return err
+			}
+			if !overlaps {
+				return feedError("feed shares no episodes with this podcast")
+			}
 		}
-		if !overlaps {
-			return feedError("feed shares no episodes with this podcast")
-		}
-		return nil
+		// Read before commit so the reply cannot show a concurrent change.
+		var err error
+		p, err = scanPodcast(tx.QueryRow(ctx, podcastByID, id))
+		return err
 	})
+	return p, err
 }
 
 func (s store) applyRefresh(ctx context.Context, target feedTarget, result feedResponse, next time.Time) error {

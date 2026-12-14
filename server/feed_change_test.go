@@ -203,3 +203,60 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 		t.Fatalf("could not change the feed of an empty podcast: %+v", populated)
 	}
 }
+
+func TestChangeFeedKeepsPartlyOverlappingHistory(t *testing.T) {
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	s := integrationStore(t)
+	kept := testRSSItem("kept", "Kept", "", "/kept.mp3")
+	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/moved" {
+			_, _ = io.WriteString(w, testRSS(testRSSItem("added", "Added", "", "/added.mp3"), kept))
+			return
+		}
+		_, _ = io.WriteString(w, testRSS(kept, testRSSItem("dropped", "Dropped", "", "/dropped.mp3")))
+	}))
+	defer feeds.Close()
+	r := newRefresher(s, "EasyPodcast/test", time.Hour)
+	ctx := t.Context()
+	p, _, err := r.subscribe(ctx, feeds.URL+"/old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	episodes := func() map[string]episode {
+		t.Helper()
+		list, err := s.episodes(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byGUID := make(map[string]episode)
+		for _, e := range list {
+			byGUID[e.GUID] = e
+		}
+		return byGUID
+	}
+	before := episodes()
+	dropped := before["dropped"].ID
+	now := time.Now()
+	if _, err := s.updateState(ctx, stateChange{
+		Episodes: []episodeState{{EpisodeID: dropped, PositionMS: 60_000, UpdatedAt: timestamp{now}}},
+		Queue:    &queue{EpisodeIDs: []int64{dropped}, UpdatedAt: timestamp{now}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	beforeState, err := s.state(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.changeFeed(ctx, p.ID, feeds.URL+"/moved"); err != nil {
+		t.Fatal(err)
+	}
+	after := episodes()
+	if len(after) != 3 || after["kept"].ID != before["kept"].ID || after["kept"].RemovedFromFeed ||
+		after["dropped"].ID != dropped || !after["dropped"].RemovedFromFeed || after["added"].RemovedFromFeed {
+		t.Fatalf("unexpected episodes after a partly overlapping feed: %+v", after)
+	}
+	if state, err := s.state(ctx); err != nil || !reflect.DeepEqual(state, beforeState) {
+		t.Fatalf("listening state or queue changed: %+v, %v", state, err)
+	}
+}
