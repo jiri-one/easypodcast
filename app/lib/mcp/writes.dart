@@ -6,38 +6,33 @@ extension _PodcastWrites on PodcastTools {
     if (feedUrl.isEmpty) throw invalidInput('Enter a feed URL.');
     final state = await _cache.state();
     final before = await _cache.podcasts(forWrite: true);
-    try {
-      return await _write(
-        'podcast_subscribe',
-        state,
-        [ChangeStep(StepKind.subscribed, null, null, true, feedUrl: feedUrl)],
-        (sent) async {
-          sent();
-          final podcast = await _api.subscribe(feedUrl);
-          if (!podcast.subscribed) {
-            throw const FormatException('Subscription not confirmed');
-          }
-          final already = before[podcast.id]?.subscribed == true;
-          return _WriteResult(
-            already
-                ? const []
-                : [
-                    ChangeStep(
-                      StepKind.subscribed,
-                      podcast.id,
-                      false,
-                      true,
-                      feedUrl: podcast.feedUrl,
-                    ),
-                  ],
-            {'podcast': _podcastSummary(podcast), 'alreadySubscribed': already},
-          );
-        },
-      );
-    } on ApiException catch (error) {
-      if (error.statusCode == 422) throw invalidInput(error.message);
-      rethrow;
-    }
+    return _write(
+      'podcast_subscribe',
+      state,
+      [ChangeStep(StepKind.subscribed, null, null, true, feedUrl: feedUrl)],
+      (sent) async {
+        sent();
+        final podcast = await _api.subscribe(feedUrl);
+        if (!podcast.subscribed) {
+          throw const FormatException('Subscription not confirmed');
+        }
+        final already = before[podcast.id]?.subscribed == true;
+        return _WriteResult(
+          already
+              ? const []
+              : [
+                  ChangeStep(
+                    StepKind.subscribed,
+                    podcast.id,
+                    false,
+                    true,
+                    feedUrl: podcast.feedUrl,
+                  ),
+                ],
+          {'podcast': _podcastSummary(podcast), 'alreadySubscribed': already},
+        );
+      },
+    );
   }
 
   Future<Json> _unsubscribe(int id) async {
@@ -455,10 +450,6 @@ extension _PodcastWrites on PodcastTools {
               error.statusCode >= 400 &&
               error.statusCode < 500)) {
         journal.cancel(id);
-        if (error case ApiException(statusCode: 422, :final message)
-            when steps.first.kind == StepKind.feedUrl) {
-          throw invalidInput(message);
-        }
         rethrow;
       }
       try {

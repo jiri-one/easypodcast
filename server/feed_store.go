@@ -122,12 +122,8 @@ func saveFeedAlias(ctx context.Context, tx pgx.Tx, id int64, address string, con
 
 func (s store) changeFeed(ctx context.Context, id int64, original string, result feedResponse, next time.Time) error {
 	return s.withFeedLock(ctx, func(tx pgx.Tx) error {
-		var subscribed bool
-		if err := tx.QueryRow(ctx, "SELECT subscribed FROM podcasts WHERE id = $1 FOR UPDATE", id).Scan(&subscribed); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT true FROM podcasts WHERE id = $1 AND subscribed FOR UPDATE", id).Scan(new(bool)); err != nil {
 			return err
-		}
-		if !subscribed {
-			return pgx.ErrNoRows
 		}
 		for _, address := range slices.Compact([]string{original, result.url}) {
 			if err := saveFeedAlias(ctx, tx, id, address, "feed belongs to another podcast"); err != nil {

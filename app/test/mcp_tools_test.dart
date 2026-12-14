@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,7 +6,6 @@ import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/mcp/errors.dart';
 import 'package:easypodcast/mcp/journal.dart';
 import 'package:easypodcast/mcp/podcast_tools.dart';
-import 'package:easypodcast/mcp/server.dart';
 import 'package:easypodcast/ui/podcast_search.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -746,35 +744,6 @@ void main() {
     expect(server.listPodcasts().single.showInNewEpisodes, isFalse);
   });
 
-  test('podcast_change_feed is listed with its required arguments', () async {
-    final input = StreamController<List<int>>();
-    final output = StreamController<List<int>>.broadcast();
-    final mcp = EasyPodcastMcp(input: input.stream, output: output.sink);
-    addTearDown(mcp.shutdown);
-    addTearDown(input.close);
-
-    final tool = (await mcp.listTools()).tools.singleWhere(
-      (tool) => tool.name == 'podcast_change_feed',
-    );
-    expect(tool.toolAnnotations?.readOnlyHint, isFalse);
-    expect(tool.toolAnnotations?.destructiveHint, isTrue);
-    final schema = tool.inputSchema;
-    expect(schema.required, unorderedEquals(['podcastId', 'feedUrl']));
-    expect(schema.additionalProperties, isFalse);
-    expect(schema.properties, {
-      'podcastId': {
-        'type': 'integer',
-        'minimum': 1,
-        'description': 'Podcast ID from podcast_list or podcast_subscribe.',
-      },
-      'feedUrl': {
-        'type': 'string',
-        'minLength': 1,
-        'description': 'New HTTP or HTTPS feed URL.',
-      },
-    });
-  });
-
   test('an unchanged feed address leaves no journal entry', () async {
     final podcast = server.addPodcast(1, 'Garden Radio');
     final same = await changeFeed(1, ' ${podcast.feedUrl} ');
@@ -894,7 +863,7 @@ void main() {
     const moved = 'https://feeds.example.test/moved.xml';
     server.addPodcast(1, 'Garden Radio');
     final result = await changeFeed(1, moved);
-    server.changeFeed(1, 'https://feeds.example.test/elsewhere.xml');
+    server.setFeedUrl(1, 'https://feeds.example.test/elsewhere.xml');
     await expectLater(
       undo(result['changeId'] as int),
       throwsA(

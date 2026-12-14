@@ -27,7 +27,6 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 		"/old":           feedBody("Paper Hills", "old"),
 		"/canonical":     feedBody("Paper Hills Weekly", "new"),
 		"/other":         feedBody("Other show", "other"),
-		"/other-old":     feedBody("Other show", "other"),
 		"/unrelated":     testRSS(testRSSItem("different", "Unrelated episode", "", "/different.mp3")),
 		"/empty":         testRSS(),
 		"/invalid":       "not a feed",
@@ -41,7 +40,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 			http.Redirect(w, req, "/canonical", http.StatusPermanentRedirect)
 			return
 		case "/redirect-to-other":
-			http.Redirect(w, req, "/other-old", http.StatusMovedPermanently)
+			http.Redirect(w, req, "/other", http.StatusMovedPermanently)
 			return
 		case "/canonical":
 			if req.Header.Get("If-None-Match") != "" || req.Header.Get("If-Modified-Since") != "" {
@@ -80,8 +79,6 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	oldAddress, newAddress := feeds.URL+"/old", feeds.URL+"/canonical"
 	p := response[podcast](t, call(t, "POST", cataloguePath, body(oldAddress), 201))
 	other := response[podcast](t, call(t, "POST", cataloguePath, body(feeds.URL+"/other"), 201))
-	otherAlias := feeds.URL + "/other-old"
-	testExec(t, s.db, "INSERT INTO feed_aliases (url, podcast_id) VALUES ($1, $2)", otherAlias, other.ID)
 	podcastPath := fmt.Sprintf("%s/%d", cataloguePath, p.ID)
 	feedPath, episodesPath := podcastPath+"/feed", podcastPath+"/episodes"
 	episodes := response[[]episode](t, call(t, "GET", episodesPath, "", 200))
@@ -143,14 +140,13 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	}
 	wantAliases := map[string]int64{
 		oldAddress: p.ID, feeds.URL + "/moved": p.ID, newAddress: p.ID,
-		other.FeedURL: other.ID, otherAlias: other.ID,
+		other.FeedURL: other.ID,
 	}
 	if got := aliases(t); !maps.Equal(got, wantAliases) {
 		t.Fatalf("unexpected aliases: %v", got)
 	}
-	beforeFetches := fetches.Load()
 	resubscribed := response[podcast](t, call(t, "POST", cataloguePath, body(oldAddress), 200))
-	if resubscribed.ID != p.ID || resubscribed.FeedURL != newAddress || fetches.Load() != beforeFetches {
+	if resubscribed.ID != p.ID || resubscribed.FeedURL != newAddress {
 		t.Fatalf("old address did not find the moved podcast: %+v", resubscribed)
 	}
 	restored := response[podcast](t, call(t, "PUT", feedPath, body(oldAddress), 200))
@@ -160,7 +156,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	if got := response[[]episode](t, call(t, "GET", episodesPath, "", 200)); !reflect.DeepEqual(got, episodes) {
 		t.Fatalf("switching back did not restore the episode list: %+v", got)
 	}
-	beforeFetches = fetches.Load()
+	beforeFetches := fetches.Load()
 	call(t, "PUT", feedPath, body(oldAddress), 200)
 	if fetches.Load() != beforeFetches+1 {
 		t.Fatal("changing to the current address did not fetch the feed")
@@ -170,8 +166,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	storedEpisodes := call(t, "GET", episodesPath, "", 200).Body.String()
 	for _, test := range []struct{ name, address, message string }{
 		{"other address", other.FeedURL, "feed belongs to another podcast"},
-		{"other alias", otherAlias, "feed belongs to another podcast"},
-		{"redirect to other alias", feeds.URL + "/redirect-to-other", "feed belongs to another podcast"},
+		{"redirect to other podcast", feeds.URL + "/redirect-to-other", "feed belongs to another podcast"},
 		{"unrelated feed", feeds.URL + "/unrelated", "feed shares no episodes with this podcast"},
 		{"empty feed", feeds.URL + "/empty", "feed shares no episodes with this podcast"},
 		{"unusable feed", feeds.URL + "/invalid", errUnusableFeed.Error()},

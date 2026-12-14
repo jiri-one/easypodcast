@@ -90,14 +90,8 @@ class FakeServer {
   void setShowInNewEpisodes(int podcastId, bool show) => _podcasts[podcastId] =
       _podcasts[podcastId]!.copyWith(showInNewEpisodes: show);
 
-  Podcast changeFeed(int podcastId, String feedUrl) {
-    final podcast = _podcasts[podcastId];
-    if (podcast == null || !podcast.subscribed) {
-      throw ApiException(404, 'not found');
-    }
-    _podcasts[podcastId] = podcast.copyWith(feedUrl: feedUrl);
-    return listPodcasts().firstWhere((p) => p.id == podcastId);
-  }
+  void setFeedUrl(int podcastId, String feedUrl) =>
+      _podcasts[podcastId] = _podcasts[podcastId]!.copyWith(feedUrl: feedUrl);
 
   List<Podcast> listPodcasts() {
     final result = <Podcast>[];
@@ -312,7 +306,8 @@ class FakeApiClient implements HttpApiClient {
     Duration? timeout,
   }) async {
     _check();
-    return server.changeFeed(podcastId, feedUrl);
+    server.setFeedUrl(podcastId, feedUrl);
+    return server.listPodcasts().firstWhere((p) => p.id == podcastId);
   }
 
   @override

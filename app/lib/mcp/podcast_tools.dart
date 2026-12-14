@@ -60,6 +60,9 @@ class PodcastTools {
       return _redact(result) as Json;
     } on ApiException catch (error) {
       if (error.statusCode == 409) _cache.clear();
+      if (error.statusCode == 422) {
+        throw invalidInput(_redact(error.message) as String);
+      }
       rethrow;
     } on ToolFailure catch (error) {
       throw ToolFailure(

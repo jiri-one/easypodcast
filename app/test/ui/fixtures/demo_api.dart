@@ -44,7 +44,7 @@ class DemoApiClient implements ApiClient {
     int podcastId,
     String feedUrl, {
     Duration? timeout,
-  }) => _library.changeFeed(podcastId, feedUrl);
+  }) => throw UnimplementedError();
 
   @override
   Future<List<DirectoryPodcast>> searchDirectory(

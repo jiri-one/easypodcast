@@ -20,10 +20,9 @@ class ChangeStep {
 
   Json get target => {
     'kind': kind.name,
-    if (kind == StepKind.episode) 'episodeId': id,
-    if (kind == StepKind.subscribed ||
-        kind == StepKind.showInNewEpisodes ||
-        kind == StepKind.feedUrl)
+    if (kind == StepKind.episode)
+      'episodeId': id
+    else if (kind != StepKind.queue)
       'podcastId': id,
   };
 
