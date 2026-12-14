@@ -93,6 +93,20 @@ void main() {
     },
   );
 
+  test('changing a feed sends the address and parses the podcast', () async {
+    const url = 'https://feeds.example.test/moved.xml';
+    const canonical = 'https://feeds.example.test/renamed.xml';
+    handler = (_) async => json({...podcastJson, 'feed_url': canonical});
+
+    final podcast = await api.changeFeed(3, url);
+    final request = requests.single;
+    expect(request.method, 'PUT');
+    expect(request.url.path, '/api/podcasts/3/feed');
+    expect(jsonDecode(request.body), {'feed_url': url});
+    expect(podcast.id, 3);
+    expect(podcast.feedUrl, canonical);
+  });
+
   test('304 returns null and If-None-Match is sent', () async {
     handler = (_) async => http.Response('', 304);
     expect(await api.podcasts(ifNoneMatch: '"t1"'), isNull);
@@ -520,6 +534,10 @@ void main() {
 
     final done = Future.wait([
       watch('subscribe', api.subscribe('https://feeds.example.test/3.xml')),
+      watch(
+        'change feed',
+        api.changeFeed(3, 'https://feeds.example.test/4.xml'),
+      ),
       watch('import', api.importOpml('<opml/>')),
       watch('refresh', api.refreshPodcast(3)),
       watch('episodes', api.episodes(3)),
@@ -544,6 +562,7 @@ void main() {
         'state',
         'wait',
         'subscribe',
+        'change feed',
         'import',
         'refresh',
       ]),

@@ -80,6 +80,32 @@ extension _PodcastWrites on PodcastTools {
     });
   }
 
+  Future<Json> _changeFeed(int id, String url) async {
+    final feedUrl = url.trim();
+    if (feedUrl.isEmpty) throw invalidInput('Enter a feed URL.');
+    final state = await _cache.state();
+    final podcast = await _requirePodcast(id, forWrite: true);
+    if (!podcast.subscribed) {
+      throw const ToolFailure(
+        'not_found',
+        'Subscribe to the podcast before changing its feed.',
+      );
+    }
+    if (feedUrl == podcast.feedUrl) {
+      return {'podcast': _podcastSummary(podcast), 'unchanged': true};
+    }
+    final step = ChangeStep(StepKind.feedUrl, id, podcast.feedUrl, feedUrl);
+    return _write('podcast_change_feed', state, [step], (sent) async {
+      sent();
+      final updated = await _api.changeFeed(id, feedUrl);
+      final unchanged = updated.feedUrl == podcast.feedUrl;
+      return _WriteResult(
+        unchanged ? const [] : [step.withValues(step.before, updated.feedUrl)],
+        {'podcast': _podcastSummary(updated), if (unchanged) 'unchanged': true},
+      );
+    });
+  }
+
   Future<Json> _episodeUpdate(Json args) async {
     var ids = (args['episodeIds'] as List).cast<int>();
     final status = switch (args['status']) {
@@ -315,6 +341,14 @@ extension _PodcastWrites on PodcastTools {
       if (!stateWrite) {
         final step = reversed.single;
         final id = step.id!;
+        if (step.kind == StepKind.feedUrl) {
+          sent();
+          final podcast = await _api.changeFeed(id, step.after as String);
+          return _WriteResult(
+            [step.withValues(step.before, podcast.feedUrl)],
+            {'reverses': changeId},
+          );
+        }
         final restore = step.after as bool;
         sent();
         if (step.kind == StepKind.showInNewEpisodes) {
@@ -421,6 +455,10 @@ extension _PodcastWrites on PodcastTools {
               error.statusCode >= 400 &&
               error.statusCode < 500)) {
         journal.cancel(id);
+        if (error case ApiException(statusCode: 422, :final message)
+            when steps.first.kind == StepKind.feedUrl) {
+          throw invalidInput(message);
+        }
         rethrow;
       }
       try {
@@ -542,6 +580,7 @@ bool _stillCurrent(
   StepKind.showInNewEpisodes =>
     podcasts[step.id] == null ||
         podcasts[step.id]!.showInNewEpisodes == step.before,
+  StepKind.feedUrl => podcasts[step.id]?.feedUrl == step.before,
 };
 
 ChangeStep _stampUndo(ChangeStep step, DateTime now) {

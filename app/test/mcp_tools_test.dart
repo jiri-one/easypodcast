@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/mcp/errors.dart';
 import 'package:easypodcast/mcp/journal.dart';
 import 'package:easypodcast/mcp/podcast_tools.dart';
+import 'package:easypodcast/mcp/server.dart';
 import 'package:easypodcast/ui/podcast_search.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
@@ -55,6 +57,8 @@ void main() {
     {'episodeIds': ids, 'status': status, if (older) 'andOlder': true},
   );
   Future<Json> undo(int id) => call('change_undo', {'changeId': id});
+  Future<Json> changeFeed(int id, String url) =>
+      call('podcast_change_feed', {'podcastId': id, 'feedUrl': url});
   Future<Json> queue(List<int> ids, {String? expected}) =>
       call('queue_set', {'episodeIds': ids, 'expectedUpdatedAt': expected});
 
@@ -742,6 +746,171 @@ void main() {
     expect(server.listPodcasts().single.showInNewEpisodes, isFalse);
   });
 
+  test('podcast_change_feed is listed with its required arguments', () async {
+    final input = StreamController<List<int>>();
+    final output = StreamController<List<int>>.broadcast();
+    final mcp = EasyPodcastMcp(input: input.stream, output: output.sink);
+    addTearDown(mcp.shutdown);
+    addTearDown(input.close);
+
+    final tool = (await mcp.listTools()).tools.singleWhere(
+      (tool) => tool.name == 'podcast_change_feed',
+    );
+    expect(tool.toolAnnotations?.readOnlyHint, isFalse);
+    expect(tool.toolAnnotations?.destructiveHint, isTrue);
+    final schema = tool.inputSchema;
+    expect(schema.required, unorderedEquals(['podcastId', 'feedUrl']));
+    expect(schema.additionalProperties, isFalse);
+    expect(schema.properties, {
+      'podcastId': {
+        'type': 'integer',
+        'minimum': 1,
+        'description': 'Podcast ID from podcast_list or podcast_subscribe.',
+      },
+      'feedUrl': {
+        'type': 'string',
+        'minLength': 1,
+        'description': 'New HTTP or HTTPS feed URL.',
+      },
+    });
+  });
+
+  test('an unchanged feed address leaves no journal entry', () async {
+    final podcast = server.addPodcast(1, 'Garden Radio');
+    final same = await changeFeed(1, ' ${podcast.feedUrl} ');
+    expect(same['unchanged'], isTrue);
+    expect(same['changeId'], isNull);
+    expect((same['podcast'] as Json)['feedUrl'], podcast.feedUrl);
+    expect(api.feedChanges, isEmpty);
+
+    final alias = '${podcast.feedUrl}#section';
+    api.aliases[alias] = podcast.feedUrl;
+    final normalized = await changeFeed(1, alias);
+    expect(normalized['unchanged'], isTrue);
+    expect(normalized['changeId'], isNull);
+    expect((normalized['podcast'] as Json)['feedUrl'], podcast.feedUrl);
+    expect(api.feedChanges, [(1, alias)]);
+    expect(await changes(), isEmpty);
+  });
+
+  test('invalid feed changes leave the journal empty', () async {
+    const moved = 'https://feeds.example.test/moved.xml';
+    server.addPodcast(1, 'Garden Radio');
+    server.addPodcast(2, 'Hidden Signals', subscribed: false);
+    seedState(server.addEpisodes(2, 1).single, position: 18000);
+    await expectLater(
+      changeFeed(1, '  '),
+      throwsA(
+        _failure('invalid_input').having(
+          (error) => describeError(error).message,
+          'message',
+          'Enter a feed URL.',
+        ),
+      ),
+    );
+    await expectLater(
+      changeFeed(2, moved),
+      throwsA(
+        _failure('not_found').having(
+          (error) => describeError(error).message,
+          'message',
+          'Subscribe to the podcast before changing its feed.',
+        ),
+      ),
+    );
+    expect(api.feedChanges, isEmpty);
+
+    const message = 'feed shares no episodes with this podcast';
+    api.feedChangeError = ApiException(422, message);
+    await expectLater(
+      changeFeed(1, moved),
+      throwsA(
+        _failure(
+          'invalid_input',
+        ).having((error) => describeError(error).message, 'message', message),
+      ),
+    );
+    api.feedChangeError = ApiException(404, 'not found');
+    await expectLater(changeFeed(1, moved), throwsA(_failure('not_found')));
+    expect(await changes(), isEmpty);
+  });
+
+  test(
+    'a feed change and its undo journal the server’s returned addresses',
+    () async {
+      final podcast = server.addPodcast(1, 'Garden Radio');
+      const moved = 'https://feeds.example.test/moved.xml';
+      const canonical = 'https://feeds.example.test/renamed.xml';
+      api.aliases[moved] = canonical;
+      final result = await changeFeed(1, ' $moved ');
+      expect((result['podcast'] as Json)['feedUrl'], canonical);
+      expect(api.feedChanges, [(1, moved)]);
+      final id = result['changeId'] as int;
+      final scope = jsonEncode([_serverUrl, server.serverId]);
+      expect(journal.get(scope, id)!.steps.single.toJson(), {
+        'kind': 'feedUrl',
+        'id': 1,
+        'before': podcast.feedUrl,
+        'after': canonical,
+      });
+      final listed = (await changes()).single;
+      expect(listed['changeId'], id);
+      expect(listed['summary'], 'feed URL');
+      expect(jsonEncode(listed), isNot(contains('https://')));
+
+      api.feedChangeError = ApiException(422, 'feed returned HTTP 410');
+      await expectLater(
+        undo(id),
+        throwsA(
+          _failure('invalid_input').having(
+            (error) => describeError(error).message,
+            'message',
+            'feed returned HTTP 410',
+          ),
+        ),
+      );
+      expect((await changes()).single['reversedBy'], isNull);
+
+      api.feedChangeError = null;
+      const restored = 'https://feeds.example.test/restored.xml';
+      api.aliases[podcast.feedUrl] = restored;
+      final reverted = await undo(id);
+      expect(reverted['reverses'], id);
+      expect(api.feedChanges.skip(1), [
+        (1, podcast.feedUrl),
+        (1, podcast.feedUrl),
+      ]);
+      final undoStep = journal
+          .get(scope, reverted['changeId'] as int)!
+          .steps
+          .single;
+      expect(undoStep.before, canonical);
+      expect(undoStep.after, restored);
+      expect(server.listPodcasts().single.feedUrl, restored);
+    },
+  );
+
+  test('feed undo refuses an intervening address change', () async {
+    const moved = 'https://feeds.example.test/moved.xml';
+    server.addPodcast(1, 'Garden Radio');
+    final result = await changeFeed(1, moved);
+    server.changeFeed(1, 'https://feeds.example.test/elsewhere.xml');
+    await expectLater(
+      undo(result['changeId'] as int),
+      throwsA(
+        _failure('conflict').having(
+          (error) => describeError(error).details['steps'],
+          'conflicting steps',
+          [
+            {'kind': 'feedUrl', 'podcastId': 1},
+          ],
+        ),
+      ),
+    );
+    expect(api.feedChanges, [(1, moved)]);
+    expect((await changes()).single['reversedBy'], isNull);
+  });
+
   test('undo restores the complete old episode state and no prior record restores initial state', () async {
     server.addPodcast(1, 'Garden Radio');
     final [existing, initial] = server.addEpisodes(1, 2);
@@ -983,10 +1152,12 @@ class _McpApi extends FakeApiClient {
   _McpApi(super.server);
 
   final aliases = <String, String>{};
+  final feedChanges = <(int, String)>[];
   List<DirectoryPodcast> directory = [];
   String? directoryQuery;
   ApiException? directoryError;
   ApiException? subscribeError;
+  ApiException? feedChangeError;
   bool? playedFilter;
   int? searchedPodcast;
   int? refreshedPodcast;
@@ -1006,6 +1177,17 @@ class _McpApi extends FakeApiClient {
     );
     if (server.listEpisodes(id) == null) server.addPodcast(id, 'The Orchard');
     return super.subscribe(canonical, timeout: timeout);
+  }
+
+  @override
+  Future<Podcast> changeFeed(
+    int podcastId,
+    String url, {
+    Duration? timeout,
+  }) async {
+    feedChanges.add((podcastId, url));
+    if (feedChangeError case final error?) throw error;
+    return super.changeFeed(podcastId, aliases[url] ?? url, timeout: timeout);
   }
 
   @override

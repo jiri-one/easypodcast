@@ -168,6 +168,17 @@ class DemoLibrary extends Library {
     return show;
   }
 
+  Future<Podcast> changeFeed(int podcastId, String feedUrl) async {
+    final podcast = _podcasts[podcastId];
+    if (podcast == null || !podcast.subscribed) {
+      throw ApiException(404, 'Podcast not found');
+    }
+    final updated = podcast.copyWith(feedUrl: feedUrl);
+    _podcasts[podcastId] = updated;
+    notifyListeners();
+    return updated;
+  }
+
   @override
   Future<void> unsubscribe(int podcastId) async {
     await beforeUnsubscribe?.call(podcastId);

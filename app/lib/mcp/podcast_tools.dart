@@ -47,6 +47,10 @@ class PodcastTools {
           args['podcastId'] as int,
           args['showInNewEpisodes'] as bool,
         ),
+        'podcast_change_feed' => _changeFeed(
+          args['podcastId'] as int,
+          args['feedUrl'] as String,
+        ),
         'podcast_refresh' => _refresh(args['podcastId'] as int?),
         'episode_update' => _episodeUpdate(args),
         'queue_set' => _queueSet(args),

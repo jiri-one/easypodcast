@@ -7,7 +7,7 @@ import '../core/models.dart';
 import 'errors.dart';
 import 'linux.dart';
 
-enum StepKind { episode, queue, subscribed, showInNewEpisodes }
+enum StepKind { episode, queue, subscribed, showInNewEpisodes, feedUrl }
 
 class ChangeStep {
   const ChangeStep(this.kind, this.id, this.before, this.after, {this.feedUrl});
@@ -21,7 +21,9 @@ class ChangeStep {
   Json get target => {
     'kind': kind.name,
     if (kind == StepKind.episode) 'episodeId': id,
-    if (kind == StepKind.subscribed || kind == StepKind.showInNewEpisodes)
+    if (kind == StepKind.subscribed ||
+        kind == StepKind.showInNewEpisodes ||
+        kind == StepKind.feedUrl)
       'podcastId': id,
   };
 
@@ -230,5 +232,6 @@ String _summary(List<ChangeStep> steps) {
     if (kinds.contains(StepKind.queue)) 'queue',
     if (kinds.contains(StepKind.subscribed)) 'subscription',
     if (kinds.contains(StepKind.showInNewEpisodes)) 'New episodes visibility',
+    if (kinds.contains(StepKind.feedUrl)) 'feed URL',
   ].join(', ');
 }

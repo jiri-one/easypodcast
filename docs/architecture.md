@@ -164,6 +164,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
 | `DELETE /api/podcasts/{id}` | – | 204, unsubscribes and keeps everything |
+| `PUT /api/podcasts/{id}/feed` | `{"feed_url"}` | 200 Podcast after fetching the new feed. Episodes are matched as in a refresh, so episodes, listening states and the queue stay. Earlier addresses stay aliases. Errors leave the podcast, episodes and aliases as they were. 400 for an invalid ID or body, 404 for a missing or unsubscribed podcast, 422 for an unusable feed, an address belonging to another podcast (including after permanent redirects), or a feed sharing no episode with a podcast that has stored episodes. |
 | `POST /api/podcasts/{id}/refresh` | – | 204 when the attempt to fetch this subscribed podcast ends, including feed failures (see `last_error`). 400 for an invalid ID, 404 if missing or unsubscribed, 504 `feed refresh timed out` after 80 s. |
 | `PUT` or `DELETE /api/podcasts/{id}/new-episodes` | – | 204; PUT shows the podcast in New episodes, DELETE hides it (`show_in_new_episodes`). 404 for an unknown podcast |
 | `GET /api/podcasts/{id}/episodes` | – | 200 `[Episode]`, newest first; `ETag` |
@@ -287,9 +288,9 @@ gets 413.
 - It computes In progress, Queue, New episodes, and title matches from API v1. Its in-memory
   cache uses ETags and episode-list versions, and clears on a server identity change.
 - It sends all library edits through the existing HTTP API. The private SQLite journal records
-  the before and verified after values for each edit except feed refreshes, scoped to the server
-  URL and ID. Undo
-  checks the after values and sends the previous ones as a new write. The existing Go server
+  the before and verified after values for each edit, including feed address changes. Entries
+  are scoped to the server URL and ID. Undo checks the after values and sends the previous
+  ones as a new write. Feed refreshes produce no journal entry. The existing Go server
   provides the same API to the app and the MCP.
 
 ### Interfaces in `app/lib/core/`

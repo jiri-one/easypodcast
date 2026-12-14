@@ -165,9 +165,10 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 ### 4.4 MCP pro vlastní agenty
 
 Lokální MCP server na Linuxu používá přihlášení desktopové aplikace a komunikuje přes standardní
-vstup a výstup. Agent může hledat podcasty a díly, spravovat odběry, označovat díly a upravovat
-frontu. Změny posílá přes API serveru. Soukromý deník umožňuje vrátit zaznamenanou změnu, pokud
-se její hodnoty mezitím nezměnily. Názvy a popisy z feedů jsou nedůvěryhodný obsah.
+vstup a výstup. Agent může hledat podcasty a díly, spravovat odběry, měnit adresu feedu podcastu,
+označovat díly a upravovat frontu. Změny posílá přes API serveru. Soukromý deník umožňuje vrátit
+zaznamenanou změnu, pokud se její hodnoty mezitím nezměnily. Názvy a popisy z feedů jsou
+nedůvěryhodný obsah.
 
 ## 5. Co systém dělat nebude
 
@@ -272,6 +273,7 @@ API (náčrt, JSON):
 | `GET /api/podcasts/{id}/episodes` | díly podcastu, s `ETag` |
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
 | `POST /api/podcasts`, `DELETE /api/podcasts/{id}` | přidat a zrušit odběr (díly i stav zůstanou) |
+| `PUT /api/podcasts/{id}/feed` | změnit adresu feedu (díly i stav zůstanou) |
 | `POST /api/podcasts/{id}/refresh` | obnovit jeden odebíraný podcast a počkat na konec pokusu |
 | `GET /api/directory` | hledání podcastů v adresářích, odebírané označené (O14) |
 | `POST /api/refresh` | spustit ruční obnovení všech odběrů nebo se připojit k probíhajícímu, vrátit jeho stav |

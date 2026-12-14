@@ -40,6 +40,13 @@ class DemoApiClient implements ApiClient {
       _library.subscribe(feedUrl);
 
   @override
+  Future<Podcast> changeFeed(
+    int podcastId,
+    String feedUrl, {
+    Duration? timeout,
+  }) => _library.changeFeed(podcastId, feedUrl);
+
+  @override
   Future<List<DirectoryPodcast>> searchDirectory(
     String query, {
     Duration? timeout,

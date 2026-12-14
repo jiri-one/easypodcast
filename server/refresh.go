@@ -246,3 +246,24 @@ func (r *refresher) subscribe(ctx context.Context, raw string) (podcast, bool, e
 	p, err := r.store.podcast(ctx, id)
 	return p, added, err
 }
+
+func (r *refresher) changeFeed(ctx context.Context, id int64, raw string) (podcast, error) {
+	u, err := feedURL(raw)
+	if err != nil {
+		return podcast{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, feedOperationTimeout)
+	defer cancel()
+	if _, err := r.store.feedTarget(ctx, id); err != nil {
+		return podcast{}, err
+	}
+	address := u.String()
+	result, err := r.fetch(ctx, feedTarget{URL: address})
+	if err != nil {
+		return podcast{}, err
+	}
+	if err := r.store.changeFeed(ctx, id, address, result, time.Now().Add(r.delay(0))); err != nil {
+		return podcast{}, err
+	}
+	return r.store.podcast(ctx, id)
+}

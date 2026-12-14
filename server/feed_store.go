@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -107,6 +108,51 @@ func (s store) addFeed(ctx context.Context, original string, result feedResponse
 	return id, added, err
 }
 
+func saveFeedAlias(ctx context.Context, tx pgx.Tx, id int64, address string, conflict feedError) error {
+	var owner int64
+	if err := tx.QueryRow(ctx, `INSERT INTO feed_aliases (url, podcast_id) VALUES ($1,$2)
+		ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url RETURNING podcast_id`, address, id).Scan(&owner); err != nil {
+		return err
+	}
+	if owner != id {
+		return conflict
+	}
+	return nil
+}
+
+func (s store) changeFeed(ctx context.Context, id int64, original string, result feedResponse, next time.Time) error {
+	return s.withFeedLock(ctx, func(tx pgx.Tx) error {
+		var subscribed bool
+		if err := tx.QueryRow(ctx, "SELECT subscribed FROM podcasts WHERE id = $1 FOR UPDATE", id).Scan(&subscribed); err != nil {
+			return err
+		}
+		if !subscribed {
+			return pgx.ErrNoRows
+		}
+		for _, address := range slices.Compact([]string{original, result.url}) {
+			if err := saveFeedAlias(ctx, tx, id, address, "feed belongs to another podcast"); err != nil {
+				return err
+			}
+		}
+		var lastEpisodeID *int64
+		if err := tx.QueryRow(ctx, "SELECT max(id) FROM episodes WHERE podcast_id = $1", id).Scan(&lastEpisodeID); err != nil {
+			return err
+		}
+		if err := saveFeed(ctx, tx, id, result, next); err != nil || lastEpisodeID == nil {
+			return err
+		}
+		var overlaps bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM episodes
+			WHERE podcast_id = $1 AND id <= $2 AND NOT removed_from_feed)`, id, *lastEpisodeID).Scan(&overlaps); err != nil {
+			return err
+		}
+		if !overlaps {
+			return feedError("feed shares no episodes with this podcast")
+		}
+		return nil
+	})
+}
+
 func (s store) applyRefresh(ctx context.Context, target feedTarget, result feedResponse, next time.Time) error {
 	return s.withFeedLock(ctx, func(tx pgx.Tx) error {
 		var generation int64
@@ -117,14 +163,8 @@ func (s store) applyRefresh(ctx context.Context, target feedTarget, result feedR
 			return nil
 		}
 		if result.url != target.URL {
-			var owner int64
-			err := tx.QueryRow(ctx, `INSERT INTO feed_aliases (url, podcast_id) VALUES ($1,$2)
-				ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url RETURNING podcast_id`, result.url, target.ID).Scan(&owner)
-			if err != nil {
+			if err := saveFeedAlias(ctx, tx, target.ID, result.url, "feed redirects to another known podcast"); err != nil {
 				return err
-			}
-			if owner != target.ID {
-				return feedError("feed redirects to another known podcast")
 			}
 		}
 		return saveFeed(ctx, tx, target.ID, result, next)

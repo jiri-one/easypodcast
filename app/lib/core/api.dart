@@ -121,6 +121,12 @@ abstract interface class ApiClient {
 
   Future<Podcast> subscribe(String feedUrl, {Duration? timeout});
 
+  Future<Podcast> changeFeed(
+    int podcastId,
+    String feedUrl, {
+    Duration? timeout,
+  });
+
   Future<List<DirectoryPodcast>> searchDirectory(
     String query, {
     Duration? timeout,

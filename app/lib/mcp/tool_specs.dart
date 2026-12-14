@@ -168,6 +168,21 @@ final _tools = [
     required: ['podcastId', 'showInNewEpisodes'],
   ),
   _tool(
+    'podcast_change_feed',
+    'Replace a subscribed podcast’s feed URL, for example when the publisher moves the feed or issues a new private link. '
+        'The server fetches the new feed and matches its episodes like a refresh, so episode IDs, listening history and the queue stay. '
+        'It refuses a feed that shares no episodes with the podcast or belongs to another podcast. $_cataloguePickup',
+    {
+      'podcastId': _podcastId,
+      'feedUrl': Schema.string(
+        minLength: 1,
+        description: 'New HTTP or HTTPS feed URL.',
+      ),
+    },
+    required: ['podcastId', 'feedUrl'],
+    destructive: true,
+  ),
+  _tool(
     'podcast_refresh',
     'Refresh one subscribed feed and read its result, or start a pass over all subscriptions and return progress immediately. '
         'Calling again without an ID joins a running pass. Afterwards podcast_list shows each feed’s lastSuccessAt and lastError.',

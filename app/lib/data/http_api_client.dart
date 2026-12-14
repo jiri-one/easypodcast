@@ -203,6 +203,21 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<Podcast> changeFeed(
+    int podcastId,
+    String feedUrl, {
+    Duration? timeout,
+  }) async {
+    final response = await _send(
+      'PUT',
+      '/api/podcasts/$podcastId/feed',
+      json: {'feed_url': feedUrl},
+      timeout: timeout ?? _feedTimeout,
+    );
+    return Podcast.fromJson(_object(response));
+  }
+
+  @override
   Future<List<DirectoryPodcast>> searchDirectory(
     String query, {
     Duration? timeout,

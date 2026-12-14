@@ -64,6 +64,11 @@ It returns 204 when the attempt ends, including feed failures recorded in `last_
 backoff. It returns 404 for a missing or unsubscribed podcast and 504 if the request times out.
 The status at `GET /api/refresh` tracks only the manual pass over all feeds.
 
+`PUT /api/podcasts/{id}/feed` moves a subscription to a new feed address. The server matches
+episodes as in a refresh, keeping episode IDs, listening history and the queue, and keeps earlier
+addresses as aliases. It refuses an unusable feed, an address that belongs to another podcast,
+or a feed with no episode in common when the podcast already has stored episodes.
+
 Feed fetches require public addresses, including after DNS resolution and redirects. A feed
 may contain up to 10,000 items and 64 MiB of decompressed data. The fetch and parse budget is
 60 seconds once a fetch slot is acquired. Background refresh uses up to three of the four

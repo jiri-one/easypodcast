@@ -51,6 +51,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/podcasts", a.authenticated(a.podcasts))
 	mux.HandleFunc("POST /api/podcasts", a.authenticated(a.subscribe))
 	mux.HandleFunc("DELETE /api/podcasts/{id}", a.authenticated(a.unsubscribe))
+	mux.HandleFunc("PUT /api/podcasts/{id}/feed", a.authenticated(a.changeFeed))
 	mux.HandleFunc("POST /api/podcasts/{id}/refresh", a.authenticated(a.refreshPodcast))
 	mux.HandleFunc("PUT /api/podcasts/{id}/new-episodes", a.authenticated(a.setShowInNewEpisodes))
 	mux.HandleFunc("DELETE /api/podcasts/{id}/new-episodes", a.authenticated(a.setShowInNewEpisodes))
@@ -322,6 +323,29 @@ func (a *api) unsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) changeFeed(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		FeedURL string `json:"feed_url"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	p, err := a.refresh.changeFeed(r.Context(), id, input.FeedURL)
+	var issue feedError
+	switch {
+	case errors.As(err, &issue):
+		apiError(w, http.StatusUnprocessableEntity, issue.Error())
+	case err != nil:
+		storeError(w, r, err)
+	default:
+		jsonReply(w, r, http.StatusOK, p)
+	}
 }
 
 func (a *api) refreshPodcast(w http.ResponseWriter, r *http.Request) {
