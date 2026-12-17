@@ -93,14 +93,18 @@ caches nor logs searches. See `docs/architecture.md` for the API contract.
 
 ## Episode thumbnails
 
-`GET /api/episodes/{id}/thumbnail` returns the middle square of the episode's own image, the part
-the app's lists show, as a JPEG of at most 128 × 128 pixels. The lists then never download the
-publisher's full-size image. The server fetches the image with its User-Agent, from public
-addresses only as for feeds, and gives up after 20 seconds. It reads JPEG, PNG, GIF and WebP up
-to 16 MiB and 4096 × 4096 pixels, makes at most two thumbnails at a time, puts transparent areas
-on white and never enlarges a smaller image. Up to 8 MiB of thumbnails stay in memory until the
-server restarts. An episode without an image returns 404. An image that fails to load, is too
-large or cannot be read returns 502.
+`GET /api/episodes/{id}/thumbnail?image=<address>` returns the middle square of the episode's own
+image, the part the app's lists show, as a JPEG of at most 128 × 128 pixels. Those lists then never
+download the publisher's full-size image. The app keeps thumbnails under the image address it
+knows, so `image` must match the episode's current address; when it differs, or the episode has
+no image, the reply is 404. The server fetches at most two images at a time, with its
+User-Agent, from public addresses only as for feeds, and gives up 20 seconds after a fetch's turn
+comes. A large image takes hundreds of megabytes to decode, so it decodes one image at a time and
+returns the memory right after. It reads JPEG, PNG, GIF and WebP of at most 16 MiB and 16,777,216
+pixels (the area of 4096 × 4096), refuses JPEGs with more than 64 scans, turns JPEGs by their EXIF
+orientation, puts transparent areas on white and never enlarges a smaller image. Up to 8 MiB of
+thumbnails stay in memory until the server restarts. An image that fails to load, is too large or
+cannot be read returns 502.
 
 ## Search and sync behavior
 

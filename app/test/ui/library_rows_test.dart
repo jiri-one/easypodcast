@@ -6,9 +6,11 @@ import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_text.dart';
 import 'package:easypodcast/ui/library_views.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/demo_api.dart';
 import 'fixtures/demo_library.dart';
 import 'ui_test_support.dart';
 
@@ -293,13 +295,18 @@ void main() {
         isA<EpisodeThumbnail>().having((cover) => cover.episodeId, 'id', 1),
       );
       expect(shows(2, podcastCover), isTrue);
-      final filter = find.ancestor(
-        of: _inRow('Díl 2', find.byType(RawImage)),
-        matching: find.byType(ColorFiltered),
-      );
-      expect(tester.widget<ColorFiltered>(filter).colorFilter, coverGrayscale);
+      ui.ColorFilter? filter(int id) => tester
+          .widget<ColorFiltered>(
+            find.ancestor(
+              of: _inRow('Díl $id', find.byType(RawImage)),
+              matching: find.byType(ColorFiltered),
+            ),
+          )
+          .colorFilter;
+      expect(filter(2), coverGrayscale);
       expect(shows(3, podcastCover), isTrue);
       expect(shows(4, EpisodeThumbnail(api, 4, onlyCover)), isTrue);
+      expect(filter(4), coverGrayscale);
       expect(_inRow('Díl 5', find.byType(CoverThumbnail)), findsNothing);
       expect(_inRow('Díl 5', find.text(withoutCover.title)), findsOneWidget);
       expect(firstCover(6).imageProvider, isNot(isA<EpisodeThumbnail>()));
@@ -339,14 +346,11 @@ void main() {
         queue: QueueState(episodeIds: const [], updatedAt: now),
       )),
     );
-    final cache = PaintingBinding.instance.imageCache;
-    Future<bool> requested(int id) async => cache.containsKey(
-      await EpisodeThumbnail(
-        app.services.api,
-        id,
-        cover(id),
-      ).resized(44, 1).obtainKey(ImageConfiguration.empty),
-    );
+    // Without a cache directory every cover goes straight to the server.
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(paths, (_) async => null);
+    final requested = (app.services.api as DemoApiClient).thumbnailRequests;
     try {
       await app.section(LibrarySection.newEpisodes);
       final list = find.descendant(
@@ -356,19 +360,38 @@ void main() {
       final position = tester.state<ScrollableState>(list.first).position;
       position.jumpTo(position.maxScrollExtent);
       await tester.pumpAndSettle();
-      expect(await requested(20), isFalse);
+      expect(requested, isNot(contains(20)));
 
       await app.row('Díl 40');
       expect(list, findsNothing);
+      requested.clear();
       await app.back();
 
       expect(find.text('Díl 40'), findsOneWidget);
-      expect(await requested(40), isTrue);
-      expect(await requested(20), isFalse);
+      expect(requested, contains(40));
+      expect(requested, isNot(contains(20)));
     } finally {
-      cache.clear();
+      messenger.setMockMethodCallHandler(paths, null);
+      PaintingBinding.instance.imageCache.clear();
       await app.finish();
     }
+  });
+
+  testWidgets('a cover already in memory shows in the first frame', (
+    tester,
+  ) async {
+    const cover = CoverImage('https://podcast.example/warm.png');
+    final image = await _cacheThumbnail(cover);
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(),
+        child: CoverThumbnail([cover], side: 44),
+      ),
+    );
+    expect(
+      tester.widget<RawImage>(find.byType(RawImage)).image!.isCloneOf(image!),
+      isTrue,
+    );
   });
 
   testWidgets('the row text stays in place while its cover loads', (

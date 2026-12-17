@@ -63,8 +63,13 @@ class CoverImage extends ImageProvider<CoverImage> {
       };
 
   static const _maxCacheBytes = 64 * 1024 * 1024;
+  // Room an eviction leaves, so the saves after it need not list the folder.
+  static const _evictionRoom = 4 * 1024 * 1024;
   static final _downloads = <String, Future<Uint8List>>{};
   static Future<void> _cacheWrites = Future.value();
+  // Listing thousands of thumbnails is slow on a phone, so a save adds to the
+  // size the last listing of its folder found.
+  static ({String folder, int bytes})? _listed;
 
   final String url;
   // Directory thumbnails stay out of the disk cache kept for subscribed podcasts.
@@ -233,6 +238,13 @@ class CoverImage extends ImageProvider<CoverImage> {
       await directory.create(recursive: true);
       await pending.writeAsBytes(bytes);
       await pending.rename(file.path);
+      final listed = _listed;
+      if (listed != null &&
+          listed.folder == directory.path &&
+          listed.bytes + bytes.length <= _maxCacheBytes) {
+        _listed = (folder: listed.folder, bytes: listed.bytes + bytes.length);
+        return;
+      }
       final cached = <(File, FileStat)>[];
       var total = 0;
       await for (final entry in directory.list(followLinks: false)) {
@@ -242,14 +254,17 @@ class CoverImage extends ImageProvider<CoverImage> {
         total += stat.size;
         if (entry.path != file.path) cached.add((entry, stat));
       }
-      if (total <= _maxCacheBytes) return;
-      cached.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
-      for (final (entry, stat) in cached) {
-        await entry.delete();
-        total -= stat.size;
-        if (total <= _maxCacheBytes) break;
+      if (total > _maxCacheBytes) {
+        cached.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+        for (final (entry, stat) in cached) {
+          await entry.delete();
+          total -= stat.size;
+          if (total <= _maxCacheBytes - _evictionRoom) break;
+        }
       }
+      _listed = (folder: directory.path, bytes: total);
     } on FileSystemException {
+      _listed = null;
       try {
         await pending.delete();
       } on FileSystemException {
@@ -267,14 +282,15 @@ class CoverImage extends ImageProvider<CoverImage> {
 
 class EpisodeThumbnail extends CoverImage {
   // Episodes that share an image share its thumbnail.
-  EpisodeThumbnail(this.api, this.episodeId, String imageUrl)
+  EpisodeThumbnail(this.api, this.episodeId, this.imageUrl)
     : super('thumbnail:$imageUrl');
 
   final ApiClient api;
   final int episodeId;
+  final String imageUrl;
 
   @override
-  Future<Uint8List> _download() => api.episodeThumbnail(episodeId);
+  Future<Uint8List> _download() => api.episodeThumbnail(episodeId, imageUrl);
 }
 
 class _ResizedCover extends ResizeImage {

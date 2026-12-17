@@ -195,11 +195,36 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       return http.Response.bytes([0xff, 0xd8, 0xff], 200);
     };
-    expect(await api.episodeThumbnail(7), [0xff, 0xd8, 0xff]);
+    const image = 'https://img.example.test/7 a.png?size=big&v=2';
+    expect(await api.episodeThumbnail(7, image), [0xff, 0xd8, 0xff]);
     final request = requests.single;
     expect(request.method, 'GET');
     expect(request.url.path, '/api/episodes/7/thumbnail');
+    expect(request.url.queryParameters, {'image': image});
     expect(request.headers['Authorization'], 'Bearer abc');
+  });
+
+  test('a thumbnail request the app stops waiting for is aborted', () async {
+    final aborted = Completer<void>();
+    final api = HttpApiClient(
+      serverUrl: 'https://podcasts.example.test',
+      token: 'abc',
+      client: MockClient.streaming((request, _) {
+        (request as http.Abortable).abortTrigger!.then(
+          (_) => aborted.complete(),
+        );
+        return Completer<http.StreamedResponse>().future;
+      }),
+    );
+    await expectLater(
+      api.episodeThumbnail(
+        7,
+        'https://img.example.test/7.png',
+        timeout: const Duration(milliseconds: 10),
+      ),
+      throwsA(isA<OfflineException>()),
+    );
+    await aborted.future.timeout(const Duration(seconds: 1));
   });
 
   test('search encodes the query and optional played filter', () async {

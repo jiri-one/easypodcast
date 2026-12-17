@@ -489,9 +489,13 @@ class FakeApiClient implements HttpApiClient {
       _check();
 
   @override
-  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout}) async {
+  Future<Uint8List> episodeThumbnail(
+    int episodeId,
+    String imageUrl, {
+    Duration? timeout,
+  }) async {
     _check();
-    throw ApiException(404, 'episode has no image');
+    throw ApiException(404, 'episode has no such image');
   }
 
   @override

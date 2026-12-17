@@ -162,7 +162,11 @@ abstract interface class ApiClient {
     Duration? timeout,
   });
 
-  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout});
+  Future<Uint8List> episodeThumbnail(
+    int episodeId,
+    String imageUrl, {
+    Duration? timeout,
+  });
 
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,

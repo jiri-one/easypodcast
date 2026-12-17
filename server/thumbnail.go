@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	_ "image/gif"
@@ -10,6 +11,7 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -21,7 +23,9 @@ const (
 	thumbnailSide      = 128
 	maxThumbnailSource = 16 << 20
 	// Apple Podcasts caps artwork at 3000 px; a bigger image only costs memory to decode.
-	maxThumbnailPixels  = 4096 * 4096
+	maxThumbnailPixels = 4096 * 4096
+	// Each progressive scan decodes the whole image again; encoders write about ten.
+	maxJPEGScans        = 64
 	thumbnailCacheBytes = 8 << 20
 	thumbnailTimeout    = 20 * time.Second
 )
@@ -34,14 +38,16 @@ type thumbnails struct {
 	client    http.Client
 	userAgent string
 	slots     chan struct{}
-	mu        sync.Mutex
-	cache     map[string][]byte
-	order     []string
-	size      int
+	// A large image takes hundreds of megabytes to decode on a server without swap.
+	decoding sync.Mutex
+	mu       sync.Mutex
+	cache    map[string][]byte
+	order    []string
+	size     int
 }
 
 func newThumbnails(client http.Client, userAgent string) *thumbnails {
-	// Two decodes at a time bound the memory full-size images take.
+	// Two fetches at a time, so one slow publisher does not hold up the rest.
 	return &thumbnails{client: client, userAgent: userAgent, slots: make(chan struct{}, 2), cache: map[string][]byte{}}
 }
 
@@ -62,12 +68,21 @@ func (t *thumbnails) get(ctx context.Context, source string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := thumbnail(body)
+	data, err := t.decode(body)
 	if err != nil {
 		return nil, err
 	}
 	t.keep(source, data)
 	return data, nil
+}
+
+func (t *thumbnails) decode(body []byte) ([]byte, error) {
+	t.decoding.Lock()
+	defer t.decoding.Unlock()
+	// Without this the garbage collector lets a burst of decodes pile up to
+	// twice their size before it returns anything.
+	defer debug.FreeOSMemory()
+	return thumbnail(body)
 }
 
 func (t *thumbnails) cached(source string) ([]byte, bool) {
@@ -118,8 +133,9 @@ func (t *thumbnails) fetch(ctx context.Context, source string) ([]byte, error) {
 }
 
 func thumbnail(body []byte) ([]byte, error) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxThumbnailPixels {
+	config, format, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxThumbnailPixels ||
+		format == "jpeg" && bytes.Count(body, []byte{0xff, 0xda}) > maxJPEGScans {
 		return nil, errThumbnailSource
 	}
 	source, _, err := image.Decode(bytes.NewReader(body))
@@ -135,10 +151,89 @@ func thumbnail(body []byte) ([]byte, error) {
 	target := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.Draw(target, target.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.BiLinear.Scale(target, target.Bounds(), source, crop, draw.Over, nil)
+	if format == "jpeg" {
+		target = oriented(target, jpegOrientation(body))
+	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: 80}); err != nil {
 		return nil, err
 	}
 	// The cache counts lengths, so drop the buffer's spare capacity.
 	return bytes.Clone(out.Bytes()), nil
+}
+
+// Viewers, Flutter's decoder among them, turn a JPEG by its EXIF orientation;
+// Go's decoder does not.
+func jpegOrientation(body []byte) int {
+	for i := 2; i+4 <= len(body) && body[i] == 0xff; {
+		marker, length := body[i+1], int(binary.BigEndian.Uint16(body[i+2:]))
+		end := i + 2 + length
+		if marker == 0xda || length < 2 || end > len(body) {
+			break
+		}
+		if segment := body[i+4 : end]; marker == 0xe1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
+			return tiffOrientation(segment[6:])
+		}
+		i = end
+	}
+	return 1
+}
+
+func tiffOrientation(tiff []byte) int {
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(tiff, []byte("II*\x00")):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(tiff, []byte("MM\x00*")):
+		order = binary.BigEndian
+	default:
+		return 1
+	}
+	if len(tiff) < 8 {
+		return 1
+	}
+	ifd := int(order.Uint32(tiff[4:]))
+	if ifd < 8 || ifd+2 > len(tiff) {
+		return 1
+	}
+	end := ifd + 2 + 12*int(order.Uint16(tiff[ifd:]))
+	for entry := ifd + 2; entry < end && entry+12 <= len(tiff); entry += 12 {
+		if order.Uint16(tiff[entry:]) == 0x0112 {
+			return int(order.Uint16(tiff[entry+8:]))
+		}
+	}
+	return 1
+}
+
+// The middle square of the stored image is also the middle square of the
+// turned one, so the thumbnail can be turned after scaling.
+func oriented(square *image.RGBA, orientation int) *image.RGBA {
+	if orientation < 2 || orientation > 8 {
+		return square
+	}
+	last := square.Bounds().Dx() - 1
+	out := image.NewRGBA(square.Bounds())
+	for y := 0; y <= last; y++ {
+		for x := 0; x <= last; x++ {
+			sx, sy := x, y
+			switch orientation {
+			case 2:
+				sx = last - x
+			case 3:
+				sx, sy = last-x, last-y
+			case 4:
+				sy = last - y
+			case 5:
+				sx, sy = y, x
+			case 6:
+				sx, sy = y, last-x
+			case 7:
+				sx, sy = last-y, last-x
+			case 8:
+				sx, sy = last-y, x
+			}
+			out.SetRGBA(x, y, square.RGBAAt(sx, sy))
+		}
+	}
+	return out
 }

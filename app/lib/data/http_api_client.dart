@@ -450,16 +450,27 @@ class HttpApiClient implements ApiClient {
         _ => throw const FormatException('Invalid refresh status'),
       };
 
-  // The server may first have to fetch the publisher's image.
+  // The server may first have to fetch the publisher's image, and a request
+  // the app stops waiting for would still hold one of its two slots.
   @override
   Future<Uint8List> episodeThumbnail(
-    int episodeId, {
+    int episodeId,
+    String imageUrl, {
     Duration? timeout,
-  }) async => (await _send(
-    'GET',
-    '/api/episodes/$episodeId/thumbnail',
-    timeout: timeout ?? _feedTimeout,
-  )).bodyBytes;
+  }) async {
+    final abort = Completer<void>();
+    try {
+      return (await _send(
+        'GET',
+        '/api/episodes/$episodeId/thumbnail'
+            '?image=${Uri.encodeQueryComponent(imageUrl)}',
+        timeout: timeout ?? _feedTimeout,
+        abort: abort,
+      )).bodyBytes;
+    } finally {
+      abort.complete();
+    }
+  }
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {

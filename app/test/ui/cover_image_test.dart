@@ -184,33 +184,34 @@ void main() {
     expect(await cache.list().length, 0);
   });
 
-  test(
-    'an episode thumbnail comes from the server and stays on disk',
-    () async {
-      final cache = await coverCache(binding);
-      final bytes = await _coverBytes();
-      final api = _ThumbnailApi(bytes);
-      const url = 'https://podcast.example/own.png';
-      final thumbnail = EpisodeThumbnail(api, 7, url);
-      addTearDown(thumbnail.evict);
-      final downloads = <Uri>[];
-      await http.runWithClient(
-        () async {
-          expect(await _imageSize(thumbnail), const ui.Size.square(192));
-          await thumbnail.evict();
-          expect(await _imageSize(thumbnail), const ui.Size.square(192));
-          await CoverImage.prefetch(url);
-        },
-        () => MockClient((request) async {
-          downloads.add(request.url);
-          return http.Response.bytes(bytes, 200);
-        }),
-      );
-      expect(api.requests, [7]);
-      expect(downloads, [Uri.parse(url)]);
-      expect(await cache.list().length, 2);
-    },
-  );
+  test('an episode thumbnail comes from the server and stays on disk for the '
+      'episodes that share its image', () async {
+    final cache = await coverCache(binding);
+    final bytes = await _coverBytes();
+    final api = _ThumbnailApi(bytes);
+    const url = 'https://podcast.example/own.png';
+    final thumbnail = EpisodeThumbnail(api, 7, url);
+    addTearDown(thumbnail.evict);
+    final downloads = <Uri>[];
+    await http.runWithClient(
+      () async {
+        expect(await _imageSize(thumbnail), const ui.Size.square(192));
+        await thumbnail.evict();
+        expect(
+          await _imageSize(EpisodeThumbnail(api, 8, url)),
+          const ui.Size.square(192),
+        );
+        await CoverImage.prefetch(url);
+      },
+      () => MockClient((request) async {
+        downloads.add(request.url);
+        return http.Response.bytes(bytes, 200);
+      }),
+    );
+    expect(api.requests, [(7, url)]);
+    expect(downloads, [Uri.parse(url)]);
+    expect(await cache.list().length, 2);
+  });
 
   test('a prefetched cover can be displayed offline', () async {
     await coverCache(binding);
@@ -267,21 +268,13 @@ void main() {
   );
 
   test(
-    'cover cache evicts only the oldest file needed to stay under its limit',
+    'cover cache evicts the oldest files until 4 MB below its limit',
     () async {
       final cache = await coverCache(binding);
       final bytes = await _coverBytes();
-      final older = File(path.join(cache.path, 'older.img'));
-      final newer = File(path.join(cache.path, 'newer.img'));
-      for (final (file, size, year) in [(older, 31, 2024), (newer, 33, 2025)]) {
-        final handle = await file.open(mode: FileMode.write);
-        try {
-          await handle.truncate(size * 1024 * 1024);
-        } finally {
-          await handle.close();
-        }
-        await file.setLastModified(DateTime.utc(year));
-      }
+      final oldest = await _cachedFile(cache, 'oldest', 2 << 20, 2023);
+      final older = await _cachedFile(cache, 'older', 3 << 20, 2024);
+      final newer = await _cachedFile(cache, 'newer', 59 << 20, 2025);
 
       const cover = CoverImage('https://podcast.example/new-cover.png');
       addTearDown(cover.evict);
@@ -290,11 +283,57 @@ void main() {
         () => MockClient((_) async => http.Response.bytes(bytes, 200)),
       );
 
+      expect(await oldest.exists(), isFalse);
       expect(await older.exists(), isFalse);
       expect(await newer.exists(), isTrue);
       expect(await cache.list().length, 2);
     },
   );
+
+  test('saves add to the listed size and list the cache again near its '
+      'limit', () async {
+    final cache = await coverCache(binding);
+    final bytes = await _coverBytes();
+    final filler = await _cachedFile(
+      cache,
+      'filler',
+      (64 << 20) - 5 * bytes.length ~/ 2,
+      2020,
+    );
+    Future<void> save(String name) async {
+      final cover = CoverImage('https://podcast.example/$name.png');
+      addTearDown(cover.evict);
+      await http.runWithClient(
+        () => _imageSize(cover),
+        () => MockClient((_) async => http.Response.bytes(bytes, 200)),
+      );
+    }
+
+    await save('a');
+    final unseen = await _cachedFile(cache, 'unseen', 10 << 20, 2021);
+    await save('b');
+    expect(await filler.exists(), isTrue);
+    await save('c');
+    expect(await filler.exists(), isFalse);
+    expect(await unseen.exists(), isTrue);
+  });
+}
+
+Future<File> _cachedFile(
+  Directory cache,
+  String name,
+  int size,
+  int year,
+) async {
+  final file = File(path.join(cache.path, '$name.img'));
+  final handle = await file.open(mode: FileMode.write);
+  try {
+    await handle.truncate(size);
+  } finally {
+    await handle.close();
+  }
+  await file.setLastModified(DateTime.utc(year));
+  return file;
 }
 
 const _podcast = Podcast(
@@ -316,11 +355,15 @@ class _ThumbnailApi implements ApiClient {
   _ThumbnailApi(this.bytes);
 
   final Uint8List bytes;
-  final requests = <int>[];
+  final requests = <(int, String)>[];
 
   @override
-  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout}) async {
-    requests.add(episodeId);
+  Future<Uint8List> episodeThumbnail(
+    int episodeId,
+    String imageUrl, {
+    Duration? timeout,
+  }) async {
+    requests.add((episodeId, imageUrl));
     return bytes;
   }
 

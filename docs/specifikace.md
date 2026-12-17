@@ -304,10 +304,10 @@ API (náčrt, JSON):
 - Žádné animace, přechody obrazovek ani vlnky po dotyku.
 - Nevybrané položky dolní lišty tmavé (PinePods je má světle šedé), ikony černé, karty a pole
   s obrysem místo stínu.
-- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Díl ukazuje v seznamech
-  i v přehrávači svůj vlastní obrázek z feedu, a když ho nemá nebo se nenačte, obrázek podcastu.
-  Do seznamů dává server jen malý čtvercový náhled (nejvýš 128 px), celý obrázek se stáhne až pro
-  přehrávač, stažený díl nebo detail dílu na počítači.
+- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Díl ukazuje v přehrávači a v seznamech,
+  které míchají podcasty, svůj vlastní obrázek z feedu, a když ho nemá nebo se nenačte, obrázek
+  podcastu. Do seznamů dává server jen malý čtvercový náhled (nejvýš 128 px), celý obrázek dílu se
+  stáhne až pro přehrávač, stažený díl nebo detail dílu na počítači.
 - Velké dotykové plochy, text u ikon, kde ikona sama nestačí.
 - Rozvržení už od šířky 250 logických bodů (HiBreak).
 - Čas přehrávání se obnovuje jen občas (O15), aby se displej zbytečně nepřekresloval.

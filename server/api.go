@@ -466,8 +466,10 @@ func (a *api) episodeThumbnail(w http.ResponseWriter, r *http.Request) {
 		storeError(w, r, err)
 		return
 	}
-	if detail.ImageURL == nil {
-		apiError(w, http.StatusNotFound, "episode has no image")
+	// The app files the reply under the address it knows, which a feed refresh
+	// may since have changed.
+	if detail.ImageURL == nil || *detail.ImageURL != r.URL.Query().Get("image") {
+		apiError(w, http.StatusNotFound, "episode has no such image")
 		return
 	}
 	data, err := a.refresh.thumbnails.get(r.Context(), *detail.ImageURL)
