@@ -286,11 +286,7 @@ void main() {
   ) async {
     const url = 'https://podcast.example/loading.png';
     final frame = Completer<ImageInfo>();
-    final thumbnail = const CoverImage(url).resized(44, 1);
-    final key = await thumbnail.obtainKey(ImageConfiguration.empty);
-    final cache = PaintingBinding.instance.imageCache;
-    cache.putIfAbsent(key, () => OneFrameImageStreamCompleter(frame.future));
-    addTearDown(() => cache.evict(key));
+    await _cacheThumbnail(url, frame.future);
 
     final app = await UiHarness.open(
       tester,
