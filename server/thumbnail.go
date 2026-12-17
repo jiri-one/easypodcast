@@ -95,13 +95,9 @@ func (t *thumbnails) keep(source string, data []byte) {
 }
 
 func (t *thumbnails) fetch(ctx context.Context, source string) ([]byte, error) {
-	u, err := feedURL(source)
-	if err != nil {
-		return nil, errThumbnailSource
-	}
 	ctx, cancel := context.WithTimeout(ctx, thumbnailTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return nil, errThumbnailSource
 	}
@@ -130,21 +126,19 @@ func thumbnail(body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errThumbnailSource
 	}
+	// Rows crop covers to a square, so cropping here keeps wide images sharp.
 	bounds := source.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width > thumbnailSide || height > thumbnailSide {
-		if width >= height {
-			width, height = thumbnailSide, max(1, (height*thumbnailSide+width/2)/width)
-		} else {
-			width, height = max(1, (width*thumbnailSide+height/2)/height), thumbnailSide
-		}
-	}
-	target := image.NewRGBA(image.Rect(0, 0, width, height))
+	side := min(bounds.Dx(), bounds.Dy())
+	offset := image.Pt((bounds.Dx()-side)/2, (bounds.Dy()-side)/2)
+	crop := image.Rect(0, 0, side, side).Add(bounds.Min.Add(offset))
+	size := min(side, thumbnailSide)
+	target := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.Draw(target, target.Bounds(), image.White, image.Point{}, draw.Src)
-	draw.BiLinear.Scale(target, target.Bounds(), source, bounds, draw.Over, nil)
+	draw.BiLinear.Scale(target, target.Bounds(), source, crop, draw.Over, nil)
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: 80}); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	// The cache counts lengths, so drop the buffer's spare capacity.
+	return bytes.Clone(out.Bytes()), nil
 }

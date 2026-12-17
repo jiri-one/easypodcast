@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
@@ -17,9 +16,6 @@ import (
 	"testing"
 	"time"
 )
-
-// A 300×150 lossy WebP of one gray that decodes to luma 50.
-const webpCover = "UklGRowAAABXRUJQVlA4IIAAAABwDQCdASosAZYAPtFosVMoJiSioCgBABoJaW7hdrEbQAnsA99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfasAAD+/2puAAAAAAAAAA=="
 
 func encodedImage(t *testing.T, encode func(*bytes.Buffer, image.Image) error, img image.Image) []byte {
 	t.Helper()
@@ -40,22 +36,21 @@ func filled(img draw.Image, c color.Color) image.Image {
 }
 
 func TestThumbnail(t *testing.T) {
-	webp, err := base64.StdEncoding.DecodeString(webpCover)
-	if err != nil {
-		t.Fatal(err)
-	}
 	gray := color.Gray{Y: 200}
+	tall := image.NewGray(image.Rect(0, 0, 100, 400))
+	draw.Draw(tall, image.Rect(0, 150, 100, 250), image.NewUniform(gray), image.Point{}, draw.Src)
 	for _, tc := range []struct {
-		name          string
-		body          []byte
-		width, height int
-		luma          uint8
+		name string
+		body []byte
+		side int
+		luma uint8
 	}{
-		{"wide JPEG", encodedImage(t, encodeJPEG, filled(image.NewRGBA(image.Rect(0, 0, 512, 256)), gray)), 128, 64, 200},
-		{"tall PNG", encodedImage(t, encodePNG, filled(image.NewGray(image.Rect(0, 0, 100, 400)), gray)), 32, 128, 200},
-		{"small transparent PNG", encodedImage(t, encodePNG, image.NewNRGBA(image.Rect(0, 0, 60, 90))), 60, 90, 255},
-		{"GIF", encodedImage(t, encodeGIF, image.NewPaletted(image.Rect(0, 0, 300, 300), color.Palette{gray})), 128, 128, 200},
-		{"WebP", webp, 128, 64, 50},
+		{"wide JPEG", encodedImage(t, encodeJPEG, filled(image.NewRGBA(image.Rect(0, 0, 512, 256)), gray)), 128, 200},
+		{"tall PNG with a gray middle", encodedImage(t, encodePNG, tall), 100, 200},
+		{"small transparent PNG", encodedImage(t, encodePNG, image.NewNRGBA(image.Rect(0, 0, 60, 90))), 60, 255},
+		{"GIF", encodedImage(t, encodeGIF, image.NewPaletted(image.Rect(0, 0, 300, 300), color.Palette{gray})), 128, 200},
+		// One gray that decodes to luma 50.
+		{"WebP", fixture(t, "cover.webp"), 128, 50},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := thumbnail(tc.body)
@@ -66,12 +61,14 @@ func TestThumbnail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := img.Bounds().Size(); got != image.Pt(tc.width, tc.height) {
-				t.Fatalf("size %v, want %dx%d", got, tc.width, tc.height)
+			if got := img.Bounds().Size(); got != image.Pt(tc.side, tc.side) {
+				t.Fatalf("size %v, want %d square", got, tc.side)
 			}
-			luma := color.GrayModel.Convert(img.At(tc.width/2, tc.height/2)).(color.Gray).Y
-			if d := int(luma) - int(tc.luma); d < -8 || d > 8 {
-				t.Fatalf("luma %d, want about %d", luma, tc.luma)
+			for _, p := range []image.Point{{tc.side / 2, tc.side / 2}, {2, 2}} {
+				luma := color.GrayModel.Convert(img.At(p.X, p.Y)).(color.Gray).Y
+				if d := int(luma) - int(tc.luma); d < -8 || d > 8 {
+					t.Fatalf("luma %d at %v, want about %d", luma, p, tc.luma)
+				}
 			}
 		})
 	}

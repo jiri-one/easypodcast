@@ -12,7 +12,6 @@ class DemoApiClient implements ApiClient {
 
   final DemoLibrary _library;
   int? loginErrorCode;
-  final thumbnailRequests = <int>[];
 
   @override
   Future<LoginResult> login({
@@ -217,10 +216,10 @@ class DemoApiClient implements ApiClient {
   }
 
   @override
-  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout}) async {
-    thumbnailRequests.add(episodeId);
-    throw ApiException(502, 'episode image unavailable');
-  }
+  Future<Uint8List> episodeThumbnail(
+    int episodeId, {
+    Duration? timeout,
+  }) async => throw ApiException(502, 'episode image unavailable');
 
   @override
   Future<String> exportOpml({Duration? timeout}) async =>

@@ -90,17 +90,18 @@ class CoverImage extends ImageProvider<CoverImage> {
   static Future<Uri?> artwork(Episode episode, Podcast? podcast) async =>
       (await _firstImage(coverUrls(episode, podcast), prefetch))?.uri;
 
-  // Browsing in the car never downloads.
+  // Browsing in the car never downloads, but it counts as a use, so eviction
+  // keeps the covers the car shows.
   static Future<Uri?> listArtwork(Episode? episode, Podcast? podcast) async {
     final file = await _firstImage(
       coverUrls(episode, podcast),
       (url) => CoverImage(url)._cacheFile(),
     );
-    return file == null
-        ? null
-        : Uri.parse(
-            'content://one.jiri.easypodcast.covers/${path.basename(file.path)}',
-          );
+    if (file == null) return null;
+    await _touch(file);
+    return Uri.parse(
+      'content://one.jiri.easypodcast.covers/${path.basename(file.path)}',
+    );
   }
 
   static Future<File?> _firstImage(

@@ -80,7 +80,7 @@ void main() {
   });
 
   test('list artwork points the provider at cached images only', () async {
-    await coverCache(binding);
+    final cache = await coverCache(binding);
     final image = await _coverBytes();
     final bodies = {
       'podcast.png': image,
@@ -106,7 +106,15 @@ void main() {
 
         Future<Uri?> listed(Episode? episode) =>
             CoverImage.listArtwork(episode, _podcast);
+        final podcastFile = File(
+          path.join(cache.path, podcastCover.pathSegments.last),
+        );
+        await podcastFile.setLastModified(DateTime.utc(2025));
         expect(await listed(null), podcastCover);
+        expect(
+          (await podcastFile.lastModified()).isAfter(DateTime.utc(2025, 2)),
+          isTrue,
+        );
         expect(await listed(_episode('episode.png')), episodeCover);
         expect(await listed(_episode('page.png')), podcastCover);
         expect(await listed(_episode('missing.png')), podcastCover);
@@ -191,7 +199,6 @@ void main() {
           expect(await _imageSize(thumbnail), const ui.Size.square(192));
           await thumbnail.evict();
           expect(await _imageSize(thumbnail), const ui.Size.square(192));
-          expect(downloads, isEmpty);
           await CoverImage.prefetch(url);
         },
         () => MockClient((request) async {

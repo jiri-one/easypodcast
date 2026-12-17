@@ -306,7 +306,7 @@ API (náčrt, JSON):
   s obrysem místo stínu.
 - Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Díl ukazuje v seznamech
   i v přehrávači svůj vlastní obrázek z feedu, a když ho nemá nebo se nenačte, obrázek podcastu.
-  Do seznamů dává server jen malý náhled (nejvýš 128 px), celý obrázek se stáhne až pro
+  Do seznamů dává server jen malý čtvercový náhled (nejvýš 128 px), celý obrázek se stáhne až pro
   přehrávač, stažený díl nebo detail dílu na počítači.
 - Velké dotykové plochy, text u ikon, kde ikona sama nestačí.
 - Rozvržení už od šířky 250 logických bodů (HiBreak).

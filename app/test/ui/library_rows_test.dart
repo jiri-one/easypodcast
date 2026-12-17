@@ -248,7 +248,6 @@ void main() {
     ];
     final app = await UiHarness.open(
       tester,
-      size: const Size(360, 1600),
       library: DemoLibrary.withContent((
         podcasts: {withCover.id: withCover, withoutCover.id: withoutCover},
         episodes: {for (final episode in episodes) episode.id: episode},
@@ -279,21 +278,19 @@ void main() {
         .widget<RawImage>(_inRow('Díl $id', find.byType(RawImage)))
         .image!
         .isCloneOf(images[cover]!);
-    ImageProvider firstCover(int id) =>
-        (tester.widget<Image>(_inRow('Díl $id', find.byType(Image)).first).image
-                as ResizeImage)
-            .imageProvider;
+    ResizeImage firstCover(int id) =>
+        tester.widget<Image>(_inRow('Díl $id', find.byType(Image)).first).image
+            as ResizeImage;
     try {
       await app.section(LibrarySection.newEpisodes);
       broken.completeError(const FormatException('Cover image unavailable'));
       await tester.pumpAndSettle();
 
       expect(shows(1, EpisodeThumbnail(api, 1, ownCover)), isTrue);
+      expect(firstCover(1).width, 88);
       expect(
-        firstCover(1),
-        isA<EpisodeThumbnail>()
-            .having((cover) => cover.episodeId, 'episodeId', 1)
-            .having((cover) => cover.persist, 'persist', isTrue),
+        firstCover(1).imageProvider,
+        isA<EpisodeThumbnail>().having((cover) => cover.episodeId, 'id', 1),
       );
       expect(shows(2, podcastCover), isTrue);
       final filter = find.ancestor(
@@ -303,9 +300,9 @@ void main() {
       expect(tester.widget<ColorFiltered>(filter).colorFilter, coverGrayscale);
       expect(shows(3, podcastCover), isTrue);
       expect(shows(4, EpisodeThumbnail(api, 4, onlyCover)), isTrue);
-      expect(_inRow('Díl 5', find.byType(Image)), findsNothing);
+      expect(_inRow('Díl 5', find.byType(CoverThumbnail)), findsNothing);
       expect(_inRow('Díl 5', find.text(withoutCover.title)), findsOneWidget);
-      expect(firstCover(6), isNot(isA<EpisodeThumbnail>()));
+      expect(firstCover(6).imageProvider, isNot(isA<EpisodeThumbnail>()));
       expect(shows(6, podcastCover), isTrue);
     } finally {
       await app.finish();
@@ -392,11 +389,7 @@ void main() {
       final left = tester.getTopLeft(name).dx;
       expect(tester.widget<RawImage>(cover).image, isNull);
 
-      final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawColor(Colors.black, BlendMode.src);
-      final picture = recorder.endRecording();
-      frame.complete(ImageInfo(image: picture.toImageSync(52, 52)));
-      picture.dispose();
+      frame.complete(ImageInfo(image: _blackImage(52)));
 
       await tester.pumpAndSettle();
       expect(tester.widget<RawImage>(cover).image, isNotNull);
@@ -417,14 +410,7 @@ Future<ui.Image?> _cacheThumbnail(
   Future<ImageInfo>? frame,
   double pixelRatio = 1,
 }) async {
-  ui.Image? image;
-  if (frame == null) {
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder).drawColor(Colors.black, BlendMode.src);
-    final picture = recorder.endRecording();
-    image = picture.toImageSync(44, 44);
-    picture.dispose();
-  }
+  final image = frame == null ? _blackImage(44) : null;
   final key = await cover
       .resized(44, pixelRatio)
       .obtainKey(ImageConfiguration.empty);
@@ -439,5 +425,14 @@ Future<ui.Image?> _cacheThumbnail(
     cache.evict(key);
     image?.dispose();
   });
+  return image;
+}
+
+ui.Image _blackImage(int side) {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(Colors.black, BlendMode.src);
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(side, side);
+  picture.dispose();
   return image;
 }
