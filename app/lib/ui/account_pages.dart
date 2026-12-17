@@ -377,8 +377,8 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
           EinkRow(
             title: result.title,
             leading: CoverThumbnail([
-              ?validCoverUrl(result.imageUrl),
-            ], persist: false),
+              ?CoverImage.of(result.imageUrl, persist: false),
+            ]),
             topAligned: true,
             details: [
               if (result.author.isNotEmpty)

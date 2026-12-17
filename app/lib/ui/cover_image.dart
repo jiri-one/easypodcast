@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/api.dart';
 import '../core/models.dart';
 
 const coverGrayscale = ui.ColorFilter.matrix([
@@ -55,9 +56,13 @@ List<String> coverUrls(Episode? episode, Podcast? podcast) => {
 class CoverImage extends ImageProvider<CoverImage> {
   const CoverImage(this.url, {this.persist = true});
 
-  // Holds every podcast cover and a month of episode covers, as the car shows
-  // only cached ones.
-  static const _maxCacheBytes = 256 * 1024 * 1024;
+  static CoverImage? of(String? url, {bool persist = true}) =>
+      switch (validCoverUrl(url)) {
+        final String valid => CoverImage(valid, persist: persist),
+        null => null,
+      };
+
+  static const _maxCacheBytes = 64 * 1024 * 1024;
   static final _downloads = <String, Future<Uint8List>>{};
   static Future<void> _cacheWrites = Future.value();
 
@@ -125,15 +130,8 @@ class CoverImage extends ImageProvider<CoverImage> {
     }
   }
 
-  ResizeImage resized(double side, double devicePixelRatio) {
-    final pixels = math.max(1, (side * devicePixelRatio).round());
-    return ResizeImage(
-      this,
-      width: pixels,
-      height: pixels,
-      policy: ResizeImagePolicy.fit,
-    );
-  }
+  ResizeImage resized(double side, double devicePixelRatio) =>
+      _ResizedCover(this, math.max(1, (side * devicePixelRatio).round()));
 
   @override
   Future<CoverImage> obtainKey(ImageConfiguration configuration) =>
@@ -264,4 +262,32 @@ class CoverImage extends ImageProvider<CoverImage> {
 
   @override
   int get hashCode => url.hashCode;
+}
+
+class EpisodeThumbnail extends CoverImage {
+  // Episodes that share an image share its thumbnail.
+  EpisodeThumbnail(this.api, this.episodeId, String imageUrl)
+    : super('thumbnail:$imageUrl');
+
+  final ApiClient api;
+  final int episodeId;
+
+  @override
+  Future<Uint8List> _download() => api.episodeThumbnail(episodeId);
+}
+
+class _ResizedCover extends ResizeImage {
+  const _ResizedCover(super.imageProvider, int pixels)
+    : super(width: pixels, height: pixels, policy: ResizeImagePolicy.fit);
+
+  // A list that jumps or restores its offset builds and drops the rows on the
+  // way; a key that resolves after that lets Image skip their downloads.
+  @override
+  Future<ResizeImageKey> obtainKey(ImageConfiguration configuration) => super
+      .obtainKey(configuration)
+      .then(
+        (key) => PaintingBinding.instance.imageCache.containsKey(key)
+            ? key
+            : Future.value(key),
+      );
 }

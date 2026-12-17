@@ -61,6 +61,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/directory", a.authenticated(a.searchDirectory))
 	mux.HandleFunc("GET /api/episodes/{id}", a.authenticated(a.episode))
 	mux.HandleFunc("GET /api/episodes/{id}/state", a.authenticated(a.episodeState))
+	mux.HandleFunc("GET /api/episodes/{id}/thumbnail", a.authenticated(a.episodeThumbnail))
 	mux.HandleFunc("GET /api/state", a.authenticated(a.state))
 	mux.HandleFunc("POST /api/state", a.authenticated(a.updateState))
 	mux.HandleFunc("POST /api/refresh", a.authenticated(a.refreshAll))
@@ -453,6 +454,29 @@ func (a *api) episode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonReply(w, r, http.StatusOK, detail)
+}
+
+func (a *api) episodeThumbnail(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	detail, err := a.store.episode(r.Context(), id)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	if detail.ImageURL == nil {
+		apiError(w, http.StatusNotFound, "episode has no image")
+		return
+	}
+	data, err := a.refresh.thumbnails.get(r.Context(), *detail.ImageURL)
+	if err != nil {
+		apiError(w, http.StatusBadGateway, errThumbnailSource.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = w.Write(data)
 }
 
 func (a *api) episodeState(w http.ResponseWriter, r *http.Request) {

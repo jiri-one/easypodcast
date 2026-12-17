@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
@@ -486,6 +487,12 @@ class FakeApiClient implements HttpApiClient {
   @override
   Future<void> refreshPodcast(int podcastId, {Duration? timeout}) async =>
       _check();
+
+  @override
+  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout}) async {
+    _check();
+    throw ApiException(404, 'episode has no image');
+  }
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {

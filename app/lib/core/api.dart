@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'models.dart';
 
@@ -160,6 +161,8 @@ abstract interface class ApiClient {
     int episodeId, {
     Duration? timeout,
   });
+
+  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout});
 
   Future<Fetched<StateSnapshot>?> fetchState({
     String? ifNoneMatch,

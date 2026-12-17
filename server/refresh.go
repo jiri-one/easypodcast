@@ -43,16 +43,19 @@ type refresher struct {
 	interval     time.Duration
 	directoryURL *url.URL
 	youradioURL  *url.URL
+	thumbnails   *thumbnails
 	slots        chan struct{}
 	large        chan struct{}
 	force        chan struct{}
 }
 
 func newRefresher(s store, userAgent string, interval time.Duration) *refresher {
-	return &refresher{
+	r := &refresher{
 		store: s, client: feedHTTPClient(), userAgent: userAgent, interval: interval,
 		slots: make(chan struct{}, 4), large: make(chan struct{}, 1), force: make(chan struct{}, 1),
 	}
+	r.thumbnails = newThumbnails(r.client, userAgent)
+	return r
 }
 
 func (r *refresher) requestRefresh() refreshStatus {

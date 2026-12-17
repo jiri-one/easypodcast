@@ -190,6 +190,18 @@ void main() {
     expect(detail.description, 'Links stay as https://example.test');
   });
 
+  test('an episode thumbnail waits past the usual timeout', () async {
+    handler = (_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      return http.Response.bytes([0xff, 0xd8, 0xff], 200);
+    };
+    expect(await api.episodeThumbnail(7), [0xff, 0xd8, 0xff]);
+    final request = requests.single;
+    expect(request.method, 'GET');
+    expect(request.url.path, '/api/episodes/7/thumbnail');
+    expect(request.headers['Authorization'], 'Bearer abc');
+  });
+
   test('search encodes the query and optional played filter', () async {
     handler = (_) async => json({
       'episode_ids': [7, 2, 8],

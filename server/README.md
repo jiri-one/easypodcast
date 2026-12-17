@@ -91,6 +91,16 @@ fails, the server returns Apple's list with 200. Both requests share an 8-second
 The directories receive only the search text and the server's User-Agent. The server neither
 caches nor logs searches. See `docs/architecture.md` for the API contract.
 
+## Episode thumbnails
+
+`GET /api/episodes/{id}/thumbnail` returns the episode's own image as a JPEG at most 128 pixels
+on a side, so the app's lists never download the publisher's full-size image. The server
+fetches the image with its User-Agent, from public addresses only as for feeds, and gives up
+after 20 seconds. It reads JPEG, PNG, GIF and WebP up to 16 MiB and 4096 × 4096 pixels, makes
+at most two thumbnails at a time, puts transparent areas on white and never enlarges a smaller
+image. Up to 8 MiB of thumbnails stay in memory until the server restarts. An episode without
+an image returns 404. An image that fails to load, is too large or cannot be read returns 502.
+
 ## Search and sync behavior
 
 `GET /api/podcasts/{id}/search?q=tomas+roud` takes the usual bearer token and searches

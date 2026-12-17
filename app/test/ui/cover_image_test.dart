@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/cover_image.dart';
 import 'package:flutter/painting.dart';
@@ -175,6 +176,35 @@ void main() {
     expect(await cache.list().length, 0);
   });
 
+  test(
+    'an episode thumbnail comes from the server and stays on disk',
+    () async {
+      final cache = await coverCache(binding);
+      final bytes = await _coverBytes();
+      final api = _ThumbnailApi(bytes);
+      const url = 'https://podcast.example/own.png';
+      final thumbnail = EpisodeThumbnail(api, 7, url);
+      addTearDown(thumbnail.evict);
+      final downloads = <Uri>[];
+      await http.runWithClient(
+        () async {
+          expect(await _imageSize(thumbnail), const ui.Size.square(192));
+          await thumbnail.evict();
+          expect(await _imageSize(thumbnail), const ui.Size.square(192));
+          expect(downloads, isEmpty);
+          await CoverImage.prefetch(url);
+        },
+        () => MockClient((request) async {
+          downloads.add(request.url);
+          return http.Response.bytes(bytes, 200);
+        }),
+      );
+      expect(api.requests, [7]);
+      expect(downloads, [Uri.parse(url)]);
+      expect(await cache.list().length, 2);
+    },
+  );
+
   test('a prefetched cover can be displayed offline', () async {
     await coverCache(binding);
     final bytes = await _coverBytes();
@@ -236,10 +266,7 @@ void main() {
       final bytes = await _coverBytes();
       final older = File(path.join(cache.path, 'older.img'));
       final newer = File(path.join(cache.path, 'newer.img'));
-      for (final (file, size, year) in [
-        (older, 127, 2024),
-        (newer, 129, 2025),
-      ]) {
+      for (final (file, size, year) in [(older, 31, 2024), (newer, 33, 2025)]) {
         final handle = await file.open(mode: FileMode.write);
         try {
           await handle.truncate(size * 1024 * 1024);
@@ -277,6 +304,22 @@ Episode _episode(String cover) => Episode(
   enclosureUrl: 'https://podcast.example/1.mp3',
   imageUrl: 'https://podcast.example/$cover',
 );
+
+class _ThumbnailApi implements ApiClient {
+  _ThumbnailApi(this.bytes);
+
+  final Uint8List bytes;
+  final requests = <int>[];
+
+  @override
+  Future<Uint8List> episodeThumbnail(int episodeId, {Duration? timeout}) async {
+    requests.add(episodeId);
+    return bytes;
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Future<Uint8List> _coverBytes() async {
   final recorder = ui.PictureRecorder();

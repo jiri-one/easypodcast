@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/downloads.dart';
 import '../core/models.dart';
 import '../core/services.dart';
@@ -316,7 +317,7 @@ class EpisodeList extends StatelessWidget {
             ? strings.numberedTitle(index + 1, episode.title)
             : episode.title,
         overline: showPodcast && podcast != null
-            ? _PodcastHeader(podcast, episode)
+            ? _PodcastHeader(podcast, episode, playback.services.api)
             : null,
         selected: desktop ? episode.id == selectedId : null,
         lifted: lifted,
@@ -466,10 +467,11 @@ class _EpisodeMetadata extends StatelessWidget {
 }
 
 class _PodcastHeader extends StatelessWidget {
-  const _PodcastHeader(this.podcast, this.episode);
+  const _PodcastHeader(this.podcast, this.episode, this.api);
 
   final Podcast podcast;
   final Episode episode;
+  final ApiClient api;
 
   @override
   Widget build(BuildContext context) {
@@ -477,7 +479,13 @@ class _PodcastHeader extends StatelessWidget {
       podcast.title,
       style: detailStyle.copyWith(fontWeight: FontWeight.w700),
     );
-    final covers = coverUrls(episode, podcast);
+    final shared = CoverImage.of(podcast.imageUrl);
+    final own = validCoverUrl(episode.imageUrl);
+    final covers = [
+      if (own != null && own != shared?.url)
+        EpisodeThumbnail(api, episode.id, own),
+      ?shared,
+    ];
     if (covers.isEmpty) return name;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
@@ -493,33 +501,25 @@ class _PodcastHeader extends StatelessWidget {
 }
 
 class CoverThumbnail extends StatelessWidget {
-  const CoverThumbnail(
-    this.urls, {
-    super.key,
-    this.side = 52,
-    this.persist = true,
-  });
+  const CoverThumbnail(this.covers, {super.key, this.side = 52});
 
-  final List<String> urls;
+  final List<CoverImage> covers;
   final double side;
-  final bool persist;
 
   @override
   Widget build(BuildContext context) {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     Widget cover(int index) => Image(
-      image: CoverImage(
-        urls[index],
-        persist: persist,
-      ).resized(side, pixelRatio),
+      image: covers[index].resized(side, pixelRatio),
       fit: BoxFit.cover,
       excludeFromSemantics: true,
-      errorBuilder: (_, _, _) =>
-          index + 1 < urls.length ? cover(index + 1) : const SizedBox.shrink(),
+      errorBuilder: (_, _, _) => index + 1 < covers.length
+          ? cover(index + 1)
+          : const SizedBox.shrink(),
     );
     return SizedBox.square(
       dimension: side,
-      child: urls.isEmpty
+      child: covers.isEmpty
           ? null
           : ColorFiltered(colorFilter: coverGrayscale, child: cover(0)),
     );
@@ -605,7 +605,7 @@ class PodcastList extends StatelessWidget {
         child: EinkRow(
           key: desktop ? PodcastRowKey(podcast.id) : null,
           title: podcast.title,
-          leading: CoverThumbnail(coverUrls(null, podcast)),
+          leading: CoverThumbnail([?CoverImage.of(podcast.imageUrl)]),
           topAligned: true,
           desktop: desktop,
           selected: desktop ? podcast.id == selectedId : null,

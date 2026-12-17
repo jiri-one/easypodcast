@@ -158,8 +158,8 @@ void main() {
         final thumbnail = tester.widget<CoverThumbnail>(
           find.descendant(of: row, matching: find.byType(CoverThumbnail)),
         );
-        expect(thumbnail.urls, [?result.imageUrl]);
-        expect(thumbnail.persist, isFalse);
+        expect(thumbnail.covers.map((cover) => cover.url), [?result.imageUrl]);
+        expect(thumbnail.covers.where((cover) => cover.persist), isEmpty);
       }
       expect(find.text(l.subscribedMark), findsOneWidget);
     } finally {

@@ -235,6 +235,7 @@ void main() {
         (3, withCover, null),
         (4, withoutCover, onlyCover),
         (5, withoutCover, null),
+        (6, withCover, withCover.imageUrl),
       ])
         Episode(
           id: id,
@@ -245,12 +246,6 @@ void main() {
           publishedAt: now.subtract(Duration(hours: id)),
         ),
     ];
-    final images = {
-      for (final url in [withCover.imageUrl!, ownCover, onlyCover])
-        url: await _cacheThumbnail(url),
-    };
-    final broken = Completer<ImageInfo>();
-    await _cacheThumbnail(brokenCover, broken.future);
     final app = await UiHarness.open(
       tester,
       size: const Size(360, 1600),
@@ -261,22 +256,120 @@ void main() {
         queue: QueueState(episodeIds: const [], updatedAt: now),
       )),
     );
-    bool shows(int id, String url) => tester
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = const Size(720, 3200);
+    final api = app.services.api;
+    final podcastCover = CoverImage(withCover.imageUrl!);
+    final images = {
+      for (final cover in [
+        podcastCover,
+        EpisodeThumbnail(api, 1, ownCover),
+        EpisodeThumbnail(api, 4, onlyCover),
+      ])
+        cover: await _cacheThumbnail(cover, pixelRatio: 2),
+    };
+    final broken = Completer<ImageInfo>();
+    await _cacheThumbnail(
+      EpisodeThumbnail(api, 2, brokenCover),
+      frame: broken.future,
+      pixelRatio: 2,
+    );
+    bool shows(int id, CoverImage cover) => tester
         .widget<RawImage>(_inRow('Díl $id', find.byType(RawImage)))
         .image!
-        .isCloneOf(images[url]!);
+        .isCloneOf(images[cover]!);
+    ImageProvider firstCover(int id) =>
+        (tester.widget<Image>(_inRow('Díl $id', find.byType(Image)).first).image
+                as ResizeImage)
+            .imageProvider;
     try {
       await app.section(LibrarySection.newEpisodes);
       broken.completeError(const FormatException('Cover image unavailable'));
       await tester.pumpAndSettle();
 
-      expect(shows(1, ownCover), isTrue);
-      expect(shows(2, withCover.imageUrl!), isTrue);
-      expect(shows(3, withCover.imageUrl!), isTrue);
-      expect(shows(4, onlyCover), isTrue);
+      expect(shows(1, EpisodeThumbnail(api, 1, ownCover)), isTrue);
+      expect(
+        firstCover(1),
+        isA<EpisodeThumbnail>()
+            .having((cover) => cover.episodeId, 'episodeId', 1)
+            .having((cover) => cover.persist, 'persist', isTrue),
+      );
+      expect(shows(2, podcastCover), isTrue);
+      final filter = find.ancestor(
+        of: _inRow('Díl 2', find.byType(RawImage)),
+        matching: find.byType(ColorFiltered),
+      );
+      expect(tester.widget<ColorFiltered>(filter).colorFilter, coverGrayscale);
+      expect(shows(3, podcastCover), isTrue);
+      expect(shows(4, EpisodeThumbnail(api, 4, onlyCover)), isTrue);
       expect(_inRow('Díl 5', find.byType(Image)), findsNothing);
       expect(_inRow('Díl 5', find.text(withoutCover.title)), findsOneWidget);
+      expect(firstCover(6), isNot(isA<EpisodeThumbnail>()));
+      expect(shows(6, podcastCover), isTrue);
     } finally {
+      await app.finish();
+    }
+  });
+
+  testWidgets('a list restored on Back loads only the covers it shows', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    const podcast = Podcast(
+      id: 1,
+      feedUrl: 'https://podcast.example/feed.xml',
+      title: 'Noční vlak',
+    );
+    String cover(int id) => 'https://podcast.example/$id.png';
+    final episodes = {
+      for (var id = 1; id <= 40; id++)
+        id: Episode(
+          id: id,
+          podcastId: podcast.id,
+          title: 'Díl $id',
+          enclosureUrl: 'https://podcast.example/$id.mp3',
+          imageUrl: cover(id),
+          publishedAt: now.subtract(Duration(hours: id)),
+        ),
+    };
+    final app = await UiHarness.open(
+      tester,
+      library: DemoLibrary.withContent((
+        podcasts: {podcast.id: podcast},
+        episodes: episodes,
+        states: {},
+        queue: QueueState(episodeIds: const [], updatedAt: now),
+      )),
+    );
+    final cache = PaintingBinding.instance.imageCache;
+    Future<bool> requested(int id) async => cache.containsKey(
+      await EpisodeThumbnail(
+        app.services.api,
+        id,
+        cover(id),
+      ).resized(44, 1).obtainKey(ImageConfiguration.empty),
+    );
+    try {
+      await app.section(LibrarySection.newEpisodes);
+      final list = find.descendant(
+        of: find.byType(EpisodeList),
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(list.first).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(await requested(20), isFalse);
+
+      await app.row('Díl 40');
+      expect(list, findsNothing);
+      await app.back();
+
+      expect(find.text('Díl 40'), findsOneWidget);
+      expect(await requested(40), isTrue);
+      expect(await requested(20), isFalse);
+    } finally {
+      cache.clear();
       await app.finish();
     }
   });
@@ -286,7 +379,7 @@ void main() {
   ) async {
     const url = 'https://podcast.example/loading.png';
     final frame = Completer<ImageInfo>();
-    await _cacheThumbnail(url, frame.future);
+    await _cacheThumbnail(const CoverImage(url), frame: frame.future);
 
     final app = await UiHarness.open(
       tester,
@@ -320,9 +413,10 @@ Finder _inRow(String title, Finder matching) => find.descendant(
 );
 
 Future<ui.Image?> _cacheThumbnail(
-  String url, [
+  CoverImage cover, {
   Future<ImageInfo>? frame,
-]) async {
+  double pixelRatio = 1,
+}) async {
   ui.Image? image;
   if (frame == null) {
     final recorder = ui.PictureRecorder();
@@ -331,8 +425,8 @@ Future<ui.Image?> _cacheThumbnail(
     image = picture.toImageSync(44, 44);
     picture.dispose();
   }
-  final key = await CoverImage(url)
-      .resized(44, 1)
+  final key = await cover
+      .resized(44, pixelRatio)
       .obtainKey(ImageConfiguration.empty);
   final cache = PaintingBinding.instance.imageCache;
   cache.putIfAbsent(

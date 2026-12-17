@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -448,6 +449,17 @@ class HttpApiClient implements ApiClient {
           (running: running, done: done, total: total),
         _ => throw const FormatException('Invalid refresh status'),
       };
+
+  // The server may first have to fetch the publisher's image.
+  @override
+  Future<Uint8List> episodeThumbnail(
+    int episodeId, {
+    Duration? timeout,
+  }) async => (await _send(
+    'GET',
+    '/api/episodes/$episodeId/thumbnail',
+    timeout: timeout ?? _feedTimeout,
+  )).bodyBytes;
 
   @override
   Future<String> exportOpml({Duration? timeout}) async {
