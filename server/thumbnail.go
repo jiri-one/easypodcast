@@ -134,9 +134,15 @@ func (t *thumbnails) fetch(ctx context.Context, source string) ([]byte, error) {
 
 func thumbnail(body []byte) ([]byte, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxThumbnailPixels ||
-		format == "jpeg" && bytes.Count(body, []byte{0xff, 0xda}) > maxJPEGScans {
+	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxThumbnailPixels {
 		return nil, errThumbnailSource
+	}
+	var exif []byte
+	if format == "jpeg" {
+		var scans int
+		if exif, scans = jpegHeader(body); scans > maxJPEGScans {
+			return nil, errThumbnailSource
+		}
 	}
 	source, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
@@ -151,9 +157,7 @@ func thumbnail(body []byte) ([]byte, error) {
 	target := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.Draw(target, target.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.BiLinear.Scale(target, target.Bounds(), source, crop, draw.Over, nil)
-	if format == "jpeg" {
-		target = oriented(target, jpegOrientation(body))
-	}
+	target = oriented(target, tiffOrientation(exif))
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, target, &jpeg.Options{Quality: 80}); err != nil {
 		return nil, err
@@ -163,20 +167,28 @@ func thumbnail(body []byte) ([]byte, error) {
 }
 
 // Viewers, Flutter's decoder among them, turn a JPEG by its EXIF orientation;
-// Go's decoder does not.
-func jpegOrientation(body []byte) int {
-	for i := 2; i+4 <= len(body) && body[i] == 0xff; {
-		marker, length := body[i+1], int(binary.BigEndian.Uint16(body[i+2:]))
+// Go's decoder does not. Scans are counted only after the metadata, which may
+// hold any bytes.
+func jpegHeader(body []byte) (exif []byte, scans int) {
+	i := 2
+	for i+4 <= len(body) && body[i] == 0xff {
+		marker := body[i+1]
+		if marker == 0xff {
+			i++
+			continue
+		}
+		length := int(binary.BigEndian.Uint16(body[i+2:]))
 		end := i + 2 + length
-		if marker == 0xda || length < 2 || end > len(body) {
+		// 00 and d0–d9 have no length, so skipping one could hide scans; da starts them.
+		if marker == 0 || marker >= 0xd0 && marker <= 0xda || length < 2 || end > len(body) {
 			break
 		}
-		if segment := body[i+4 : end]; marker == 0xe1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
-			return tiffOrientation(segment[6:])
+		if segment := body[i+4 : end]; exif == nil && marker == 0xe1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
+			exif = segment[6:]
 		}
 		i = end
 	}
-	return 1
+	return exif, bytes.Count(body[i:], []byte{0xff, 0xda})
 }
 
 func tiffOrientation(tiff []byte) int {
@@ -193,7 +205,7 @@ func tiffOrientation(tiff []byte) int {
 		return 1
 	}
 	ifd := int(order.Uint32(tiff[4:]))
-	if ifd < 8 || ifd+2 > len(tiff) {
+	if ifd < 8 || ifd > len(tiff)-2 {
 		return 1
 	}
 	end := ifd + 2 + 12*int(order.Uint16(tiff[ifd:]))

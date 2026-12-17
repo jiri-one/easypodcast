@@ -34,6 +34,10 @@ func encodedImage(t *testing.T, encode func(*bytes.Buffer, image.Image) error, i
 func encodePNG(b *bytes.Buffer, img image.Image) error  { return png.Encode(b, img) }
 func encodeJPEG(b *bytes.Buffer, img image.Image) error { return jpeg.Encode(b, img, nil) }
 
+func segment(marker byte, data []byte) []byte {
+	return slices.Concat([]byte{0xff, marker}, binary.BigEndian.AppendUint16(nil, uint16(len(data)+2)), data)
+}
+
 // gif.Encode would move the frame to the screen's corner.
 func encodeGIF(b *bytes.Buffer, img image.Image) error {
 	frame := img.(*image.Paletted)
@@ -49,6 +53,12 @@ func TestThumbnail(t *testing.T) {
 	draw.Draw(tall, image.Rect(0, 150, 100, 250), image.NewUniform(gray), image.Point{}, draw.Src)
 	frame := image.NewPaletted(image.Rect(100, 50, 400, 350), color.Palette{color.Black, gray})
 	draw.Draw(frame, frame.Bounds(), image.NewUniform(gray), image.Point{}, draw.Src)
+	baseline := encodedImage(t, encodeJPEG, tall)
+	start := bytes.Index(baseline, []byte{0xff, 0xda})
+	// Go writes one scan; repeating it gives an image that decodes the same.
+	scans := func(n int) []byte {
+		return slices.Concat(baseline[:start], bytes.Repeat(baseline[start:len(baseline)-2], n), baseline[len(baseline)-2:])
+	}
 	for _, tc := range []struct {
 		name string
 		body []byte
@@ -59,6 +69,9 @@ func TestThumbnail(t *testing.T) {
 		{"tall PNG with a gray middle", encodedImage(t, encodePNG, tall), 100, 200},
 		{"small transparent PNG", encodedImage(t, encodePNG, image.NewNRGBA(image.Rect(0, 0, 60, 90))), 60, 255},
 		{"GIF frame away from the origin", encodedImage(t, encodeGIF, frame), 128, 200},
+		{"JPEG with ten scans", scans(10), 100, 200},
+		{"JPEG with scan markers in a comment", slices.Concat(baseline[:2],
+			segment(0xfe, bytes.Repeat([]byte{0xff, 0xda}, 64)), baseline[2:]), 100, 200},
 		// One gray that decodes to luma 50.
 		{"WebP", fixture(t, "cover.webp"), 128, 50},
 	} {
@@ -83,13 +96,17 @@ func TestThumbnail(t *testing.T) {
 		})
 	}
 	tooLarge := encodedImage(t, encodePNG, image.NewGray(image.Rect(0, 0, 4097, 4096)))
-	baseline := encodedImage(t, encodeJPEG, tall)
-	scans := bytes.Repeat([]byte{0xff, 0xda}, 64)
-	manyScans := slices.Concat(baseline[:2], []byte{0xff, 0xfe, 0, byte(len(scans) + 2)}, scans, baseline[2:])
+	tooMany := scans(65)
+	// Read as a length, the two bytes after a marker that has none would skip the first scan.
+	hidden := func(marker byte) []byte {
+		return slices.Concat(tooMany[:2], []byte{0xff, marker}, binary.BigEndian.AppendUint16(nil, uint16(start+2)), tooMany[2:])
+	}
 	for name, body := range map[string][]byte{
-		"too many pixels":     tooLarge,
-		"too many JPEG scans": manyScans,
-		"not an image":        []byte("<html></html>"),
+		"too many pixels":                     tooLarge,
+		"too many JPEG scans":                 tooMany,
+		"too many JPEG scans after a 00":      hidden(0x00),
+		"too many JPEG scans after a restart": hidden(0xd0),
+		"not an image":                        []byte("<html></html>"),
 	} {
 		if _, err := thumbnail(body); !errors.Is(err, errThumbnailSource) {
 			t.Errorf("%s: got %v", name, err)
@@ -97,6 +114,8 @@ func TestThumbnail(t *testing.T) {
 	}
 }
 
+// Many files have a JFIF segment before EXIF and other tags before the
+// orientation, and a fill byte may precede any marker.
 func withOrientation(body []byte, little bool, orientation uint16) []byte {
 	var order binary.AppendByteOrder = binary.BigEndian
 	exif := []byte("Exif\x00\x00MM\x00*")
@@ -104,26 +123,30 @@ func withOrientation(body []byte, little bool, orientation uint16) []byte {
 		order, exif = binary.LittleEndian, []byte("Exif\x00\x00II*\x00")
 	}
 	exif = order.AppendUint32(exif, 8)
-	exif = order.AppendUint16(exif, 1)
-	exif = order.AppendUint16(exif, 0x0112)
-	exif = order.AppendUint16(exif, 3)
-	exif = order.AppendUint32(exif, 1)
-	exif = order.AppendUint16(exif, orientation)
-	exif = append(exif, 0, 0, 0, 0, 0, 0)
-	return slices.Concat(body[:2], []byte{0xff, 0xe1, 0, byte(len(exif) + 2)}, exif, body[2:])
+	exif = order.AppendUint16(exif, 2)
+	for _, tag := range [][2]uint16{{0x0100, 256}, {0x0112, orientation}} {
+		exif = order.AppendUint16(exif, tag[0])
+		exif = order.AppendUint16(exif, 3)
+		exif = order.AppendUint32(exif, 1)
+		exif = order.AppendUint16(exif, tag[1])
+		exif = append(exif, 0, 0)
+	}
+	exif = append(exif, 0, 0, 0, 0)
+	jfif := []byte("JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+	return slices.Concat(body[:2], segment(0xe0, jfif), []byte{0xff}, segment(0xe1, exif), body[2:])
 }
 
 func TestThumbnailOrientation(t *testing.T) {
 	stored := image.NewGray(image.Rect(0, 0, 256, 256))
-	draw.Draw(stored, stored.Bounds(), image.NewUniform(color.Gray{Y: 200}), image.Point{}, draw.Src)
-	draw.Draw(stored, image.Rect(128, 0, 256, 128), image.Black, image.Point{}, draw.Src)
+	for i := range 4 {
+		quarter := image.Rect(0, 0, 128, 128).Add(image.Pt(i%2*128, i/2*128))
+		draw.Draw(stored, quarter, image.NewUniform(color.Gray{Y: uint8(30 + 60*i)}), image.Point{}, draw.Src)
+	}
 	body := encodedImage(t, encodeJPEG, stored)
-	for _, tc := range []struct {
-		orientation uint16
-		little      bool
-		black       image.Point
-	}{{1, false, image.Pt(96, 32)}, {3, true, image.Pt(32, 96)}, {6, false, image.Pt(96, 96)}, {8, true, image.Pt(32, 32)}} {
-		data, err := thumbnail(withOrientation(body, tc.little, tc.orientation))
+	// The stored quarter that each quarter of the turned image shows, row by row.
+	for i, quarters := range [][4]int{{0, 1, 2, 3}, {1, 0, 3, 2}, {3, 2, 1, 0}, {2, 3, 0, 1}, {0, 2, 1, 3}, {2, 0, 3, 1}, {3, 1, 2, 0}, {1, 3, 0, 2}} {
+		orientation := i + 1
+		data, err := thumbnail(withOrientation(body, i%2 == 0, uint16(orientation)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,9 +154,11 @@ func TestThumbnailOrientation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, p := range []image.Point{{32, 32}, {96, 32}, {32, 96}, {96, 96}} {
-			if luma := color.GrayModel.Convert(img.At(p.X, p.Y)).(color.Gray).Y; (p == tc.black) != (luma < 100) {
-				t.Errorf("orientation %d: luma %d at %v", tc.orientation, luma, p)
+		for j, quarter := range quarters {
+			p := image.Pt(32+j%2*64, 32+j/2*64)
+			luma := int(color.GrayModel.Convert(img.At(p.X, p.Y)).(color.Gray).Y)
+			if want := 30 + 60*quarter; luma < want-12 || luma > want+12 {
+				t.Errorf("orientation %d: luma %d at %v, want about %d", orientation, luma, p, want)
 			}
 		}
 	}
@@ -267,7 +292,10 @@ func TestEpisodeThumbnailAPI(t *testing.T) {
 	call := func(id int, image, token string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
-		target := fmt.Sprintf("/api/episodes/%d/thumbnail?%s", id, url.Values{"image": {origin.URL + image}}.Encode())
+		target := fmt.Sprintf("/api/episodes/%d/thumbnail", id)
+		if image != "" {
+			target += "?" + url.Values{"image": {origin.URL + image}}.Encode()
+		}
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -284,6 +312,7 @@ func TestEpisodeThumbnailAPI(t *testing.T) {
 		t.Fatalf("thumbnail %q: %v, %v", w.Header().Get("Content-Type"), img, err)
 	}
 	call(1, "/old.png", token, http.StatusNotFound)
+	call(1, "", token, http.StatusNotFound)
 	call(2, "/cover.png", token, http.StatusNotFound)
 	call(3, "/missing.png", token, http.StatusBadGateway)
 	call(4, "/cover.png", token, http.StatusNotFound)
