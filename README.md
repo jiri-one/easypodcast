@@ -21,7 +21,7 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 
 ### Android app
 
-- **E-ink first UI**: black-and-white theme with no animations, large touch targets, sparse progress updates on the mini player, and grayscale cached podcast covers in lists and the player.
+- **E-ink first UI**: black-and-white theme with no animations, large touch targets, sparse progress updates on the mini player, and grayscale cached covers in lists and the player: an episode's own image when its feed has one, otherwise the podcast's.
 - **Library views**:
   - **In progress**: unfinished episodes with a saved position of at least 10 seconds, most recently listened first, with remaining time.
   - **Queue**: manually ordered list with long-press drag reordering and menu actions (move up, move down, move to top); played and dismissed episodes are hidden automatically, and auto-advance to the next queued episode can be toggled in Settings.

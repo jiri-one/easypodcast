@@ -210,6 +210,77 @@ void main() {
     }
   });
 
+  testWidgets('episode rows show their own cover before the podcast cover', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    const withCover = Podcast(
+      id: 1,
+      feedUrl: 'https://podcast.example/1/feed.xml',
+      title: 'Příběhy pod lampou',
+      imageUrl: 'https://podcast.example/1/cover.png',
+    );
+    const withoutCover = Podcast(
+      id: 2,
+      feedUrl: 'https://podcast.example/2/feed.xml',
+      title: 'Noční vlak',
+    );
+    const ownCover = 'https://podcast.example/1/own.png';
+    const brokenCover = 'https://podcast.example/1/broken.png';
+    const onlyCover = 'https://podcast.example/2/own.png';
+    final episodes = [
+      for (final (id, podcast, cover) in [
+        (1, withCover, ownCover),
+        (2, withCover, brokenCover),
+        (3, withCover, null),
+        (4, withoutCover, onlyCover),
+        (5, withoutCover, null),
+      ])
+        Episode(
+          id: id,
+          podcastId: podcast.id,
+          title: 'Díl $id',
+          enclosureUrl: 'https://podcast.example/$id.mp3',
+          imageUrl: cover,
+          publishedAt: now.subtract(Duration(hours: id)),
+        ),
+    ];
+    final images = {
+      for (final url in [withCover.imageUrl!, ownCover, onlyCover])
+        url: await _cacheThumbnail(url),
+    };
+    final broken = Completer<ImageInfo>();
+    await _cacheThumbnail(brokenCover, broken.future);
+    final app = await UiHarness.open(
+      tester,
+      size: const Size(360, 1600),
+      library: DemoLibrary.withContent((
+        podcasts: {withCover.id: withCover, withoutCover.id: withoutCover},
+        episodes: {for (final episode in episodes) episode.id: episode},
+        states: {},
+        queue: QueueState(episodeIds: const [], updatedAt: now),
+      )),
+    );
+    bool shows(int id, String url) => tester
+        .widget<RawImage>(_inRow('Díl $id', find.byType(RawImage)))
+        .image!
+        .isCloneOf(images[url]!);
+    try {
+      await app.section(LibrarySection.newEpisodes);
+      broken.completeError(const FormatException('Cover image unavailable'));
+      await tester.pumpAndSettle();
+
+      expect(shows(1, ownCover), isTrue);
+      expect(shows(2, withCover.imageUrl!), isTrue);
+      expect(shows(3, withCover.imageUrl!), isTrue);
+      expect(shows(4, onlyCover), isTrue);
+      expect(_inRow('Díl 5', find.byType(Image)), findsNothing);
+      expect(_inRow('Díl 5', find.text(withoutCover.title)), findsOneWidget);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('the row text stays in place while its cover loads', (
     tester,
   ) async {
@@ -251,3 +322,32 @@ Finder _inRow(String title, Finder matching) => find.descendant(
   of: find.widgetWithText(EinkRow, title),
   matching: matching,
 );
+
+Future<ui.Image?> _cacheThumbnail(
+  String url, [
+  Future<ImageInfo>? frame,
+]) async {
+  ui.Image? image;
+  if (frame == null) {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(Colors.black, BlendMode.src);
+    final picture = recorder.endRecording();
+    image = picture.toImageSync(44, 44);
+    picture.dispose();
+  }
+  final key = await CoverImage(url)
+      .resized(44, 1)
+      .obtainKey(ImageConfiguration.empty);
+  final cache = PaintingBinding.instance.imageCache;
+  cache.putIfAbsent(
+    key,
+    () => OneFrameImageStreamCompleter(
+      frame ?? Future.value(ImageInfo(image: image!.clone())),
+    ),
+  );
+  addTearDown(() {
+    cache.evict(key);
+    image?.dispose();
+  });
+  return image;
+}

@@ -236,7 +236,10 @@ void main() {
       final bytes = await _coverBytes();
       final older = File(path.join(cache.path, 'older.img'));
       final newer = File(path.join(cache.path, 'newer.img'));
-      for (final (file, size, year) in [(older, 31, 2024), (newer, 33, 2025)]) {
+      for (final (file, size, year) in [
+        (older, 127, 2024),
+        (newer, 129, 2025),
+      ]) {
         final handle = await file.open(mode: FileMode.write);
         try {
           await handle.truncate(size * 1024 * 1024);

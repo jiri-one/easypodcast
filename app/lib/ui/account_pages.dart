@@ -5,8 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
+import 'cover_image.dart';
 import 'eink_widgets.dart';
-import 'library_views.dart' show PodcastThumbnail, rowError;
+import 'library_views.dart' show CoverThumbnail, rowError;
 import 'theme.dart';
 
 bool _validAddress(String address) {
@@ -375,7 +376,9 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
         for (final result in _results ?? const <DirectoryPodcast>[])
           EinkRow(
             title: result.title,
-            leading: PodcastThumbnail(result.imageUrl, persist: false),
+            leading: CoverThumbnail([
+              ?validCoverUrl(result.imageUrl),
+            ], persist: false),
             topAligned: true,
             details: [
               if (result.author.isNotEmpty)

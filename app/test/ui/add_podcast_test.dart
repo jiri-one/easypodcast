@@ -155,10 +155,10 @@ void main() {
           expect(plus, findsOneWidget);
           expect(tester.widget<Icon>(plus).semanticLabel, l.addPodcast);
         }
-        final thumbnail = tester.widget<PodcastThumbnail>(
-          find.descendant(of: row, matching: find.byType(PodcastThumbnail)),
+        final thumbnail = tester.widget<CoverThumbnail>(
+          find.descendant(of: row, matching: find.byType(CoverThumbnail)),
         );
-        expect(thumbnail.imageUrl, result.imageUrl);
+        expect(thumbnail.urls, [?result.imageUrl]);
         expect(thumbnail.persist, isFalse);
       }
       expect(find.text(l.subscribedMark), findsOneWidget);
@@ -264,7 +264,7 @@ void main() {
       final top = tester.getRect(row).top + 10;
       final thumbnail = find.descendant(
         of: row,
-        matching: find.byType(PodcastThumbnail),
+        matching: find.byType(CoverThumbnail),
       );
       expect(tester.getRect(thumbnail).top, top);
       expect(

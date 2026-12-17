@@ -316,7 +316,7 @@ class EpisodeList extends StatelessWidget {
             ? strings.numberedTitle(index + 1, episode.title)
             : episode.title,
         overline: showPodcast && podcast != null
-            ? _PodcastHeader(podcast)
+            ? _PodcastHeader(podcast, episode)
             : null,
         selected: desktop ? episode.id == selectedId : null,
         lifted: lifted,
@@ -466,9 +466,10 @@ class _EpisodeMetadata extends StatelessWidget {
 }
 
 class _PodcastHeader extends StatelessWidget {
-  const _PodcastHeader(this.podcast);
+  const _PodcastHeader(this.podcast, this.episode);
 
   final Podcast podcast;
+  final Episode episode;
 
   @override
   Widget build(BuildContext context) {
@@ -476,13 +477,14 @@ class _PodcastHeader extends StatelessWidget {
       podcast.title,
       style: detailStyle.copyWith(fontWeight: FontWeight.w700),
     );
-    if (validCoverUrl(podcast.imageUrl) == null) return name;
+    final covers = coverUrls(episode, podcast);
+    if (covers.isEmpty) return name;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         spacing: 8,
         children: [
-          PodcastThumbnail(podcast.imageUrl, side: 44),
+          CoverThumbnail(covers, side: 44),
           Expanded(child: name),
         ],
       ),
@@ -490,37 +492,36 @@ class _PodcastHeader extends StatelessWidget {
   }
 }
 
-class PodcastThumbnail extends StatelessWidget {
-  const PodcastThumbnail(
-    this.imageUrl, {
+class CoverThumbnail extends StatelessWidget {
+  const CoverThumbnail(
+    this.urls, {
     super.key,
     this.side = 52,
     this.persist = true,
   });
 
-  final String? imageUrl;
+  final List<String> urls;
   final double side;
   final bool persist;
 
   @override
   Widget build(BuildContext context) {
-    final url = validCoverUrl(imageUrl);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    Widget cover(int index) => Image(
+      image: CoverImage(
+        urls[index],
+        persist: persist,
+      ).resized(side, pixelRatio),
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          index + 1 < urls.length ? cover(index + 1) : const SizedBox.shrink(),
+    );
     return SizedBox.square(
       dimension: side,
-      child: url == null
+      child: urls.isEmpty
           ? null
-          : ColorFiltered(
-              colorFilter: coverGrayscale,
-              child: Image(
-                image: CoverImage(
-                  url,
-                  persist: persist,
-                ).resized(side, MediaQuery.devicePixelRatioOf(context)),
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            ),
+          : ColorFiltered(colorFilter: coverGrayscale, child: cover(0)),
     );
   }
 }
@@ -604,7 +605,7 @@ class PodcastList extends StatelessWidget {
         child: EinkRow(
           key: desktop ? PodcastRowKey(podcast.id) : null,
           title: podcast.title,
-          leading: PodcastThumbnail(podcast.imageUrl),
+          leading: CoverThumbnail(coverUrls(null, podcast)),
           topAligned: true,
           desktop: desktop,
           selected: desktop ? podcast.id == selectedId : null,

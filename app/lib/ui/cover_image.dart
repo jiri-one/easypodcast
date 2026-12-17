@@ -55,7 +55,9 @@ List<String> coverUrls(Episode? episode, Podcast? podcast) => {
 class CoverImage extends ImageProvider<CoverImage> {
   const CoverImage(this.url, {this.persist = true});
 
-  static const _maxCacheBytes = 64 * 1024 * 1024;
+  // Holds every podcast cover and a month of episode covers, as the car shows
+  // only cached ones.
+  static const _maxCacheBytes = 256 * 1024 * 1024;
   static final _downloads = <String, Future<Uint8List>>{};
   static Future<void> _cacheWrites = Future.value();
 
