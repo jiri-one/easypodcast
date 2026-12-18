@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:easypodcast/core/downloads.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/demo_api.dart';
+import 'fixtures/demo_downloads.dart';
 import 'fixtures/demo_library.dart';
 import 'ui_test_support.dart';
 
@@ -346,6 +348,14 @@ void main() {
         expect(leading('Díl 1'), isNull);
         expect(leading('Díl 4'), isNull);
         await app.back();
+
+        (app.services.downloads as DemoDownloadService).setDownloadInfo(
+          1,
+          const DownloadInfo(DownloadStatus.done),
+        );
+        await app.section(LibrarySection.downloads);
+        expect(shows('Díl 1', podcastCover, 44), isTrue);
+        expect(leading('Díl 1'), isNull);
 
         await app.section(LibrarySection.podcasts);
         await app.row(withCover.title);

@@ -175,20 +175,20 @@ void main() {
       }
     }
 
-    await http.runWithClient(
-      () async {
-        Future<File?> prefetch(String name) =>
-            CoverImage.prefetch('https://podcast.example/$name');
-        expect(await prefetch('limit.png'), isNotNull);
-        expect(await prefetch('over.png'), isNull);
-        expect(await prefetch('declared.png'), isNull);
-        expect(await prefetch('missing.png'), isNull);
-      },
-      () => MockClient.streaming((request, _) async {
+    final client = _ClosingClient(
+      MockClient.streaming((request, _) async {
         final name = request.url.pathSegments.single;
         return switch (name) {
-          'limit.png' => http.StreamedResponse(body(name, limit), 200),
+          'limit.png' => http.StreamedResponse(
+            body(name, limit),
+            200,
+            contentLength: limit,
+          ),
           'over.png' => http.StreamedResponse(body(name, limit + 1), 200),
+          'huge.png' => http.StreamedResponse(
+            body(name, limit + 4 * chunk),
+            200,
+          ),
           'declared.png' => http.StreamedResponse(
             body(name, limit + 1),
             200,
@@ -198,10 +198,20 @@ void main() {
         };
       }),
     );
+    await http.runWithClient(() async {
+      Future<File?> prefetch(String name) =>
+          CoverImage.prefetch('https://podcast.example/$name');
+      expect(await prefetch('limit.png'), isNotNull);
+      expect(await prefetch('over.png'), isNull);
+      expect(await prefetch('huge.png'), isNull);
+      expect(await prefetch('declared.png'), isNull);
+      expect(await prefetch('missing.png'), isNull);
+    }, () => client);
     expect(await cache.list().length, 1);
-    expect(sent['over.png'], lessThanOrEqualTo(limit + 2 * chunk));
+    expect(sent['huge.png'], lessThanOrEqualTo(limit + 2 * chunk));
     expect(sent['declared.png'], isNull);
     expect(sent['missing.png'], isNull);
+    expect(client.closed, 5);
   });
 
   test('prefetch ignores an address that the HTTP client rejects', () async {
@@ -424,6 +434,20 @@ Episode _episode(String cover) => Episode(
   enclosureUrl: 'https://podcast.example/1.mp3',
   imageUrl: 'https://podcast.example/$cover',
 );
+
+class _ClosingClient extends http.BaseClient {
+  _ClosingClient(this._inner);
+
+  final http.Client _inner;
+  var closed = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _inner.send(request);
+
+  @override
+  void close() => closed++;
+}
 
 class _ThumbnailApi implements ApiClient {
   _ThumbnailApi(this.bytes);
