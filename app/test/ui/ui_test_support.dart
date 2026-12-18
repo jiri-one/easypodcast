@@ -344,7 +344,9 @@ const _coverUrl = 'https://podcast.example/1/cover.png';
 Future<void> _cacheCover(Size window) async {
   final cache = PaintingBinding.instance.imageCache;
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
+  // The narrow window's cover box has 397 pixels, and a smaller cover offers
+  // no zoom.
+  final canvas = Canvas(recorder)..scale(3);
   const size = Size.square(192);
   final paint = Paint()..color = const Color(0xffb4cbd3);
   canvas.drawRect(Offset.zero & size, paint);
@@ -385,7 +387,7 @@ Future<void> _cacheCover(Size window) async {
   canvas.drawLine(const Offset(94, 93), const Offset(60, 192), paint);
   canvas.drawLine(const Offset(104, 93), const Offset(138, 192), paint);
   final picture = recorder.endRecording();
-  final image = picture.toImageSync(192, 192);
+  final image = picture.toImageSync(576, 576);
   picture.dispose();
   final completer = OneFrameImageStreamCompleter(
     Future.value(ImageInfo(image: image)),
@@ -411,7 +413,8 @@ Future<void> _cacheCover(Size window) async {
   // small sides a wide window asks for.
   cache
     ..maximumSize = maximumSize + keys.length
-    ..maximumSizeBytes = maximumSizeBytes + keys.length * 192 * 192 * 4;
+    ..maximumSizeBytes =
+        maximumSizeBytes + keys.length * image.width * image.height * 4;
   for (final key in keys) {
     _register(key, completer);
   }
@@ -479,11 +482,11 @@ void expectEnlargedCover(WidgetTester tester) => expect(
   isNotNull,
 );
 
-ui.Image blackImage(int side) {
+ui.Image blackImage(int width, [int? height]) {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawColor(Colors.black, BlendMode.src);
   final picture = recorder.endRecording();
-  final image = picture.toImageSync(side, side);
+  final image = picture.toImageSync(width, height ?? width);
   picture.dispose();
   return image;
 }

@@ -506,10 +506,11 @@ class CoverArt extends StatelessWidget {
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       Widget cover(int index) {
         final original = CoverImage(urls[index], scale: pixelRatio);
+        final image = whole
+            ? original.enlarged(bounds.biggest, pixelRatio)
+            : original.resized(side, pixelRatio);
         return Image(
-          image: whole
-              ? original.enlarged(bounds.biggest, pixelRatio)
-              : original.resized(side, pixelRatio),
+          image: image,
           width: whole ? null : side,
           height: whole ? null : side,
           fit: whole ? null : BoxFit.cover,
@@ -530,8 +531,12 @@ class CoverArt extends StatelessWidget {
             );
             final enlarge = onEnlarge;
             // Only an image on screen can be enlarged, and the zoom starts
-            // from it rather than from a cover that failed before it.
-            if (frame != null && enlarge != null) {
+            // from it rather than from a cover that failed before it. The
+            // zoom never goes past an image's own pixels, so one smaller
+            // than this box would only shrink there.
+            if (child case RawImage(image: final decoded?)
+                when enlarge != null &&
+                    math.max(decoded.width, decoded.height) >= image.width!) {
               shown = Semantics(
                 container: true,
                 button: true,

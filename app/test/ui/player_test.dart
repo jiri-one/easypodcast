@@ -220,7 +220,7 @@ void main() {
           of: enlargedCover,
           matching: find.byType(Image),
         );
-        // The test cover has 192 pixels; the window has room for more.
+        // The test cover has 576 pixels; the window has room for more.
         expect(
           tester.widget<Image>(image).image,
           isA<ResizeImage>().having(
@@ -229,7 +229,7 @@ void main() {
             room,
           ),
         );
-        expect(tester.getSize(image), const Size.square(192));
+        expect(tester.getSize(image), const Size.square(576));
         expect(tester.getCenter(image), size.center(Offset.zero));
         expect(tester.widget<Image>(image).filterQuality, FilterQuality.none);
         final surface = find
@@ -267,7 +267,9 @@ void main() {
 
   testWidgets('a PC click enlarges the cover shown, and a later double click '
       'closes it for good and frees its large image even before it shows; a '
-      'cover not shown is not enlarged', (tester) async {
+      'cover not shown or smaller than its box is not enlarged', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1;
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
@@ -279,14 +281,25 @@ void main() {
     const cover = CoverImage('https://podcast.example/enlarged.png');
     const slow = CoverImage('https://podcast.example/slow.png');
     const broken = CoverImage('https://podcast.example/broken.png');
+    const small = CoverImage('https://podcast.example/small.png');
     final slowFrame = Completer<ImageInfo>();
     final failure = Completer<ImageInfo>();
-    await cacheThumbnail(cover, side: 96);
+    // Only its width reaches the box.
+    await cacheThumbnail(
+      cover,
+      side: 96,
+      frame: Future.value(ImageInfo(image: blackImage(96, 54))),
+    );
     await cacheEnlarged(cover, room);
     await cacheThumbnail(slow, side: 96);
     await cacheEnlarged(slow, room, frame: slowFrame.future);
     await cacheThumbnail(broken, side: 96, frame: failure.future);
     await cacheEnlarged(broken, room);
+    await cacheThumbnail(
+      small,
+      side: 96,
+      frame: Future.value(ImageInfo(image: blackImage(95))),
+    );
     final strings = lookupAppLocalizations(const Locale('en'));
     final cache = PaintingBinding.instance.imageCache;
     Future<ImageCacheStatus> status(ResizeImage image) async =>
@@ -361,6 +374,11 @@ void main() {
     await close();
 
     await show([broken]);
+    await expectNoZoom();
+
+    await show([small]);
+    await tester.pump();
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 95);
     await expectNoZoom();
   });
 

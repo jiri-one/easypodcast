@@ -151,7 +151,8 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   s časovou osou na jednom řádku. Užší okno (třeba na Paperliku) má rozvržení telefonu.
 - Kliknutím na obrázek v detailu dílu, v širokém okně i v detailu podcastu, se obrázek zvětší
   na celé okno, nejvýš však na své vlastní rozlišení; zavře se dalším kliknutím nebo Esc.
-  Telefon ukazuje obrázek v detailu přes celou šířku, takže ho nezvětšuje.
+  Obrázek menší než jeho místo v detailu zvětšit nejde, protože by se jen zmenšil. Telefon
+  ukazuje obrázek v detailu přes celou šířku, takže ho nezvětšuje.
 - Okno nemá systémový titulek: horní lišta aplikace v obou rozvrženích nese tlačítka
   minimalizovat, maximalizovat a zavřít. Za její volné místo nebo nadpis stránky jde okno
   přetáhnout, dvojklik ho maximalizuje a okraje okna mění jeho velikost. Zavření funguje jako
