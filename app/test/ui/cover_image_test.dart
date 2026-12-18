@@ -130,6 +130,80 @@ void main() {
     expect(requests, 3);
   });
 
+  test('an episode image is its own only when valid and not the podcast '
+      'cover', () {
+    const cover = 'https://podcast.example/cover.png';
+    const own = 'https://podcast.example/own.png';
+    const podcast = Podcast(
+      id: 1,
+      feedUrl: 'https://podcast.example/feed.xml',
+      title: 'Podcast',
+      imageUrl: ' $cover ',
+    );
+    Episode episode(String? image) => Episode(
+      id: 1,
+      podcastId: 1,
+      title: 'Episode',
+      enclosureUrl: 'https://podcast.example/1.mp3',
+      imageUrl: image,
+    );
+    for (final image in [
+      null,
+      '',
+      ' ',
+      'own.png',
+      'ftp://podcast.example/own.png',
+      cover,
+      ' $cover',
+    ]) {
+      expect(ownCoverUrl(episode(image), podcast), isNull, reason: image);
+    }
+    expect(ownCoverUrl(episode(' $own '), podcast), own);
+    expect(ownCoverUrl(episode(cover), null), cover);
+  });
+
+  test('a cover download stops at an error status or past 16 MiB', () async {
+    final cache = await coverCache(binding);
+    const limit = 16 << 20;
+    const chunk = 64 << 10;
+    final sent = <String, int>{};
+    Stream<List<int>> body(String name, int size) async* {
+      for (var left = size; left > 0; left -= chunk) {
+        final length = left < chunk ? left : chunk;
+        sent[name] = (sent[name] ?? 0) + length;
+        yield Uint8List(length);
+      }
+    }
+
+    await http.runWithClient(
+      () async {
+        Future<File?> prefetch(String name) =>
+            CoverImage.prefetch('https://podcast.example/$name');
+        expect(await prefetch('limit.png'), isNotNull);
+        expect(await prefetch('over.png'), isNull);
+        expect(await prefetch('declared.png'), isNull);
+        expect(await prefetch('missing.png'), isNull);
+      },
+      () => MockClient.streaming((request, _) async {
+        final name = request.url.pathSegments.single;
+        return switch (name) {
+          'limit.png' => http.StreamedResponse(body(name, limit), 200),
+          'over.png' => http.StreamedResponse(body(name, limit + 1), 200),
+          'declared.png' => http.StreamedResponse(
+            body(name, limit + 1),
+            200,
+            contentLength: limit + 1,
+          ),
+          _ => http.StreamedResponse(body(name, limit), 404),
+        };
+      }),
+    );
+    expect(await cache.list().length, 1);
+    expect(sent['over.png'], lessThanOrEqualTo(limit + 2 * chunk));
+    expect(sent['declared.png'], isNull);
+    expect(sent['missing.png'], isNull);
+  });
+
   test('prefetch ignores an address that the HTTP client rejects', () async {
     await coverCache(binding);
     await http.runWithClient(

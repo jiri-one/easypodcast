@@ -143,8 +143,7 @@ class EpisodeAudioHandler extends BaseAudioHandler {
     playable: false,
   );
 
-  // Lists that mix podcasts show the podcast's cover, which tells their
-  // episodes apart better than the episodes' own images.
+  // The podcast cover identifies the show in mixed lists.
   Future<List<MediaItem>> _listItems(
     Iterable<Episode> episodes, {
     bool episodeCovers = false,

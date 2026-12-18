@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -53,10 +54,10 @@ List<String> coverUrls(Episode? episode, Podcast? podcast) => {
   ?validCoverUrl(podcast?.imageUrl),
 }.toList();
 
-/// Null when the episode has no image of its own or repeats the podcast's.
 String? ownCoverUrl(Episode episode, Podcast? podcast) {
-  final own = validCoverUrl(episode.imageUrl);
-  return own == validCoverUrl(podcast?.imageUrl) ? null : own;
+  final own = episode.imageUrl?.trim();
+  if (own == null || own == podcast?.imageUrl?.trim()) return null;
+  return validCoverUrl(own);
 }
 
 class CoverImage extends ImageProvider<CoverImage> {
@@ -225,16 +226,29 @@ class CoverImage extends ImageProvider<CoverImage> {
   Future<Uint8List> _download() async {
     final client = http.Client();
     try {
-      final response = await client
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 10));
-      if (response.statusCode != HttpStatus.ok) {
-        throw const FormatException('Cover image unavailable');
-      }
-      return response.bodyBytes;
+      return await _read(client).timeout(const Duration(seconds: 10));
     } finally {
       client.close();
     }
+  }
+
+  // An error page or a huge image would otherwise be read whole; the limit is
+  // the server's for thumbnails.
+  Future<Uint8List> _read(http.Client client) async {
+    const limit = 16 << 20;
+    final response = await client.send(http.Request('GET', Uri.parse(url)));
+    if (response.statusCode != HttpStatus.ok ||
+        (response.contentLength ?? 0) > limit) {
+      throw const FormatException('Cover image unavailable');
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      bytes.add(chunk);
+      if (bytes.length > limit) {
+        throw const FormatException('Cover image unavailable');
+      }
+    }
+    return bytes.takeBytes();
   }
 
   Future<void> _save(File file, Uint8List bytes) async {

@@ -431,6 +431,11 @@ Future<void> tourPhone(UiHarness app, VisitScreen visit) async {
   await app.dialog(l.cancel);
   await app.back();
 
+  await app.openEpisode(101);
+  expect(find.byType(CoverArt), findsOneWidget);
+  await visit('38-episode-cover');
+  await app.back();
+
   await app.mini(l.play);
   await app.mini(app.episode(101));
   await visit('05-player');
@@ -654,6 +659,10 @@ Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
   await app.press(LogicalKeyboardKey.enter);
   await visit('narrow-episode');
   await app.press(LogicalKeyboardKey.escape);
+  await app.openEpisode(101);
+  expect(find.byType(CoverArt), findsOneWidget);
+  await visit('narrow-episode-cover');
+  await app.back();
   await app.mini(l.play);
   await app.mini(app.episode(101));
   await visit('narrow-player');

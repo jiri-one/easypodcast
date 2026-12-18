@@ -32,8 +32,8 @@ const (
 
 var errThumbnailSource = errors.New("episode image unavailable")
 
-// Lists show episode images at about 44 dp, so phones fetch a few kilobytes
-// from here instead of the publisher's full image.
+// A podcast's episode list shows episode images at 52 dp, so phones fetch a few
+// kilobytes from here instead of the publisher's full image.
 type thumbnails struct {
 	client    http.Client
 	userAgent string

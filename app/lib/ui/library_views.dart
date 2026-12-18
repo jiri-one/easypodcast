@@ -182,13 +182,14 @@ class EpisodeList extends StatelessWidget {
     };
     final podcastId = episodes.firstOrNull?.podcastId;
     final podcast = podcastId == null ? null : library.podcast(podcastId);
-    // A column of the same cover would say nothing.
-    final images =
-        kind == EpisodeListKind.podcast &&
-        podcastId != null &&
-        library
-            .episodesOf(podcastId)
-            .any((episode) => ownCoverUrl(episode, podcast) != null);
+    final covers = kind == EpisodeListKind.podcast && podcastId != null
+        ? library
+              .episodesOf(podcastId)
+              .map((episode) => ownCoverUrl(episode, podcast))
+        : const <String?>[];
+    // A column of one picture would say nothing.
+    final first = covers.firstOrNull;
+    final images = covers.any((cover) => cover != first);
     final refresh = onRefresh;
     final list = CustomScrollView(
       key: key ?? PageStorageKey(kind),

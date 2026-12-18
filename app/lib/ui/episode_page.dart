@@ -178,7 +178,7 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
-          // A phone at large text has no room for the title beside the cover.
+          // The phone layout has no room for a large-text title beside the cover.
           child: CoverHeading(urls: covers, above: !desktop, child: heading),
         ),
         SizedBox(height: desktop ? 16 : 10),

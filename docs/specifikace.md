@@ -120,13 +120,14 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   ve výchozím stavu skryté; ukáže je jeden přepínač v Nastavení.
 - Oznámení a zamykací obrazovka s ovládáním (posuvník: O10).
 - Sluchátka a Bluetooth: pauza, pokračování, „další“ a „předchozí“ (O9).
-- Android Auto: Rozposlouchané (v autě se vejde jen „Rozehrané“), Fronta, Stažené a Podcasty
-  s díly, skoky zpět a vpřed. Seznamy ukazují obálky, které už telefon má uložené (Rozposlouchané,
-  Fronta a Stažené obálku podcastu, podcast vlastní obrázky svých dílů), a u rozehraných dílů
-  průběh; podcasty jsou mřížka obálek. Podcast v autě ukazuje na rozdíl od telefonu jen díly,
-  které nejsou přehrané ani vyřazené: nejvýš 100 nejnovějších pod nadpisem „Nepřehrané“. Dokud je
-  telefon připojený k autu, tlačítko Stop chybí v autě i v oznámení telefonu, protože v autě
-  vypadá jako prázdný čtverec a ukončí celé přehrávání. Funguje i se zavřenou aplikací.
+- Android Auto: Rozposlouchané (v autě se vejde jen „Rozehrané“), Fronta, Stažené a Podcasty s díly,
+  skoky zpět a vpřed. Seznamy ukazují obálky, které už telefon má uložené (Rozposlouchané, Fronta a
+  Stažené obálku podcastu, podcast u dílu jeho vlastní obrázek, a když ho telefon nemá, obálku
+  podcastu), a u rozehraných dílů průběh; podcasty jsou mřížka obálek. Podcast v autě ukazuje na
+  rozdíl od telefonu jen díly, které nejsou přehrané ani vyřazené: nejvýš 100 nejnovějších pod
+  nadpisem „Nepřehrané“. Dokud je telefon připojený k autu, tlačítko Stop chybí v autě i v oznámení
+  telefonu, protože v autě vypadá jako prázdný čtverec a ukončí celé přehrávání. Funguje i se
+  zavřenou aplikací.
 - Díl se označí jako přehraný, až když přehrávač ohlásí jeho skutečný konec (O13), a začne hrát
   další díl z fronty. Pauza těsně před koncem díl nechá rozposlouchaný, takže závěr se nikdy
   neusekne. Automatické pokračování je zapnuté a v nastavení ho lze vypnout. Spánek „do konce
@@ -305,13 +306,13 @@ API (náčrt, JSON):
 - Žádné animace, přechody obrazovek ani vlnky po dotyku.
 - Nevybrané položky dolní lišty tmavé (PinePods je má světle šedé), ikony černé, karty a pole
   s obrysem místo stínu.
-- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Seznamy, které míchají podcasty,
-  ukazují u dílu obálku podcastu, aby bylo hned vidět, odkud díl je. Seznam dílů jednoho podcastu
-  ukazuje u každého dílu malý čtvercový náhled jeho vlastního obrázku z feedu (nejvýš 128 px, dělá ho
-  server); díl bez vlastního obrázku nebo s obrázkem, který se nenačte, má obálku podcastu, a když
-  vlastní obrázek nemá žádný díl podcastu, zůstane seznam bez obrázků. Přehrávač a detail dílu
-  ukazují celý vlastní obrázek dílu, jinak obálku podcastu; celý obrázek se stáhne až pro přehrávač,
-  detail dílu nebo stažený díl.
+- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Seznamy, které míchají podcasty, ukazují
+  u dílu obálku podcastu, aby bylo hned vidět, odkud díl je. Seznam dílů jednoho podcastu ukazuje u
+  každého dílu malý čtvercový náhled jeho vlastního obrázku z feedu (nejvýš 128 px, dělá ho server);
+  díl bez vlastního obrázku nebo s obrázkem, který se nenačte, má obálku podcastu, a když vlastní
+  obrázek nemá žádný díl podcastu nebo mají všechny díly stejný, zůstane seznam bez obrázků.
+  Přehrávač a detail dílu ukazují celý vlastní obrázek dílu, jinak obálku podcastu; celý obrázek se
+  stáhne až pro přehrávač, detail dílu nebo stažený díl.
 - Velké dotykové plochy, text u ikon, kde ikona sama nestačí.
 - Rozvržení už od šířky 250 logických bodů (HiBreak).
 - Čas přehrávání se obnovuje jen občas (O15), aby se displej zbytečně nepřekresloval.

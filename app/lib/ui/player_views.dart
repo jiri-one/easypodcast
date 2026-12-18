@@ -402,24 +402,37 @@ class CoverHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (urls.isEmpty) return child;
-    final cover = SizedBox.square(
-      dimension: MediaQuery.textScalerOf(context).scale(einkBodyFontSize * 6),
-      child: CoverArt(urls: urls),
+    if (above) {
+      // Not scaled: at large text a bigger cover pushes the actions off the
+      // first screen.
+      const side = einkBodyFontSize * 6;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Loose, so a cover that fails to load leaves no gap above the title.
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: side,
+              maxHeight: side + 10,
+            ),
+            child: CoverArt(urls: urls, bottomGap: 10),
+          ),
+          child,
+        ],
+      );
+    }
+    final side = MediaQuery.textScalerOf(context).scale(einkBodyFontSize * 6);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        SizedBox.square(
+          dimension: side,
+          child: CoverArt(urls: urls),
+        ),
+        Expanded(child: child),
+      ],
     );
-    return above
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 10,
-            children: [cover, child],
-          )
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 16,
-            children: [
-              cover,
-              Expanded(child: child),
-            ],
-          );
   }
 }
 

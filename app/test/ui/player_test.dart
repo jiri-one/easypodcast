@@ -128,6 +128,34 @@ void main() {
     }
   });
 
+  testWidgets('the PC detail keeps its cover beside the title, scaled with '
+      'the text', (tester) async {
+    final app = await UiHarness.open(
+      tester,
+      size: dasungSize,
+      desktopFont: font,
+      playerCover: true,
+    );
+    try {
+      await app.openEpisode(101);
+      final page = find.byType(EpisodePage);
+      final art = find.descendant(of: page, matching: find.byType(CoverArt));
+      final title = find.descendant(
+        of: page,
+        matching: find.text(app.episode(101)),
+      );
+      // The 18 pt desktop font scales text by 24/14.
+      expect(tester.getSize(art).width, moreOrLessEquals(96 * 24 / 14));
+      expect(tester.getTopRight(art).dx, lessThan(tester.getTopLeft(title).dx));
+      expect(
+        tester.getTopLeft(title).dy,
+        lessThan(tester.getBottomLeft(art).dy),
+      );
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Settings show and hide the phone speed and sleep controls', (
     tester,
   ) async {
