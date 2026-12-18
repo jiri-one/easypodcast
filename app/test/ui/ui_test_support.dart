@@ -108,7 +108,7 @@ class UiHarness {
     AppServices Function(AppServices)? configure,
   }) async {
     final desktop = desktopFont != null;
-    if (playerCover) await _cacheCover(size.width.round());
+    if (playerCover) await _cacheCover(size);
     final engine = FakePlaybackEngine(tester.binding.clock.now);
     final demo = await createDemoServices(
       engine: engine,
@@ -341,7 +341,7 @@ class UiHarness {
 
 const _coverUrl = 'https://podcast.example/1/cover.png';
 
-Future<void> _cacheCover(int largest) async {
+Future<void> _cacheCover(Size window) async {
   final cache = PaintingBinding.instance.imageCache;
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
@@ -391,14 +391,27 @@ Future<void> _cacheCover(int largest) async {
     Future.value(ImageInfo(image: image)),
   );
   final keys = [
-    for (var size = 1; size <= largest; size++)
+    for (var size = 1; size <= window.width; size++)
       await ResizeImage(
         const CoverImage(_coverUrl),
         width: size,
         height: size,
         policy: ResizeImagePolicy.fit,
       ).obtainKey(ImageConfiguration.empty),
+    // The zoom leaves a 24-pixel margin.
+    await const CoverImage(_coverUrl)
+        .enlarged(Size(window.width - 48, window.height - 48), 1)
+        .obtainKey(ImageConfiguration.empty),
   ];
+  final (maximumSize, maximumSizeBytes) = (
+    cache.maximumSize,
+    cache.maximumSizeBytes,
+  );
+  // Each key counts the shared image, so the default limits would evict the
+  // small sides a wide window asks for.
+  cache
+    ..maximumSize = maximumSize + keys.length
+    ..maximumSizeBytes = maximumSizeBytes + keys.length * 192 * 192 * 4;
   for (final key in keys) {
     cache.putIfAbsent(key, () => completer);
   }
@@ -406,6 +419,9 @@ Future<void> _cacheCover(int largest) async {
     for (final key in keys) {
       cache.evict(key);
     }
+    cache
+      ..maximumSize = maximumSize
+      ..maximumSizeBytes = maximumSizeBytes;
   });
 }
 
@@ -414,11 +430,22 @@ Future<ui.Image?> cacheThumbnail(
   Future<ImageInfo>? frame,
   double side = 44,
   double pixelRatio = 1,
-}) async {
-  final image = frame == null ? blackImage(side.round()) : null;
-  final key = await cover
-      .resized(side, pixelRatio)
-      .obtainKey(ImageConfiguration.empty);
+}) => _cacheImage(cover.resized(side, pixelRatio), frame, side.round());
+
+Future<ui.Image?> cacheEnlarged(
+  CoverImage cover,
+  Size room, {
+  Future<ImageInfo>? frame,
+  double pixelRatio = 1,
+}) => _cacheImage(cover.enlarged(room, pixelRatio), frame, 192);
+
+Future<ui.Image?> _cacheImage(
+  ResizeImage provider,
+  Future<ImageInfo>? frame,
+  int side,
+) async {
+  final image = frame == null ? blackImage(side) : null;
+  final key = await provider.obtainKey(ImageConfiguration.empty);
   final cache = PaintingBinding.instance.imageCache;
   cache.putIfAbsent(
     key,
@@ -432,6 +459,18 @@ Future<ui.Image?> cacheThumbnail(
   });
   return image;
 }
+
+Finder get enlargedCover =>
+    find.byWidgetPredicate((widget) => widget is CoverArt && widget.whole);
+
+void expectEnlargedCover(WidgetTester tester) => expect(
+  tester
+      .widget<RawImage>(
+        find.descendant(of: enlargedCover, matching: find.byType(RawImage)),
+      )
+      .image,
+  isNotNull,
+);
 
 ui.Image blackImage(int side) {
   final recorder = ui.PictureRecorder();
@@ -669,8 +708,11 @@ Future<void> tourDesktop(
       matching: find.byType(CoverArt),
     ),
   );
+  expectEnlargedCover(tester);
   await visit('pc-cover-zoom');
   await app.press(LogicalKeyboardKey.escape);
+  expect(enlargedCover, findsNothing);
+  expect(find.byType(AboutPodcastPage), findsOne);
   await app.tap(find.byTooltip(withKeys(l.menu, 'F10')));
   await visit('pc-menu');
   await app.tap(find.widgetWithText(MenuItemButton, l.keyboardShortcuts));
@@ -704,8 +746,10 @@ Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
   expect(find.byType(CoverArt), findsOneWidget);
   await visit('narrow-episode-cover');
   await app.tap(find.byType(CoverArt));
+  expectEnlargedCover(app.tester);
   await visit('narrow-cover-zoom');
   await app.press(LogicalKeyboardKey.escape);
+  expect(enlargedCover, findsNothing);
   await app.back();
   await app.mini(l.play);
   await app.mini(app.episode(101));

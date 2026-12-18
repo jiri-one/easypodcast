@@ -188,8 +188,8 @@ void main() {
   });
 
   for (final (window, size, room) in const [
-    ('wide', dasungSize, 820),
-    ('narrow', paperlikeSize, 745),
+    ('wide', dasungSize, (1204, 820)),
+    ('narrow', paperlikeSize, (803, 745)),
   ]) {
     testWidgets('a click enlarges the $window PC cover to its own pixels; the '
         'second click of a double click leaves it and Esc closes it', (
@@ -203,9 +203,6 @@ void main() {
       );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
-      final zoomed = find.byWidgetPredicate(
-        (widget) => widget is CoverArt && widget.whole,
-      );
       try {
         await app.openEpisode(101);
         final cover = find.descendant(
@@ -219,21 +216,42 @@ void main() {
 
         await tester.tap(cover);
         await tester.pump();
-        final image = find.descendant(of: zoomed, matching: find.byType(Image));
+        final image = find.descendant(
+          of: enlargedCover,
+          matching: find.byType(Image),
+        );
         // The test cover has 192 pixels; the window has room for more.
         expect(
           tester.widget<Image>(image).image,
-          isA<ResizeImage>().having((image) => image.width, 'width', room),
+          isA<ResizeImage>().having(
+            (image) => (image.width, image.height),
+            'decoded at most',
+            room,
+          ),
         );
         expect(tester.getSize(image), const Size.square(192));
         expect(tester.getCenter(image), size.center(Offset.zero));
+        expect(tester.widget<Image>(image).filterQuality, FilterQuality.none);
+        final surface = find
+            .ancestor(of: enlargedCover, matching: find.byType(ColoredBox))
+            .first;
+        expect(tester.widget<ColoredBox>(surface).color, Colors.white);
+        expect(tester.getSize(surface), size);
+        expect(
+          find.descendant(
+            of: enlargedCover,
+            matching: find.byType(DecoratedBox),
+          ),
+          findsOne,
+        );
         expect(_cursor(), SystemMouseCursors.zoomOut);
         expect(find.bySemanticsLabel(app.strings.close), findsOne);
+        await tester.pump(doubleTapGuard - const Duration(milliseconds: 1));
         await tester.tapAt(tester.getCenter(cover));
         await tester.pump();
-        expect(zoomed, findsOne);
+        expect(enlargedCover, findsOne);
         await app.press(LogicalKeyboardKey.escape);
-        expect(zoomed, findsNothing);
+        expect(enlargedCover, findsNothing);
         expect(cover, findsOne);
       } finally {
         await mouse.removePointer();
@@ -242,8 +260,9 @@ void main() {
     });
   }
 
-  testWidgets('a later click closes an enlarged PC cover and frees its large '
-      'image; a cover that failed to load is not enlarged', (tester) async {
+  testWidgets('a PC click enlarges the cover shown, and a later double click '
+      'closes it for good and frees its large image even before it shows; a '
+      'cover not shown is not enlarged', (tester) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1;
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
@@ -251,50 +270,93 @@ void main() {
       tester.view.reset();
       debugDefaultTargetPlatformOverride = null;
     });
+    const room = Size(752, 552);
     const cover = CoverImage('https://podcast.example/enlarged.png');
+    const slow = CoverImage('https://podcast.example/slow.png');
     const broken = CoverImage('https://podcast.example/broken.png');
+    final slowFrame = Completer<ImageInfo>();
     final failure = Completer<ImageInfo>();
     await cacheThumbnail(cover, side: 96);
-    await cacheThumbnail(cover, side: 552);
+    await cacheEnlarged(cover, room);
+    await cacheThumbnail(slow, side: 96);
+    await cacheEnlarged(slow, room, frame: slowFrame.future);
     await cacheThumbnail(broken, side: 96, frame: failure.future);
+    await cacheEnlarged(broken, room);
+    final strings = lookupAppLocalizations(const Locale('en'));
     final cache = PaintingBinding.instance.imageCache;
-    Future<bool> cached(double side) async => cache.containsKey(
-      await cover.resized(side, 1).obtainKey(ImageConfiguration.empty),
-    );
-    final zoomed = find.byWidgetPredicate(
-      (widget) => widget is CoverArt && widget.whole,
-    );
-    Future<void> show(CoverImage image) => tester.pumpWidget(
+    Future<ImageCacheStatus> status(ResizeImage image) async =>
+        cache.statusForKey(await image.obtainKey(ImageConfiguration.empty));
+    Future<void> show(List<CoverImage> covers) => tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Material(
-          child: CoverHeading(urls: [image.url], child: const SizedBox()),
+          child: CoverHeading(
+            urls: [for (final cover in covers) cover.url],
+            child: const SizedBox(),
+          ),
         ),
       ),
     );
+    late Offset spot;
+    Future<void> enlarge() async {
+      spot = tester.getCenter(find.byType(CoverArt));
+      await tester.tapAt(spot);
+      await tester.pump();
+      expect(enlargedCover, findsOne);
+    }
 
-    await show(cover);
-    await tester.tap(find.byType(CoverArt));
-    await tester.pump();
-    await tester.pump(doubleTapGuard);
-    await tester.tapAt(const Offset(400, 12));
-    await tester.pump();
-    expect(zoomed, findsNothing);
-    expect(await cached(552), isFalse);
-    expect(await cached(96), isTrue);
+    // Both clicks of a double click land where the cover was.
+    Future<void> close() async {
+      await tester.pump(doubleTapGuard);
+      await tester.tapAt(spot);
+      await tester.pump();
+      await tester.tapAt(spot);
+      await tester.pump();
+      expect(enlargedCover, findsNothing);
+      await tester.pump(doubleTapGuard);
+    }
 
-    await show(broken);
-    failure.completeError(const FormatException('Cover image unavailable'));
+    await show([cover]);
+    await enlarge();
+    await close();
+    expect((await status(cover.enlarged(room, 1))).untracked, isTrue);
+    expect((await status(cover.resized(96, 1))).keepAlive, isTrue);
+
+    await show([slow]);
+    await enlarge();
+    expect(
+      find.descendant(of: enlargedCover, matching: find.byType(DecoratedBox)),
+      findsNothing,
+    );
+    await close();
+    slowFrame.complete(ImageInfo(image: blackImage(192)));
     await tester.pump();
+    expect((await status(slow.enlarged(room, 1))).untracked, isTrue);
+
+    await show([broken, cover]);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: tester.getCenter(find.byType(CoverArt)));
     addTearDown(mouse.removePointer);
-    await tester.pump();
-    expect(_cursor(), isNot(SystemMouseCursors.zoomIn));
-    await tester.tap(find.byType(CoverArt), warnIfMissed: false);
-    await tester.pump();
-    expect(zoomed, findsNothing);
+    Future<void> expectNoZoom() async {
+      await tester.pump();
+      expect(find.bySemanticsLabel(strings.enlargeCover), findsNothing);
+      expect(_cursor(), isNot(SystemMouseCursors.zoomIn));
+      await tester.tap(find.byType(CoverArt), warnIfMissed: false);
+      await tester.pump();
+      expect(enlargedCover, findsNothing);
+    }
+
+    await expectNoZoom();
+    failure.completeError(const FormatException('Cover image unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(strings.enlargeCover), findsOne);
+    await enlarge();
+    expect(tester.widget<CoverArt>(enlargedCover).urls, [cover.url]);
+    await close();
+
+    await show([broken]);
+    await expectNoZoom();
   });
 
   testWidgets('a phone cover is not enlarged', (tester) async {
@@ -320,16 +382,17 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.resetDevicePixelRatio);
     const cover = CoverImage('https://podcast.example/small.png', scale: 2);
-    await cacheThumbnail(
+    await cacheEnlarged(
       cover,
-      side: 400,
+      const Size(400, 300),
       pixelRatio: 2,
       frame: Future.value(ImageInfo(image: blackImage(192), scale: 2)),
     );
     await tester.pumpWidget(
       Center(
-        child: SizedBox.square(
-          dimension: 400,
+        child: SizedBox(
+          width: 400,
+          height: 300,
           child: Center(child: CoverArt.whole(urls: [cover.url])),
         ),
       ),

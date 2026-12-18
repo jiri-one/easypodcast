@@ -149,9 +149,9 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   stejně širokých tlačítkách. Bez výběru detail ukáže otevřený podcast, jinak podcast pod
   kurzorem v Podcastech, jinak díl v přehrávači, jinak hlavní klávesy. Dole je lišta přehrávače
   s časovou osou na jednom řádku. Užší okno (třeba na Paperliku) má rozvržení telefonu.
-- Kliknutím na obrázek v detailu dílu nebo podcastu se obrázek v obou rozvrženích zvětší na
-  celé okno, nejvýš však na své vlastní rozlišení; zavře se dalším kliknutím nebo Esc. Telefon
-  ukazuje obrázek v detailu přes celou šířku, takže ho nezvětšuje.
+- Kliknutím na obrázek v detailu dílu, v širokém okně i v detailu podcastu, se obrázek zvětší
+  na celé okno, nejvýš však na své vlastní rozlišení; zavře se dalším kliknutím nebo Esc.
+  Telefon ukazuje obrázek v detailu přes celou šířku, takže ho nezvětšuje.
 - Okno nemá systémový titulek: horní lišta aplikace v obou rozvrženích nese tlačítka
   minimalizovat, maximalizovat a zavřít. Za její volné místo nebo nadpis stránky jde okno
   přetáhnout, dvojklik ho maximalizuje a okraje okna mění jeho velikost. Zavření funguje jako

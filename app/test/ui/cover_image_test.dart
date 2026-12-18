@@ -371,6 +371,32 @@ void main() {
     );
   });
 
+  test('an enlarged cover fills its room at most to its own pixels and leaves '
+      'the image cache once nothing shows it', () async {
+    await coverCache(binding);
+    final bytes = await _coverBytes(width: 600, height: 300);
+    const cover = CoverImage(
+      'https://podcast.example/wide-cover.png',
+      scale: 2,
+    );
+    final wide = cover.enlarged(const ui.Size(250, 200), 2);
+    final roomy = cover.enlarged(const ui.Size(400, 300), 2);
+    await http.runWithClient(() async {
+      expect(await _decoded(wide), (size: const ui.Size(500, 250), scale: 2.0));
+      expect(await _decoded(roomy), (
+        size: const ui.Size(600, 300),
+        scale: 2.0,
+      ));
+    }, () => MockClient((_) async => http.Response.bytes(bytes, 200)));
+    for (final image in [wide, roomy]) {
+      final key = await image.obtainKey(ImageConfiguration.empty);
+      expect(
+        PaintingBinding.instance.imageCache.statusForKey(key).untracked,
+        isTrue,
+      );
+    }
+  });
+
   test(
     'cover cache evicts the oldest files until 4 MB below its limit',
     () async {
@@ -489,11 +515,11 @@ class _ThumbnailApi implements ApiClient {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<Uint8List> _coverBytes() async {
+Future<Uint8List> _coverBytes({int width = 192, int height = 192}) async {
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder).drawPaint(ui.Paint()..color = const ui.Color(0xff383838));
   final picture = recorder.endRecording();
-  final image = await picture.toImage(192, 192);
+  final image = await picture.toImage(width, height);
   final bitmap = (await image.toByteData(format: ui.ImageByteFormat.png))!;
   image.dispose();
   picture.dispose();

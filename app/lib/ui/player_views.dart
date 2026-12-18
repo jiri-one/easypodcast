@@ -388,7 +388,7 @@ class PlayerPage extends StatelessWidget {
   }
 }
 
-class CoverHeading extends StatelessWidget {
+class CoverHeading extends StatefulWidget {
   const CoverHeading({
     super.key,
     required this.urls,
@@ -401,9 +401,20 @@ class CoverHeading extends StatelessWidget {
   final bool above;
 
   @override
+  State<CoverHeading> createState() => _CoverHeadingState();
+}
+
+class _CoverHeadingState extends State<CoverHeading> with ActionTapGuard {
+  @override
   Widget build(BuildContext context) {
-    if (urls.isEmpty) return child;
-    if (above) {
+    final urls = widget.urls;
+    if (urls.isEmpty) return widget.child;
+    // A phone already shows the cover across the page. The guard ignores the
+    // second click of a double click that closed the zoom.
+    final ValueChanged<List<String>>? enlarge = linuxDesktop
+        ? (shown) => unawaited(guardAction(() => _enlarge(context, shown)))
+        : null;
+    if (widget.above) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -413,9 +424,9 @@ class CoverHeading extends StatelessWidget {
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height / 2 + 10,
             ),
-            child: _zoomable(context, CoverArt(urls: urls, bottomGap: 10)),
+            child: CoverArt(urls: urls, bottomGap: 10, onEnlarge: enlarge),
           ),
-          child,
+          widget.child,
         ],
       );
     }
@@ -426,35 +437,16 @@ class CoverHeading extends StatelessWidget {
       children: [
         SizedBox.square(
           dimension: side,
-          child: _zoomable(context, CoverArt(urls: urls)),
+          child: CoverArt(urls: urls, onEnlarge: enlarge),
         ),
-        Expanded(child: child),
+        Expanded(child: widget.child),
       ],
     );
   }
 
-  // A phone already shows the cover across the page.
-  Widget _zoomable(BuildContext context, Widget art) => !linuxDesktop
-      ? art
-      : Semantics(
-          container: true,
-          button: true,
-          label: context.strings.enlargeCover,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.zoomIn,
-            // A cover that failed to load leaves nothing to enlarge.
-            hitTestBehavior: HitTestBehavior.deferToChild,
-            child: GestureDetector(
-              onTap: () => unawaited(_enlarge(context)),
-              child: art,
-            ),
-          ),
-        );
-
-  Future<void> _enlarge(BuildContext context) async {
+  static Future<void> _enlarge(BuildContext context, List<String> urls) async {
     // The second click of a double click would otherwise close it at once.
     final arming = Timer(doubleTapGuard, () {});
-    final shown = <ImageProvider>{};
     try {
       await showEinkDialog<void>(
         context: context,
@@ -471,9 +463,7 @@ class CoverHeading extends StatelessWidget {
                 color: Colors.white,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: CoverArt.whole(urls: urls, onImage: shown.add),
-                  ),
+                  child: Center(child: CoverArt.whole(urls: urls)),
                 ),
               ),
             ),
@@ -482,28 +472,28 @@ class CoverHeading extends StatelessWidget {
       );
     } finally {
       arming.cancel();
-      // A window-sized decode would otherwise stay in the image cache.
-      for (final image in shown) {
-        unawaited(image.evict());
-      }
     }
   }
 }
 
 class CoverArt extends StatelessWidget {
-  const CoverArt({super.key, required this.urls, this.bottomGap = 0})
-    : whole = false,
-      onImage = null;
+  const CoverArt({
+    super.key,
+    required this.urls,
+    this.bottomGap = 0,
+    this.onEnlarge,
+  }) : whole = false;
 
   // Never past its own pixels, so a small image does not blur.
-  const CoverArt.whole({super.key, required this.urls, this.onImage})
+  const CoverArt.whole({super.key, required this.urls})
     : bottomGap = 0,
-      whole = true;
+      whole = true,
+      onEnlarge = null;
 
   final List<String> urls;
   final double bottomGap;
   final bool whole;
-  final ValueChanged<ImageProvider>? onImage;
+  final ValueChanged<List<String>>? onEnlarge;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -512,27 +502,49 @@ class CoverArt extends StatelessWidget {
       if (side < 1) return const SizedBox.shrink();
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       Widget cover(int index) {
-        final image = CoverImage(
-          urls[index],
-          scale: pixelRatio,
-        ).resized(side, pixelRatio);
+        final original = CoverImage(urls[index], scale: pixelRatio);
         return Image(
-          image: image,
+          image: whole
+              ? original.enlarged(bounds.biggest, pixelRatio)
+              : original.resized(side, pixelRatio),
           width: whole ? null : side,
           height: whole ? null : side,
           fit: whole ? null : BoxFit.cover,
+          // Drawn one to one, a whole image only blurs when filtered off the
+          // pixel grid.
+          filterQuality: whole ? FilterQuality.none : FilterQuality.medium,
           excludeFromSemantics: true,
           frameBuilder: (context, child, frame, synchronous) {
-            if (frame != null) onImage?.call(image);
+            // A whole image has no size until it loads, so its frame would
+            // be a dot.
+            if (whole && frame == null) return child;
+            Widget shown = DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: const BoxDecoration(
+                border: Border.fromBorderSide(BorderSide()),
+              ),
+              child: ColorFiltered(colorFilter: coverGrayscale, child: child),
+            );
+            final enlarge = onEnlarge;
+            // Only an image on screen can be enlarged, and the zoom starts
+            // from it rather than from a cover that failed before it.
+            if (frame != null && enlarge != null) {
+              shown = Semantics(
+                container: true,
+                button: true,
+                label: context.strings.enlargeCover,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.zoomIn,
+                  child: GestureDetector(
+                    onTap: () => enlarge(urls.sublist(index)),
+                    child: shown,
+                  ),
+                ),
+              );
+            }
             return Padding(
               padding: EdgeInsets.only(bottom: bottomGap),
-              child: DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: const BoxDecoration(
-                  border: Border.fromBorderSide(BorderSide()),
-                ),
-                child: ColorFiltered(colorFilter: coverGrayscale, child: child),
-              ),
+              child: shown,
             );
           },
           errorBuilder: (context, error, stack) => index + 1 < urls.length

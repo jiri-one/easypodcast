@@ -147,6 +147,12 @@ class CoverImage extends ImageProvider<CoverImage> {
   ResizeImage resized(double side, double devicePixelRatio) =>
       _ResizedCover(this, math.max(1, (side * devicePixelRatio).round()));
 
+  ResizeImage enlarged(Size room, double devicePixelRatio) => _EnlargedCover(
+    this,
+    width: math.max(1, (room.width * devicePixelRatio).round()),
+    height: math.max(1, (room.height * devicePixelRatio).round()),
+  );
+
   @override
   Future<CoverImage> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture(this);
@@ -329,4 +335,24 @@ class _ResizedCover extends ResizeImage {
             ? key
             : Future.value(key),
       );
+}
+
+// A window-sized decode is too big to keep in the image cache once nothing
+// shows it, including one that finishes after its view has closed.
+class _EnlargedCover extends ResizeImage {
+  const _EnlargedCover(super.imageProvider, {super.width, super.height})
+    : super(policy: ResizeImagePolicy.fit);
+
+  @override
+  void resolveStreamForKey(
+    ImageConfiguration configuration,
+    ImageStream stream,
+    ResizeImageKey key,
+    ImageErrorListener handleError,
+  ) {
+    super.resolveStreamForKey(configuration, stream, key, handleError);
+    stream.completer?.addOnLastListenerRemovedCallback(
+      () => PaintingBinding.instance.imageCache.evict(key, includeLive: false),
+    );
+  }
 }
