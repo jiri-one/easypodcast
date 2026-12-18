@@ -156,6 +156,32 @@ void main() {
     }
   });
 
+  testWidgets('the narrow PC window shows the cover above the title within '
+      'half its height', (tester) async {
+    final app = await UiHarness.open(
+      tester,
+      size: paperlikeSize,
+      desktopFont: font,
+      playerCover: true,
+    );
+    try {
+      await app.openEpisode(101);
+      final page = find.byType(EpisodePage);
+      final art = find.descendant(of: page, matching: find.byType(RawImage));
+      final title = find.descendant(
+        of: page,
+        matching: find.text(app.episode(101)),
+      );
+      expect(tester.getSize(art), const Size.square(793 / 2));
+      expect(
+        tester.getBottomLeft(art).dy,
+        lessThan(tester.getTopLeft(title).dy),
+      );
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Settings show and hide the phone speed and sleep controls', (
     tester,
   ) async {

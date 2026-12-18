@@ -474,13 +474,12 @@ void main() {
     }
   });
 
-  for (final (phone, size, textScale) in [
-    ('HiBreak', const Size(392, 785), 1.8),
-    ('Palma', const Size(440, 879), 1.3),
+  for (final (phone, size, textScale, side) in [
+    ('HiBreak', const Size(392, 785), 1.8, 368.0),
+    ('Palma', const Size(440, 879), 1.3, 416.0),
   ]) {
-    testWidgets('$phone shows an episode image above its title and no gap '
-        'for one that fails to load', (tester) async {
-      const side = 96.0;
+    testWidgets('$phone shows an episode image across the page above its '
+        'title and no gap for one that fails to load', (tester) async {
       final now = DateTime.now();
       const withCover = Podcast(
         id: 1,
@@ -548,7 +547,8 @@ void main() {
         await app.section(LibrarySection.newEpisodes);
         await app.row('Díl 1');
         expect(tester.widget<RawImage>(art).image!.isCloneOf(own!), isTrue);
-        expect(tester.getSize(art), const Size.square(side));
+        expect(tester.getSize(art), Size.square(side));
+        expect(tester.getSize(art).width, tester.getSize(heading).width);
         expect(tester.getTopLeft(art), tester.getTopLeft(heading));
         expect(title(1).dx, tester.getTopLeft(art).dx);
         expect(

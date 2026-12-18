@@ -403,17 +403,14 @@ class CoverHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     if (urls.isEmpty) return child;
     if (above) {
-      // Not scaled: at large text a bigger cover pushes the actions off the
-      // first screen.
-      const side = einkBodyFontSize * 6;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Loose, so a cover that fails to load leaves no gap above the title.
+          // Loose, so a cover that fails to load leaves no gap above the title;
+          // half the screen at most keeps the title in view in a wide window.
           ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: side,
-              maxHeight: side + 10,
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height / 2 + 10,
             ),
             child: CoverArt(urls: urls, bottomGap: 10),
           ),
