@@ -235,7 +235,12 @@ void main() {
         final surface = find
             .ancestor(of: enlargedCover, matching: find.byType(ColoredBox))
             .first;
-        expect(tester.widget<ColoredBox>(surface).color, Colors.white);
+        expect(
+          tester.widget<ColoredBox>(surface),
+          isA<ColoredBox>()
+              .having((box) => box.color, 'color', Colors.white)
+              .having((box) => box.isAntiAlias, 'smoothed edge', isFalse),
+        );
         expect(tester.getSize(surface), size);
         expect(
           find.descendant(

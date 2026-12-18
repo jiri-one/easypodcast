@@ -461,6 +461,9 @@ class _CoverHeadingState extends State<CoverHeading> with ActionTapGuard {
               },
               child: ColoredBox(
                 color: Colors.white,
+                // A smoothed edge lets the page show through at the window's
+                // border.
+                isAntiAlias: false,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Center(child: CoverArt.whole(urls: urls)),
