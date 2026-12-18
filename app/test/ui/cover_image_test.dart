@@ -397,6 +397,23 @@ void main() {
     }
   });
 
+  test('the image cache clears while an enlarged cover nobody shows still '
+      'loads', () async {
+    final zoom = const CoverImage('https://podcast.example/pending-zoom.png')
+        .enlarged(const ui.Size(300, 200), 1);
+    final cache = PaintingBinding.instance.imageCache;
+    cache.putIfAbsent(
+      await zoom.obtainKey(ImageConfiguration.empty),
+      () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future),
+    );
+    final listener = ImageStreamListener((_, _) {});
+    zoom.resolve(ImageConfiguration.empty)
+      ..addListener(listener)
+      ..removeListener(listener);
+    cache.clear();
+    expect(cache.pendingImageCount, 0);
+  });
+
   test(
     'cover cache evicts the oldest files until 4 MB below its limit',
     () async {

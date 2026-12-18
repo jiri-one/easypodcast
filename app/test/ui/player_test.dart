@@ -270,36 +270,38 @@ void main() {
       'cover not shown or smaller than its box is not enlarged', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 600);
-    tester.view.devicePixelRatio = 1;
+    // As on the listener's monitors.
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 2;
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     addTearDown(() {
       tester.view.reset();
       debugDefaultTargetPlatformOverride = null;
     });
     const room = Size(752, 552);
-    const cover = CoverImage('https://podcast.example/enlarged.png');
-    const slow = CoverImage('https://podcast.example/slow.png');
-    const broken = CoverImage('https://podcast.example/broken.png');
-    const small = CoverImage('https://podcast.example/small.png');
+    const cover = CoverImage('https://podcast.example/enlarged.png', scale: 2);
+    const slow = CoverImage('https://podcast.example/slow.png', scale: 2);
+    const broken = CoverImage('https://podcast.example/broken.png', scale: 2);
+    const small = CoverImage('https://podcast.example/small.png', scale: 2);
     final slowFrame = Completer<ImageInfo>();
     final failure = Completer<ImageInfo>();
+    Future<void> cacheHeading(CoverImage cover, Future<ImageInfo> frame) =>
+        cacheThumbnail(cover, side: 96, pixelRatio: 2, frame: frame);
     // Only its width reaches the box.
-    await cacheThumbnail(
+    await cacheHeading(
       cover,
-      side: 96,
-      frame: Future.value(ImageInfo(image: blackImage(96, 54))),
+      Future.value(ImageInfo(image: blackImage(192, 108))),
     );
-    await cacheEnlarged(cover, room);
-    await cacheThumbnail(slow, side: 96);
-    await cacheEnlarged(slow, room, frame: slowFrame.future);
-    await cacheThumbnail(broken, side: 96, frame: failure.future);
-    await cacheEnlarged(broken, room);
-    await cacheThumbnail(
-      small,
-      side: 96,
-      frame: Future.value(ImageInfo(image: blackImage(95))),
+    await cacheEnlarged(cover, room, pixelRatio: 2);
+    // Only its height reaches the box.
+    await cacheHeading(
+      slow,
+      Future.value(ImageInfo(image: blackImage(108, 192))),
     );
+    await cacheEnlarged(slow, room, pixelRatio: 2, frame: slowFrame.future);
+    await cacheHeading(broken, failure.future);
+    await cacheEnlarged(broken, room, pixelRatio: 2);
+    await cacheHeading(small, Future.value(ImageInfo(image: blackImage(191))));
     final strings = lookupAppLocalizations(const Locale('en'));
     final cache = PaintingBinding.instance.imageCache;
     Future<ImageCacheStatus> status(ResizeImage image) async =>
@@ -328,7 +330,7 @@ void main() {
     Future<void> close() async {
       await tester.pump(doubleTapGuard);
       await tester.tapAt(spot);
-      await tester.pump();
+      await tester.pump(doubleTapGuard - const Duration(milliseconds: 1));
       await tester.tapAt(spot);
       await tester.pump();
       expect(enlargedCover, findsNothing);
@@ -338,8 +340,8 @@ void main() {
     await show([cover]);
     await enlarge();
     await close();
-    expect((await status(cover.enlarged(room, 1))).untracked, isTrue);
-    expect((await status(cover.resized(96, 1))).keepAlive, isTrue);
+    expect((await status(cover.enlarged(room, 2))).untracked, isTrue);
+    expect((await status(cover.resized(96, 2))).keepAlive, isTrue);
 
     await show([slow]);
     await enlarge();
@@ -350,7 +352,7 @@ void main() {
     await close();
     slowFrame.complete(ImageInfo(image: blackImage(192)));
     await tester.pump();
-    expect((await status(slow.enlarged(room, 1))).untracked, isTrue);
+    expect((await status(slow.enlarged(room, 2))).untracked, isTrue);
 
     await show([broken, cover]);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -378,7 +380,7 @@ void main() {
 
     await show([small]);
     await tester.pump();
-    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 95);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 191);
     await expectNoZoom();
   });
 

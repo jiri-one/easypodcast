@@ -351,8 +351,12 @@ class _EnlargedCover extends ResizeImage {
     ImageErrorListener handleError,
   ) {
     super.resolveStreamForKey(configuration, stream, key, handleError);
-    stream.completer?.addOnLastListenerRemovedCallback(
-      () => PaintingBinding.instance.imageCache.evict(key, includeLive: false),
-    );
+    stream.completer?.addOnLastListenerRemovedCallback(() {
+      final cache = PaintingBinding.instance.imageCache;
+      // clear() drops pending images in a loop that an eviction would break.
+      if (cache.statusForKey(key).keepAlive) {
+        cache.evict(key, includeLive: false);
+      }
+    });
   }
 }
