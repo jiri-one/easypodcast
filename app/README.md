@@ -4,7 +4,7 @@ Flutter client for Android and Linux, built for e-ink screens. See the [root REA
 
 ## Requirements
 
-- Flutter `3.50.1` (Dart SDK `^3.14.0`)
+- Flutter `3.50.3` (bundled Dart `3.14.3`)
 - **Android**: Android SDK, JDK 17, and GNU `patch` (Gradle applies `android/audio_service.patch` during the build)
 - **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libmpv-dev`
 

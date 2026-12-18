@@ -197,11 +197,11 @@ docker run -d \
 
 ### 9. Build and install the app
 
-Build the app with Flutter `3.50.1` (Dart `^3.14.0`, pinned in [`.github/workflows/app.yml`](.github/workflows/app.yml)). See [app/README.md](app/README.md) for the short build reference.
+Build the app with Flutter `3.50.3` (bundled Dart `3.14.3`). CI pins the Flutter version in [`.github/workflows/app.yml`](.github/workflows/app.yml). See [app/README.md](app/README.md) for the short build reference.
 
 #### Android
 
-Requirements: Flutter `3.50.1`, Android SDK, JDK 17, and GNU `patch` (Gradle applies `app/android/audio_service.patch` automatically during the build).
+Requirements: Flutter `3.50.3`, Android SDK, JDK 17, and GNU `patch` (Gradle applies `app/android/audio_service.patch` automatically during the build).
 
 To build a release APK signed with your own key (recommended so future updates install cleanly over older ones):
 
@@ -320,7 +320,7 @@ go test -race ./...
 
 Set `EASYPODCAST_TEST_DATABASE_URL` to a dedicated PostgreSQL test database (whose login can create a disposable role and database) to include the PostgreSQL integration tests; when unset, those tests skip.
 
-App (Flutter 3.50.1):
+App (Flutter 3.50.3):
 
 ```sh
 cd app
