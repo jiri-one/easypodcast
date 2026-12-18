@@ -630,6 +630,14 @@ Future<void> tourDesktop(
   await visit('pc-podcast');
   await app.tap(find.byTooltip(l.aboutPodcast));
   await visit('pc-about');
+  await app.tap(
+    find.descendant(
+      of: find.byType(AboutPodcastPage),
+      matching: find.byType(CoverArt),
+    ),
+  );
+  await visit('pc-cover-zoom');
+  await app.press(LogicalKeyboardKey.escape);
   await app.tap(find.byTooltip(withKeys(l.menu, 'F10')));
   await visit('pc-menu');
   await app.tap(find.widgetWithText(MenuItemButton, l.keyboardShortcuts));
@@ -662,6 +670,9 @@ Future<void> tourLinuxNarrow(UiHarness app, VisitScreen visit) async {
   await app.openEpisode(101);
   expect(find.byType(CoverArt), findsOneWidget);
   await visit('narrow-episode-cover');
+  await app.tap(find.byType(CoverArt));
+  await visit('narrow-cover-zoom');
+  await app.press(LogicalKeyboardKey.escape);
   await app.back();
   await app.mini(l.play);
   await app.mini(app.episode(101));

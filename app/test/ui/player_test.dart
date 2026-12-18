@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/l10n/app_localizations.dart';
+import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/episode_text.dart';
@@ -10,6 +12,9 @@ import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/playback_position.dart';
 import 'package:easypodcast/ui/player_views.dart';
 import 'package:easypodcast/ui/theme.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RendererBinding;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -179,6 +184,136 @@ void main() {
       );
     } finally {
       await app.finish();
+    }
+  });
+
+  for (final (window, size, room) in const [
+    ('wide', dasungSize, 820),
+    ('narrow', paperlikeSize, 745),
+  ]) {
+    testWidgets('a click enlarges the $window PC cover to its own pixels until '
+        'a later click or Esc', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final app = await UiHarness.open(
+        tester,
+        size: size,
+        desktopFont: font,
+        playerCover: true,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      final zoomed = find.byWidgetPredicate(
+        (widget) => widget is CoverArt && widget.whole,
+      );
+      MouseCursor cursor() =>
+          RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1)!;
+      try {
+        await app.openEpisode(101);
+        final cover = find.descendant(
+          of: find.byType(EpisodePage),
+          matching: find.byType(CoverArt),
+        );
+        expect(find.bySemanticsLabel(app.strings.enlargeCover), findsOne);
+        await mouse.moveTo(tester.getCenter(cover));
+        await tester.pump();
+        expect(cursor(), SystemMouseCursors.zoomIn);
+
+        await tester.tap(cover);
+        await tester.pump();
+        final image = find.descendant(of: zoomed, matching: find.byType(Image));
+        // The test cover has 192 pixels; the window has room for more.
+        expect(
+          tester.widget<Image>(image).image,
+          isA<ResizeImage>().having((image) => image.width, 'width', room),
+        );
+        expect(tester.getSize(image), const Size.square(192));
+        expect(tester.getCenter(image), size.center(Offset.zero));
+        expect(cursor(), SystemMouseCursors.zoomOut);
+        await tester.tapAt(tester.getCenter(cover));
+        await tester.pump();
+        expect(zoomed, findsOne);
+        await tester.pump(doubleTapGuard);
+        await tester.tapAt(Offset(size.width / 2, 12));
+        await tester.pump();
+        expect(zoomed, findsNothing);
+
+        await tester.tap(cover);
+        await tester.pump();
+        await tester.pump(doubleTapGuard);
+        await tester.tap(image);
+        await tester.pump();
+        expect(zoomed, findsNothing);
+
+        await tester.tap(cover);
+        await tester.pump();
+        expect(zoomed, findsOne);
+        await app.press(LogicalKeyboardKey.escape);
+        expect(zoomed, findsNothing);
+        expect(cover, findsOne);
+      } finally {
+        await mouse.removePointer();
+        await app.finish();
+        semantics.dispose();
+      }
+    });
+  }
+
+  testWidgets('a phone cover is not enlarged', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final app = await UiHarness.open(
+      tester,
+      size: const Size(392, 785),
+      playerCover: true,
+    );
+    try {
+      await app.openEpisode(101);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(EpisodePage),
+          matching: find.byType(CoverArt),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CoverArt), findsOne);
+      expect(find.bySemanticsLabel(app.strings.enlargeCover), findsNothing);
+    } finally {
+      await app.finish();
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('an enlarged cover fills its room from a large image and shows '
+      'a small one at its own pixels on a denser screen', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const url = 'https://podcast.example/enlarged.png';
+    final key = await ResizeImage(
+      const CoverImage(url, scale: 2),
+      width: 800,
+      height: 800,
+      policy: ResizeImagePolicy.fit,
+    ).obtainKey(ImageConfiguration.empty);
+    // A large image decodes at the 800 pixels the room asks for.
+    for (final (pixels, shown) in const [(800, 400.0), (192, 96.0)]) {
+      final cache = PaintingBinding.instance.imageCache;
+      cache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: _squareImage(pixels), scale: 2)),
+        ),
+      );
+      await tester.pumpWidget(
+        const Center(
+          child: SizedBox.square(
+            dimension: 400,
+            child: Center(child: CoverArt.whole(urls: [url])),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.getSize(find.byType(RawImage)), Size.square(shown));
+      await tester.pumpWidget(const SizedBox.shrink());
+      cache.evict(key);
     }
   });
 
@@ -841,5 +976,16 @@ class _PositionLibrary extends DemoLibrary {
   }) {
     positions.add(position);
     return super.recordPosition(episodeId, position, duration: duration);
+  }
+}
+
+ui.Image _squareImage(int pixels) {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawPaint(Paint()..color = const Color(0xff383838));
+  final picture = recorder.endRecording();
+  try {
+    return picture.toImageSync(pixels, pixels);
+  } finally {
+    picture.dispose();
   }
 }

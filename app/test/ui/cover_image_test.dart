@@ -351,6 +351,26 @@ void main() {
     },
   );
 
+  test('a cover for a denser screen keeps its own pixels and reports their '
+      'scale', () async {
+    await coverCache(binding);
+    final bytes = await _coverBytes();
+    const dense = CoverImage(
+      'https://podcast.example/dense-cover.png',
+      scale: 2,
+    );
+    expect(dense, isNot(CoverImage(dense.url)));
+    final cover = dense.resized(400, 2);
+    addTearDown(cover.evict);
+    await http.runWithClient(
+      () async => expect(await _decoded(cover), (
+        size: const ui.Size.square(192),
+        scale: 2.0,
+      )),
+      () => MockClient((_) async => http.Response.bytes(bytes, 200)),
+    );
+  });
+
   test(
     'cover cache evicts the oldest files until 4 MB below its limit',
     () async {
@@ -480,18 +500,22 @@ Future<Uint8List> _coverBytes() async {
   return bitmap.buffer.asUint8List();
 }
 
-Future<ui.Size> _imageSize(ImageProvider provider) async {
+Future<ui.Size> _imageSize(ImageProvider provider) async =>
+    (await _decoded(provider)).size;
+
+Future<({ui.Size size, double scale})> _decoded(ImageProvider provider) async {
   final stream = provider.resolve(ImageConfiguration.empty);
-  final size = Completer<ui.Size>();
+  final decoded = Completer<({ui.Size size, double scale})>();
   final listener = ImageStreamListener((info, _) {
-    size.complete(
-      ui.Size(info.image.width.toDouble(), info.image.height.toDouble()),
-    );
+    decoded.complete((
+      size: ui.Size(info.image.width.toDouble(), info.image.height.toDouble()),
+      scale: info.scale,
+    ));
     info.dispose();
-  }, onError: size.completeError);
+  }, onError: decoded.completeError);
   stream.addListener(listener);
   try {
-    return await size.future;
+    return await decoded.future;
   } finally {
     stream.removeListener(listener);
   }

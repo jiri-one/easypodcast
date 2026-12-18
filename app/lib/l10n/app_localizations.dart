@@ -783,6 +783,12 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get close;
 
+  /// No description provided for @enlargeCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge image'**
+  String get enlargeCover;
+
   /// No description provided for @actionFailed.
   ///
   /// In en, this message translates to:

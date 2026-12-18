@@ -61,7 +61,7 @@ String? ownCoverUrl(Episode episode, Podcast? podcast) {
 }
 
 class CoverImage extends ImageProvider<CoverImage> {
-  const CoverImage(this.url, {this.persist = true});
+  const CoverImage(this.url, {this.persist = true, this.scale = 1});
 
   static CoverImage? of(String? url, {bool persist = true}) =>
       switch (validCoverUrl(url)) {
@@ -81,6 +81,7 @@ class CoverImage extends ImageProvider<CoverImage> {
   final String url;
   // Directory thumbnails stay out of the disk cache kept for subscribed podcasts.
   final bool persist;
+  final double scale;
 
   static Future<File?> prefetch(String url) async {
     final cover = CoverImage(url);
@@ -200,7 +201,7 @@ class CoverImage extends ImageProvider<CoverImage> {
   ) async {
     final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     try {
-      return ImageInfo(image: (await codec.getNextFrame()).image);
+      return ImageInfo(image: (await codec.getNextFrame()).image, scale: scale);
     } finally {
       codec.dispose();
     }
@@ -294,10 +295,11 @@ class CoverImage extends ImageProvider<CoverImage> {
   }
 
   @override
-  bool operator ==(Object other) => other is CoverImage && other.url == url;
+  bool operator ==(Object other) =>
+      other is CoverImage && other.url == url && other.scale == scale;
 
   @override
-  int get hashCode => url.hashCode;
+  int get hashCode => Object.hash(url, scale);
 }
 
 class EpisodeThumbnail extends CoverImage {

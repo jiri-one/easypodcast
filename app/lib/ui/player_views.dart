@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
@@ -412,7 +414,7 @@ class CoverHeading extends StatelessWidget {
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height / 2 + 10,
             ),
-            child: CoverArt(urls: urls, bottomGap: 10),
+            child: _zoomable(context, CoverArt(urls: urls, bottomGap: 10)),
           ),
           child,
         ],
@@ -425,31 +427,112 @@ class CoverHeading extends StatelessWidget {
       children: [
         SizedBox.square(
           dimension: side,
-          child: CoverArt(urls: urls),
+          child: _zoomable(context, CoverArt(urls: urls)),
         ),
         Expanded(child: child),
       ],
     );
   }
+
+  // A phone already shows the cover across the page.
+  Widget _zoomable(BuildContext context, Widget art) => !linuxDesktop
+      ? art
+      : Semantics(
+          container: true,
+          button: true,
+          label: context.strings.enlargeCover,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.zoomIn,
+            // A cover that failed to load leaves nothing to enlarge.
+            hitTestBehavior: HitTestBehavior.deferToChild,
+            child: GestureDetector(
+              onTap: () => showEinkDialog<void>(
+                context: context,
+                builder: (context) => _CoverZoom(urls),
+              ),
+              child: art,
+            ),
+          ),
+        );
+}
+
+class _CoverZoom extends StatefulWidget {
+  const _CoverZoom(this.urls);
+
+  final List<String> urls;
+
+  @override
+  State<_CoverZoom> createState() => _CoverZoomState();
+}
+
+class _CoverZoomState extends State<_CoverZoom> {
+  // The second click of a double click would otherwise close it at once.
+  final _arming = Timer(doubleTapGuard, () {});
+
+  @override
+  void dispose() {
+    _arming.cancel();
+    super.dispose();
+  }
+
+  void _close() => unawaited(Navigator.maybePop(context));
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
+    child: Focus(
+      autofocus: true,
+      child: Semantics(
+        button: true,
+        label: context.strings.close,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.zoomOut,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (!_arming.isActive) _close();
+            },
+            child: ColoredBox(
+              color: Colors.white,
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(child: CoverArt.whole(urls: widget.urls)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class CoverArt extends StatelessWidget {
-  const CoverArt({super.key, required this.urls, this.bottomGap = 0});
+  const CoverArt({super.key, required this.urls, this.bottomGap = 0})
+    : whole = false;
+
+  // An enlarged cover shows all of the image and never blurs a small one.
+  const CoverArt.whole({super.key, required this.urls})
+    : bottomGap = 0,
+      whole = true;
 
   final List<String> urls;
   final double bottomGap;
+  final bool whole;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final side = math.min(bounds.maxWidth, bounds.maxHeight - bottomGap);
       if (side < 1) return const SizedBox.shrink();
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       Widget cover(int index) => Image(
-        image: CoverImage(urls[index])
-            .resized(side, MediaQuery.devicePixelRatioOf(context)),
-        width: side,
-        height: side,
-        fit: BoxFit.cover,
+        image: CoverImage(
+          urls[index],
+          scale: whole ? pixelRatio : 1,
+        ).resized(side, pixelRatio),
+        width: whole ? null : side,
+        height: whole ? null : side,
+        fit: whole ? null : BoxFit.cover,
         excludeFromSemantics: true,
         frameBuilder: (context, child, frame, synchronous) => Padding(
           padding: EdgeInsets.only(bottom: bottomGap),

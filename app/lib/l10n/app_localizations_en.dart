@@ -366,6 +366,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get close => 'Close';
 
   @override
+  String get enlargeCover => 'Enlarge image';
+
+  @override
   String get actionFailed => 'Couldn\'t finish the change. Try again.';
 
   @override

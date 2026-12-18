@@ -117,6 +117,7 @@
   "dismissOlderDownloads": "Downloads of these episodes will be deleted.",
   "cancel": "Cancel",
   "close": "Close",
+  "enlargeCover": "Enlarge image",
   "actionFailed": "Couldn't finish the change. Try again.",
   "descriptionFailed": "Couldn't load the description.",
   "retry": "Try again",

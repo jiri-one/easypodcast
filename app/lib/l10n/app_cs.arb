@@ -114,6 +114,7 @@
   "dismissOlderDownloads": "Stažené soubory těchto dílů se smažou.",
   "cancel": "Zrušit",
   "close": "Zavřít",
+  "enlargeCover": "Zvětšit obrázek",
   "actionFailed": "Změnu se nepodařilo dokončit. Zkus to znovu.",
   "descriptionFailed": "Popis se nepodařilo načíst.",
   "retry": "Zkusit znovu",

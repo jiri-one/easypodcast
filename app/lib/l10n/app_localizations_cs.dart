@@ -364,6 +364,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get close => 'Zavřít';
 
   @override
+  String get enlargeCover => 'Zvětšit obrázek';
+
+  @override
   String get actionFailed => 'Změnu se nepodařilo dokončit. Zkus to znovu.';
 
   @override
