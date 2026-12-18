@@ -160,7 +160,7 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
         ),
       ],
     );
-    final covers = desktop ? coverUrls(episode, podcast) : const <String>[];
+    final covers = coverUrls(episode, podcast);
     final buttons = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: desktop ? 8 : 6,
@@ -178,7 +178,8 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: desktop ? 12 : 0),
-          child: CoverHeading(urls: covers, child: heading),
+          // A phone at large text has no room for the title beside the cover.
+          child: CoverHeading(urls: covers, above: !desktop, child: heading),
         ),
         SizedBox(height: desktop ? 16 : 10),
         Padding(

@@ -53,6 +53,12 @@ List<String> coverUrls(Episode? episode, Podcast? podcast) => {
   ?validCoverUrl(podcast?.imageUrl),
 }.toList();
 
+/// Null when the episode has no image of its own or repeats the podcast's.
+String? ownCoverUrl(Episode episode, Podcast? podcast) {
+  final own = validCoverUrl(episode.imageUrl);
+  return own == validCoverUrl(podcast?.imageUrl) ? null : own;
+}
+
 class CoverImage extends ImageProvider<CoverImage> {
   const CoverImage(this.url, {this.persist = true});
 

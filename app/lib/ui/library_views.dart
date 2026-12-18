@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/api.dart';
 import '../core/downloads.dart';
 import '../core/models.dart';
 import '../core/services.dart';
@@ -181,6 +180,15 @@ class EpisodeList extends StatelessWidget {
         library.projectedQueue.map((episode) => episode.id).toSet(),
       _ => const <int>{},
     };
+    final podcastId = episodes.firstOrNull?.podcastId;
+    final podcast = podcastId == null ? null : library.podcast(podcastId);
+    // A column of the same cover would say nothing.
+    final images =
+        kind == EpisodeListKind.podcast &&
+        podcastId != null &&
+        library
+            .episodesOf(podcastId)
+            .any((episode) => ownCoverUrl(episode, podcast) != null);
     final refresh = onRefresh;
     final list = CustomScrollView(
       key: key ?? PageStorageKey(kind),
@@ -213,6 +221,7 @@ class EpisodeList extends StatelessWidget {
               episode,
               index,
               queued: queued.contains(episode.id),
+              images: images,
             );
             final newDay =
                 kind == EpisodeListKind.newEpisodes &&
@@ -254,6 +263,7 @@ class EpisodeList extends StatelessWidget {
     int index, {
     required bool queued,
     bool lifted = false,
+    bool images = false,
   }) {
     final strings = context.strings;
     final library = playback.services.library;
@@ -316,8 +326,16 @@ class EpisodeList extends StatelessWidget {
         title: kind == EpisodeListKind.queue
             ? strings.numberedTitle(index + 1, episode.title)
             : episode.title,
+        leading: images
+            ? CoverThumbnail([
+                if (ownCoverUrl(episode, podcast) case final own?)
+                  EpisodeThumbnail(playback.services.api, episode.id, own),
+                ?CoverImage.of(podcast?.imageUrl),
+              ])
+            : null,
+        topAligned: images,
         overline: showPodcast && podcast != null
-            ? _PodcastHeader(podcast, episode, playback.services.api)
+            ? _PodcastHeader(podcast)
             : null,
         selected: desktop ? episode.id == selectedId : null,
         lifted: lifted,
@@ -467,11 +485,9 @@ class _EpisodeMetadata extends StatelessWidget {
 }
 
 class _PodcastHeader extends StatelessWidget {
-  const _PodcastHeader(this.podcast, this.episode, this.api);
+  const _PodcastHeader(this.podcast);
 
   final Podcast podcast;
-  final Episode episode;
-  final ApiClient api;
 
   @override
   Widget build(BuildContext context) {
@@ -479,20 +495,14 @@ class _PodcastHeader extends StatelessWidget {
       podcast.title,
       style: detailStyle.copyWith(fontWeight: FontWeight.w700),
     );
-    final shared = CoverImage.of(podcast.imageUrl);
-    final own = validCoverUrl(episode.imageUrl);
-    final covers = [
-      if (own != null && own != shared?.url)
-        EpisodeThumbnail(api, episode.id, own),
-      ?shared,
-    ];
-    if (covers.isEmpty) return name;
+    final cover = CoverImage.of(podcast.imageUrl);
+    if (cover == null) return name;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         spacing: 8,
         children: [
-          CoverThumbnail(covers, side: 44),
+          CoverThumbnail([cover], side: 44),
           Expanded(child: name),
         ],
       ),

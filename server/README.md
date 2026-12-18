@@ -94,10 +94,10 @@ caches nor logs searches. See `docs/architecture.md` for the API contract.
 ## Episode thumbnails
 
 `GET /api/episodes/{id}/thumbnail?image=<address>` returns the middle square of the episode's own
-image, the part the app's lists show, as a JPEG of at most 128 × 128 pixels. Those lists then never
-download the publisher's full-size image. The app keeps thumbnails under the image address it
-knows, so `image` must match the episode's current address; when it differs, or the episode has
-no image, the reply is 404. The server fetches at most two images at a time, with its
+image, the part a podcast's episode list in the app shows, as a JPEG of at most 128 × 128 pixels.
+That list then never downloads the publisher's full-size image. The app keeps thumbnails under the
+image address it knows, so `image` must match the episode's current address; when it differs, or the
+episode has no image, the reply is 404. The server fetches at most two images at a time, with its
 User-Agent, from public addresses only as for feeds, and gives up 20 seconds after a fetch's turn
 comes. A large image takes hundreds of megabytes to decode, so it decodes one image at a time and
 returns the memory right after. It reads JPEG, PNG, GIF and WebP of at most 16 MiB and 16,777,216

@@ -5,7 +5,9 @@ import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_text.dart';
+import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/library_views.dart';
+import 'package:easypodcast/ui/player_views.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -212,170 +214,235 @@ void main() {
     }
   });
 
-  testWidgets('episode rows show their own cover before the podcast cover', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    const withCover = Podcast(
-      id: 1,
-      feedUrl: 'https://podcast.example/1/feed.xml',
-      title: 'Příběhy pod lampou',
-      imageUrl: 'https://podcast.example/1/cover.png',
-    );
-    const withoutCover = Podcast(
-      id: 2,
-      feedUrl: 'https://podcast.example/2/feed.xml',
-      title: 'Noční vlak',
-    );
-    const ownCover = 'https://podcast.example/1/own.png';
-    const brokenCover = 'https://podcast.example/1/broken.png';
-    const onlyCover = 'https://podcast.example/2/own.png';
-    final episodes = [
-      for (final (id, podcast, cover) in [
-        (1, withCover, ownCover),
-        (2, withCover, brokenCover),
-        (3, withCover, null),
-        (4, withoutCover, onlyCover),
-        (5, withoutCover, null),
-        (6, withCover, withCover.imageUrl),
-      ])
-        Episode(
-          id: id,
-          podcastId: podcast.id,
-          title: 'Díl $id',
-          enclosureUrl: 'https://podcast.example/$id.mp3',
-          imageUrl: cover,
-          publishedAt: now.subtract(Duration(hours: id)),
-        ),
-    ];
-    final app = await UiHarness.open(
-      tester,
-      library: DemoLibrary.withContent((
-        podcasts: {withCover.id: withCover, withoutCover.id: withoutCover},
-        episodes: {for (final episode in episodes) episode.id: episode},
-        states: {},
-        queue: QueueState(episodeIds: const [], updatedAt: now),
-      )),
-    );
-    tester.view
-      ..devicePixelRatio = 2
-      ..physicalSize = const Size(720, 3200);
-    final api = app.services.api;
-    final podcastCover = CoverImage(withCover.imageUrl!);
-    final images = {
-      for (final cover in [
-        podcastCover,
-        EpisodeThumbnail(api, 1, ownCover),
-        EpisodeThumbnail(api, 4, onlyCover),
-      ])
-        cover: await _cacheThumbnail(cover, pixelRatio: 2),
-    };
-    final broken = Completer<ImageInfo>();
-    await _cacheThumbnail(
-      EpisodeThumbnail(api, 2, brokenCover),
-      frame: broken.future,
-      pixelRatio: 2,
-    );
-    bool shows(int id, CoverImage cover) => tester
-        .widget<RawImage>(_inRow('Díl $id', find.byType(RawImage)))
-        .image!
-        .isCloneOf(images[cover]!);
-    ResizeImage firstCover(int id) =>
-        tester.widget<Image>(_inRow('Díl $id', find.byType(Image)).first).image
-            as ResizeImage;
-    try {
-      await app.section(LibrarySection.newEpisodes);
-      broken.completeError(const FormatException('Cover image unavailable'));
-      await tester.pumpAndSettle();
-
-      expect(shows(1, EpisodeThumbnail(api, 1, ownCover)), isTrue);
-      expect(firstCover(1).width, 88);
-      expect(
-        firstCover(1).imageProvider,
-        isA<EpisodeThumbnail>().having((cover) => cover.episodeId, 'id', 1),
+  testWidgets(
+    'lists that mix podcasts show podcast covers and a podcast its episodes\' own',
+    (tester) async {
+      final now = DateTime.now();
+      const withCover = Podcast(
+        id: 1,
+        feedUrl: 'https://podcast.example/1/feed.xml',
+        title: 'Příběhy pod lampou',
+        imageUrl: 'https://podcast.example/1/cover.png',
       );
-      expect(shows(2, podcastCover), isTrue);
-      ui.ColorFilter? filter(int id) => tester
-          .widget<ColorFiltered>(
-            find.ancestor(
-              of: _inRow('Díl $id', find.byType(RawImage)),
-              matching: find.byType(ColorFiltered),
-            ),
-          )
-          .colorFilter;
-      expect(filter(2), coverGrayscale);
-      expect(shows(3, podcastCover), isTrue);
-      expect(shows(4, EpisodeThumbnail(api, 4, onlyCover)), isTrue);
-      expect(filter(4), coverGrayscale);
-      expect(_inRow('Díl 5', find.byType(CoverThumbnail)), findsNothing);
-      expect(_inRow('Díl 5', find.text(withoutCover.title)), findsOneWidget);
-      expect(firstCover(6).imageProvider, isNot(isA<EpisodeThumbnail>()));
-      expect(shows(6, podcastCover), isTrue);
-    } finally {
-      await app.finish();
-    }
-  });
-
-  testWidgets('a list restored on Back loads only the covers it shows', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    const podcast = Podcast(
-      id: 1,
-      feedUrl: 'https://podcast.example/feed.xml',
-      title: 'Noční vlak',
-    );
-    String cover(int id) => 'https://podcast.example/$id.png';
-    final episodes = {
-      for (var id = 1; id <= 40; id++)
-        id: Episode(
-          id: id,
-          podcastId: podcast.id,
-          title: 'Díl $id',
-          enclosureUrl: 'https://podcast.example/$id.mp3',
-          imageUrl: cover(id),
-          publishedAt: now.subtract(Duration(hours: id)),
-        ),
-    };
-    final app = await UiHarness.open(
-      tester,
-      library: DemoLibrary.withContent((
-        podcasts: {podcast.id: podcast},
-        episodes: episodes,
-        states: {},
-        queue: QueueState(episodeIds: const [], updatedAt: now),
-      )),
-    );
-    // Without a cache directory every cover goes straight to the server.
-    const paths = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(paths, (_) async => null);
-    final requested = (app.services.api as DemoApiClient).thumbnailRequests;
-    try {
-      await app.section(LibrarySection.newEpisodes);
-      final list = find.descendant(
-        of: find.byType(EpisodeList),
-        matching: find.byType(Scrollable),
+      const withoutCover = Podcast(
+        id: 2,
+        feedUrl: 'https://podcast.example/2/feed.xml',
+        title: 'Noční vlak',
       );
-      final position = tester.state<ScrollableState>(list.first).position;
-      position.jumpTo(position.maxScrollExtent);
-      await tester.pumpAndSettle();
-      expect(requested, isNot(contains(20)));
+      const ownCover = 'https://podcast.example/1/own.png';
+      const brokenCover = 'https://podcast.example/1/broken.png';
+      const onlyCover = 'https://podcast.example/2/own.png';
+      final episodes = [
+        for (final (id, podcast, cover) in [
+          (1, withCover, ownCover),
+          (2, withCover, brokenCover),
+          (3, withCover, null),
+          (4, withoutCover, onlyCover),
+          (5, withoutCover, null),
+          (6, withCover, withCover.imageUrl),
+        ])
+          Episode(
+            id: id,
+            podcastId: podcast.id,
+            title: 'Díl $id',
+            enclosureUrl: 'https://podcast.example/$id.mp3',
+            imageUrl: cover,
+            publishedAt: now.subtract(Duration(hours: id)),
+          ),
+      ];
+      final app = await UiHarness.open(
+        tester,
+        library: DemoLibrary.withContent((
+          podcasts: {withCover.id: withCover, withoutCover.id: withoutCover},
+          episodes: {for (final episode in episodes) episode.id: episode},
+          states: {},
+          queue: QueueState(episodeIds: const [], updatedAt: now),
+        )),
+      );
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(720, 3200);
+      final api = app.services.api;
+      final podcastCover = CoverImage(withCover.imageUrl!);
+      final images = <(CoverImage, double), ui.Image?>{};
+      for (final (cover, side) in [
+        (podcastCover, 44.0),
+        (podcastCover, 52.0),
+        (EpisodeThumbnail(api, 1, ownCover), 52.0),
+        (EpisodeThumbnail(api, 4, onlyCover), 52.0),
+      ]) {
+        images[(cover, side)] = await _cacheThumbnail(
+          cover,
+          side: side,
+          pixelRatio: 2,
+        );
+      }
+      final broken = Completer<ImageInfo>();
+      await _cacheThumbnail(
+        EpisodeThumbnail(api, 2, brokenCover),
+        frame: broken.future,
+        side: 52,
+        pixelRatio: 2,
+      );
+      bool shows(int id, CoverImage cover, double side) => tester
+          .widget<RawImage>(_inRow('Díl $id', find.byType(RawImage)))
+          .image!
+          .isCloneOf(images[(cover, side)]!);
+      ResizeImage firstCover(int id) =>
+          tester
+                  .widget<Image>(_inRow('Díl $id', find.byType(Image)).first)
+                  .image
+              as ResizeImage;
+      Widget? leading(int id) => tester
+          .widget<EinkRow>(find.widgetWithText(EinkRow, 'Díl $id'))
+          .leading;
+      double titleLeft(int id) =>
+          tester.getTopLeft(_inRow('Díl $id', find.text('Díl $id'))).dx;
+      try {
+        await app.section(LibrarySection.newEpisodes);
+        expect(shows(1, podcastCover, 44), isTrue);
+        expect(firstCover(1).imageProvider, isNot(isA<EpisodeThumbnail>()));
+        expect(leading(1), isNull);
+        expect(_inRow('Díl 4', find.byType(CoverThumbnail)), findsNothing);
+        expect(_inRow('Díl 4', find.text(withoutCover.title)), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Image &&
+                (widget.image as ResizeImage).imageProvider is EpisodeThumbnail,
+          ),
+          findsNothing,
+        );
 
-      await app.row('Díl 40');
-      expect(list, findsNothing);
-      requested.clear();
-      await app.back();
+        await app.section(LibrarySection.podcasts);
+        await app.row(withCover.title);
+        broken.completeError(const FormatException('Cover image unavailable'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Díl 40'), findsOneWidget);
-      expect(requested, contains(40));
-      expect(requested, isNot(contains(20)));
-    } finally {
-      messenger.setMockMethodCallHandler(paths, null);
-      PaintingBinding.instance.imageCache.clear();
-      await app.finish();
-    }
-  });
+        expect(shows(1, EpisodeThumbnail(api, 1, ownCover), 52), isTrue);
+        expect(firstCover(1).width, 104);
+        expect(
+          firstCover(1).imageProvider,
+          isA<EpisodeThumbnail>().having((cover) => cover.episodeId, 'id', 1),
+        );
+        final thumbnail = _inRow('Díl 1', find.byType(RawImage));
+        expect(tester.getTopRight(thumbnail).dx, lessThan(titleLeft(1)));
+        expect(
+          tester.getTopLeft(thumbnail).dy,
+          tester.getTopLeft(_inRow('Díl 1', find.text('Díl 1'))).dy,
+        );
+        expect(_inRow('Díl 1', find.text(withCover.title)), findsNothing);
+        expect(shows(2, podcastCover, 52), isTrue);
+        expect(
+          tester
+              .widget<ColorFiltered>(
+                find.ancestor(
+                  of: _inRow('Díl 2', find.byType(RawImage)),
+                  matching: find.byType(ColorFiltered),
+                ),
+              )
+              .colorFilter,
+          coverGrayscale,
+        );
+        expect(shows(3, podcastCover, 52), isTrue);
+        expect(firstCover(6).imageProvider, isNot(isA<EpisodeThumbnail>()));
+        expect(shows(6, podcastCover, 52), isTrue);
+
+        await app.row('Díl 1');
+        final page = find.byType(EpisodePage);
+        final art = find.descendant(of: page, matching: find.byType(CoverArt));
+        expect(tester.widget<CoverArt>(art).urls, [
+          ownCover,
+          withCover.imageUrl,
+        ]);
+        final title = find.descendant(of: page, matching: find.text('Díl 1'));
+        expect(
+          tester.getBottomLeft(art).dy,
+          lessThanOrEqualTo(tester.getTopLeft(title).dy),
+        );
+        expect(tester.getTopLeft(art).dx, tester.getTopLeft(title).dx);
+
+        await app.back();
+        await app.back();
+        await app.row(withoutCover.title);
+        expect(shows(4, EpisodeThumbnail(api, 4, onlyCover), 52), isTrue);
+        expect(leading(5), isA<CoverThumbnail>());
+        expect(_inRow('Díl 5', find.byType(Image)), findsNothing);
+        expect(titleLeft(5), titleLeft(4));
+
+        await app.row(app.strings.searchThisPodcast);
+        await tester.enterText(find.byType(TextField), 'Díl 5');
+        await tester.pump();
+        expect(find.widgetWithText(EinkRow, 'Díl 4'), findsNothing);
+        expect(leading(5), isA<CoverThumbnail>());
+      } finally {
+        await app.finish();
+      }
+    },
+  );
+
+  testWidgets(
+    'a podcast list restored on Back loads only the covers it shows',
+    (tester) async {
+      final now = DateTime.now();
+      const podcast = Podcast(
+        id: 1,
+        feedUrl: 'https://podcast.example/feed.xml',
+        title: 'Noční vlak',
+      );
+      String cover(int id) => 'https://podcast.example/$id.png';
+      final episodes = {
+        for (var id = 1; id <= 40; id++)
+          id: Episode(
+            id: id,
+            podcastId: podcast.id,
+            title: 'Díl $id',
+            enclosureUrl: 'https://podcast.example/$id.mp3',
+            imageUrl: cover(id),
+            publishedAt: now.subtract(Duration(hours: id)),
+          ),
+      };
+      final app = await UiHarness.open(
+        tester,
+        library: DemoLibrary.withContent((
+          podcasts: {podcast.id: podcast},
+          episodes: episodes,
+          states: {},
+          queue: QueueState(episodeIds: const [], updatedAt: now),
+        )),
+      );
+      // Without a cache directory every cover goes straight to the server.
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(paths, (_) async => null);
+      final requested = (app.services.api as DemoApiClient).thumbnailRequests;
+      try {
+        await app.section(LibrarySection.podcasts);
+        await app.row(podcast.title);
+        final list = find.descendant(
+          of: find.byType(EpisodeList),
+          matching: find.byType(Scrollable),
+        );
+        final position = tester.state<ScrollableState>(list.first).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(requested, isNot(contains(20)));
+
+        await app.row('Díl 40');
+        expect(list, findsNothing);
+        requested.clear();
+        await app.back();
+
+        expect(find.text('Díl 40'), findsOneWidget);
+        expect(requested, contains(40));
+        expect(requested, isNot(contains(20)));
+      } finally {
+        messenger.setMockMethodCallHandler(paths, null);
+        PaintingBinding.instance.imageCache.clear();
+        await app.finish();
+      }
+    },
+  );
 
   testWidgets('a cover already in memory shows in the first frame', (
     tester,
@@ -431,11 +498,12 @@ Finder _inRow(String title, Finder matching) => find.descendant(
 Future<ui.Image?> _cacheThumbnail(
   CoverImage cover, {
   Future<ImageInfo>? frame,
+  double side = 44,
   double pixelRatio = 1,
 }) async {
-  final image = frame == null ? _blackImage(44) : null;
+  final image = frame == null ? _blackImage(side.round()) : null;
   final key = await cover
-      .resized(44, pixelRatio)
+      .resized(side, pixelRatio)
       .obtainKey(ImageConfiguration.empty);
   final cache = PaintingBinding.instance.imageCache;
   cache.putIfAbsent(

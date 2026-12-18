@@ -1303,20 +1303,19 @@ void main() {
         'androidx.media.MediaItem.Extras.COMPLETION_PERCENTAGE': 0.75,
       };
 
+      final podcastCover = Uri.parse('content://covers/podcast-1');
       final queue = await handler.getChildren('queue');
-      expect(queue.map((item) => item.artUri), [
-        Uri.parse('content://covers/1'),
-        Uri.parse('content://covers/2'),
-      ]);
+      expect(queue.map((item) => item.artUri), [podcastCover, podcastCover]);
       expect(queue.map((item) => item.extras), [null, started]);
       final inProgress = await handler.getChildren('in-progress');
+      expect(inProgress.map((item) => item.artUri), everyElement(podcastCover));
       expect(inProgress.map((item) => item.extras), [
         started,
         {'android.media.extra.PLAYBACK_STATUS': 1},
       ]);
       downloads.downloadedEpisodeIds = [2];
       final downloaded = await handler.getChildren('downloaded');
-      expect(downloaded.single.artUri, Uri.parse('content://covers/2'));
+      expect(downloaded.single.artUri, podcastCover);
       expect(downloaded.single.extras, started);
       final episodes = await handler.getChildren('podcast:1');
       expect(episodes.map((item) => item.artUri), [
@@ -1327,7 +1326,7 @@ void main() {
         'android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT': 'Unplayed',
       });
       final podcasts = await handler.getChildren('podcasts');
-      expect(podcasts.single.artUri, Uri.parse('content://covers/podcast-1'));
+      expect(podcasts.single.artUri, podcastCover);
 
       library.change(
         2,

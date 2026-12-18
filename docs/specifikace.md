@@ -121,8 +121,9 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Oznámení a zamykací obrazovka s ovládáním (posuvník: O10).
 - Sluchátka a Bluetooth: pauza, pokračování, „další“ a „předchozí“ (O9).
 - Android Auto: Rozposlouchané (v autě se vejde jen „Rozehrané“), Fronta, Stažené a Podcasty
-  s díly, skoky zpět a vpřed. Seznamy ukazují obálky, které už telefon má uložené, a u rozehraných
-  dílů průběh; podcasty jsou mřížka obálek. Podcast v autě ukazuje na rozdíl od telefonu jen díly,
+  s díly, skoky zpět a vpřed. Seznamy ukazují obálky, které už telefon má uložené (Rozposlouchané,
+  Fronta a Stažené obálku podcastu, podcast vlastní obrázky svých dílů), a u rozehraných dílů
+  průběh; podcasty jsou mřížka obálek. Podcast v autě ukazuje na rozdíl od telefonu jen díly,
   které nejsou přehrané ani vyřazené: nejvýš 100 nejnovějších pod nadpisem „Nepřehrané“. Dokud je
   telefon připojený k autu, tlačítko Stop chybí v autě i v oznámení telefonu, protože v autě
   vypadá jako prázdný čtverec a ukončí celé přehrávání. Funguje i se zavřenou aplikací.
@@ -274,7 +275,7 @@ API (náčrt, JSON):
 | `GET /api/podcasts` | odběry a stav feedů |
 | `GET /api/podcasts/{id}/episodes` | díly podcastu, s `ETag` |
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
-| `GET /api/episodes/{id}/thumbnail` | malý náhled vlastního obrázku dílu pro seznamy |
+| `GET /api/episodes/{id}/thumbnail` | malý náhled vlastního obrázku dílu pro seznam dílů podcastu |
 | `POST /api/podcasts`, `DELETE /api/podcasts/{id}` | přidat a zrušit odběr (díly i stav zůstanou) |
 | `PUT /api/podcasts/{id}/feed` | změnit adresu feedu (díly i stav zůstanou) |
 | `POST /api/podcasts/{id}/refresh` | obnovit jeden odebíraný podcast a počkat na konec pokusu |
@@ -304,10 +305,13 @@ API (náčrt, JSON):
 - Žádné animace, přechody obrazovek ani vlnky po dotyku.
 - Nevybrané položky dolní lišty tmavé (PinePods je má světle šedé), ikony černé, karty a pole
   s obrysem místo stínu.
-- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Díl ukazuje v přehrávači a v seznamech,
-  které míchají podcasty, svůj vlastní obrázek z feedu, a když ho nemá nebo se nenačte, obrázek
-  podcastu. Do seznamů dává server jen malý čtvercový náhled (nejvýš 128 px), celý obrázek dílu se
-  stáhne až pro přehrávač, stažený díl nebo detail dílu na počítači.
+- Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Seznamy, které míchají podcasty,
+  ukazují u dílu obálku podcastu, aby bylo hned vidět, odkud díl je. Seznam dílů jednoho podcastu
+  ukazuje u každého dílu malý čtvercový náhled jeho vlastního obrázku z feedu (nejvýš 128 px, dělá ho
+  server); díl bez vlastního obrázku nebo s obrázkem, který se nenačte, má obálku podcastu, a když
+  vlastní obrázek nemá žádný díl podcastu, zůstane seznam bez obrázků. Přehrávač a detail dílu
+  ukazují celý vlastní obrázek dílu, jinak obálku podcastu; celý obrázek se stáhne až pro přehrávač,
+  detail dílu nebo stažený díl.
 - Velké dotykové plochy, text u ikon, kde ikona sama nestačí.
 - Rozvržení už od šířky 250 logických bodů (HiBreak).
 - Čas přehrávání se obnovuje jen občas (O15), aby se displej zbytečně nepřekresloval.

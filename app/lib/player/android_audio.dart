@@ -143,17 +143,22 @@ class EpisodeAudioHandler extends BaseAudioHandler {
     playable: false,
   );
 
-  Future<List<MediaItem>> _listItems(Iterable<Episode> episodes) =>
-      Future.wait(episodes.map(_listItem));
+  // Lists that mix podcasts show the podcast's cover, which tells their
+  // episodes apart better than the episodes' own images.
+  Future<List<MediaItem>> _listItems(
+    Iterable<Episode> episodes, {
+    bool episodeCovers = false,
+  }) =>
+      Future.wait(episodes.map((episode) => _listItem(episode, episodeCovers)));
 
-  Future<MediaItem> _listItem(Episode episode) async {
+  Future<MediaItem> _listItem(Episode episode, bool episodeCover) async {
     final podcast = _library.podcast(episode.podcastId);
     final state = _library.stateOf(episode.id);
     final duration = episodeDuration(episode, state);
     return _item(
       episode,
       duration: duration,
-      artUri: await _listArtwork?.call(episode, podcast),
+      artUri: await _listArtwork?.call(episodeCover ? episode : null, podcast),
       extras: state.isInProgress
           ? {
               _completionStatus: _partiallyPlayed,
@@ -215,6 +220,7 @@ class EpisodeAudioHandler extends BaseAudioHandler {
           .episodesOf(id)
           .where((episode) => _player._isUnfinished(episode.id))
           .take(100),
+      episodeCovers: true,
     );
     return [
       for (final item in items)

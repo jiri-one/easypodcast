@@ -388,26 +388,39 @@ class PlayerPage extends StatelessWidget {
 }
 
 class CoverHeading extends StatelessWidget {
-  const CoverHeading({super.key, required this.urls, required this.child});
+  const CoverHeading({
+    super.key,
+    required this.urls,
+    required this.child,
+    this.above = false,
+  });
 
   final List<String> urls;
   final Widget child;
+  final bool above;
 
   @override
-  Widget build(BuildContext context) => urls.isEmpty
-      ? child
-      : Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 16,
-          children: [
-            SizedBox.square(
-              dimension: MediaQuery.textScalerOf(context)
-                  .scale(einkBodyFontSize * 6),
-              child: CoverArt(urls: urls),
-            ),
-            Expanded(child: child),
-          ],
-        );
+  Widget build(BuildContext context) {
+    if (urls.isEmpty) return child;
+    final cover = SizedBox.square(
+      dimension: MediaQuery.textScalerOf(context).scale(einkBodyFontSize * 6),
+      child: CoverArt(urls: urls),
+    );
+    return above
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [cover, child],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              cover,
+              Expanded(child: child),
+            ],
+          );
+  }
 }
 
 class CoverArt extends StatelessWidget {
