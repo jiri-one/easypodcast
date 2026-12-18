@@ -413,7 +413,7 @@ Future<void> _cacheCover(Size window) async {
     ..maximumSize = maximumSize + keys.length
     ..maximumSizeBytes = maximumSizeBytes + keys.length * 192 * 192 * 4;
   for (final key in keys) {
-    cache.putIfAbsent(key, () => completer);
+    _register(key, completer);
   }
   addTearDown(() {
     for (final key in keys) {
@@ -446,18 +446,25 @@ Future<ui.Image?> _cacheImage(
 ) async {
   final image = frame == null ? blackImage(side) : null;
   final key = await provider.obtainKey(ImageConfiguration.empty);
-  final cache = PaintingBinding.instance.imageCache;
-  cache.putIfAbsent(
+  _register(
     key,
-    () => OneFrameImageStreamCompleter(
+    OneFrameImageStreamCompleter(
       frame ?? Future.value(ImageInfo(image: image!.clone())),
     ),
   );
   addTearDown(() {
-    cache.evict(key);
+    PaintingBinding.instance.imageCache.evict(key);
     image?.dispose();
   });
   return image;
+}
+
+// An earlier test's load never finishes once its fake clock stops, yet the
+// cache would hand it out instead.
+void _register(Object key, ImageStreamCompleter completer) {
+  PaintingBinding.instance.imageCache
+    ..evict(key)
+    ..putIfAbsent(key, () => completer);
 }
 
 Finder get enlargedCover =>
