@@ -409,6 +409,39 @@ Future<void> _cacheCover(int largest) async {
   });
 }
 
+Future<ui.Image?> cacheThumbnail(
+  CoverImage cover, {
+  Future<ImageInfo>? frame,
+  double side = 44,
+  double pixelRatio = 1,
+}) async {
+  final image = frame == null ? blackImage(side.round()) : null;
+  final key = await cover
+      .resized(side, pixelRatio)
+      .obtainKey(ImageConfiguration.empty);
+  final cache = PaintingBinding.instance.imageCache;
+  cache.putIfAbsent(
+    key,
+    () => OneFrameImageStreamCompleter(
+      frame ?? Future.value(ImageInfo(image: image!.clone())),
+    ),
+  );
+  addTearDown(() {
+    cache.evict(key);
+    image?.dispose();
+  });
+  return image;
+}
+
+ui.Image blackImage(int side) {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(Colors.black, BlendMode.src);
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(side, side);
+  picture.dispose();
+  return image;
+}
+
 typedef VisitScreen = Future<void> Function(String name);
 
 Future<void> tourPhone(UiHarness app, VisitScreen visit) async {

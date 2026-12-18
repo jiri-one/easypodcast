@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
@@ -446,78 +445,65 @@ class CoverHeading extends StatelessWidget {
             // A cover that failed to load leaves nothing to enlarge.
             hitTestBehavior: HitTestBehavior.deferToChild,
             child: GestureDetector(
-              onTap: () => showEinkDialog<void>(
-                context: context,
-                builder: (context) => _CoverZoom(urls),
-              ),
+              onTap: () => unawaited(_enlarge(context)),
               child: art,
             ),
           ),
         );
-}
 
-class _CoverZoom extends StatefulWidget {
-  const _CoverZoom(this.urls);
-
-  final List<String> urls;
-
-  @override
-  State<_CoverZoom> createState() => _CoverZoomState();
-}
-
-class _CoverZoomState extends State<_CoverZoom> {
-  // The second click of a double click would otherwise close it at once.
-  final _arming = Timer(doubleTapGuard, () {});
-
-  @override
-  void dispose() {
-    _arming.cancel();
-    super.dispose();
-  }
-
-  void _close() => unawaited(Navigator.maybePop(context));
-
-  @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
-    child: Focus(
-      autofocus: true,
-      child: Semantics(
-        button: true,
-        label: context.strings.close,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.zoomOut,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (!_arming.isActive) _close();
-            },
-            child: ColoredBox(
-              color: Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Center(child: CoverArt.whole(urls: widget.urls)),
+  Future<void> _enlarge(BuildContext context) async {
+    // The second click of a double click would otherwise close it at once.
+    final arming = Timer(doubleTapGuard, () {});
+    final shown = <ImageProvider>{};
+    try {
+      await showEinkDialog<void>(
+        context: context,
+        builder: (context) => Semantics(
+          button: true,
+          label: context.strings.close,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.zoomOut,
+            child: GestureDetector(
+              onTap: () {
+                if (!arming.isActive) Navigator.pop(context);
+              },
+              child: ColoredBox(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: CoverArt.whole(urls: urls, onImage: shown.add),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
+    } finally {
+      arming.cancel();
+      // A window-sized decode would otherwise stay in the image cache.
+      for (final image in shown) {
+        unawaited(image.evict());
+      }
+    }
+  }
 }
 
 class CoverArt extends StatelessWidget {
   const CoverArt({super.key, required this.urls, this.bottomGap = 0})
-    : whole = false;
+    : whole = false,
+      onImage = null;
 
-  // An enlarged cover shows all of the image and never blurs a small one.
-  const CoverArt.whole({super.key, required this.urls})
+  // Never past its own pixels, so a small image does not blur.
+  const CoverArt.whole({super.key, required this.urls, this.onImage})
     : bottomGap = 0,
       whole = true;
 
   final List<String> urls;
   final double bottomGap;
   final bool whole;
+  final ValueChanged<ImageProvider>? onImage;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -525,29 +511,36 @@ class CoverArt extends StatelessWidget {
       final side = math.min(bounds.maxWidth, bounds.maxHeight - bottomGap);
       if (side < 1) return const SizedBox.shrink();
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-      Widget cover(int index) => Image(
-        image: CoverImage(
+      Widget cover(int index) {
+        final image = CoverImage(
           urls[index],
-          scale: whole ? pixelRatio : 1,
-        ).resized(side, pixelRatio),
-        width: whole ? null : side,
-        height: whole ? null : side,
-        fit: whole ? null : BoxFit.cover,
-        excludeFromSemantics: true,
-        frameBuilder: (context, child, frame, synchronous) => Padding(
-          padding: EdgeInsets.only(bottom: bottomGap),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: const BoxDecoration(
-              border: Border.fromBorderSide(BorderSide()),
-            ),
-            child: ColorFiltered(colorFilter: coverGrayscale, child: child),
-          ),
-        ),
-        errorBuilder: (context, error, stack) => index + 1 < urls.length
-            ? cover(index + 1)
-            : const SizedBox.shrink(),
-      );
+          scale: pixelRatio,
+        ).resized(side, pixelRatio);
+        return Image(
+          image: image,
+          width: whole ? null : side,
+          height: whole ? null : side,
+          fit: whole ? null : BoxFit.cover,
+          excludeFromSemantics: true,
+          frameBuilder: (context, child, frame, synchronous) {
+            if (frame != null) onImage?.call(image);
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottomGap),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: const BoxDecoration(
+                  border: Border.fromBorderSide(BorderSide()),
+                ),
+                child: ColorFiltered(colorFilter: coverGrayscale, child: child),
+              ),
+            );
+          },
+          errorBuilder: (context, error, stack) => index + 1 < urls.length
+              ? cover(index + 1)
+              : const SizedBox.shrink(),
+        );
+      }
+
       return cover(0);
     },
   );

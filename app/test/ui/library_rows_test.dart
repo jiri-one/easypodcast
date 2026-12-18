@@ -281,14 +281,14 @@ void main() {
         (EpisodeThumbnail(api, 1, ownCover), 52.0),
         (EpisodeThumbnail(api, 4, onlyCover), 52.0),
       ]) {
-        images[(cover, side)] = await _cacheThumbnail(
+        images[(cover, side)] = await cacheThumbnail(
           cover,
           side: side,
           pixelRatio: 2,
         );
       }
       final broken = Completer<ImageInfo>();
-      await _cacheThumbnail(
+      await cacheThumbnail(
         EpisodeThumbnail(api, 2, brokenCover),
         frame: broken.future,
         side: 52,
@@ -505,15 +505,15 @@ void main() {
       const ownCover = 'https://podcast.example/1/own.png';
       const brokenCover = 'https://podcast.example/1/broken.png';
       const lostCover = 'https://podcast.example/2/own.png';
-      final own = await _cacheThumbnail(const CoverImage(ownCover), side: side);
+      final own = await cacheThumbnail(const CoverImage(ownCover), side: side);
       final broken = Completer<ImageInfo>();
-      await _cacheThumbnail(
+      await cacheThumbnail(
         const CoverImage(brokenCover),
         frame: broken.future,
         side: side,
       );
       final lost = Completer<ImageInfo>();
-      await _cacheThumbnail(
+      await cacheThumbnail(
         const CoverImage(lostCover),
         frame: lost.future,
         side: side,
@@ -662,7 +662,7 @@ void main() {
     tester,
   ) async {
     const cover = CoverImage('https://podcast.example/warm.png');
-    final image = await _cacheThumbnail(cover);
+    final image = await cacheThumbnail(cover);
     await tester.pumpWidget(
       const MediaQuery(
         data: MediaQueryData(),
@@ -680,7 +680,7 @@ void main() {
   ) async {
     const url = 'https://podcast.example/loading.png';
     final frame = Completer<ImageInfo>();
-    await _cacheThumbnail(const CoverImage(url), frame: frame.future);
+    await cacheThumbnail(const CoverImage(url), frame: frame.future);
 
     final app = await UiHarness.open(
       tester,
@@ -693,7 +693,7 @@ void main() {
       final left = tester.getTopLeft(name).dx;
       expect(tester.widget<RawImage>(cover).image, isNull);
 
-      frame.complete(ImageInfo(image: _blackImage(52)));
+      frame.complete(ImageInfo(image: blackImage(52)));
 
       await tester.pumpAndSettle();
       expect(tester.widget<RawImage>(cover).image, isNotNull);
@@ -708,36 +708,3 @@ Finder _inRow(String title, Finder matching) => find.descendant(
   of: find.widgetWithText(EinkRow, title),
   matching: matching,
 );
-
-Future<ui.Image?> _cacheThumbnail(
-  CoverImage cover, {
-  Future<ImageInfo>? frame,
-  double side = 44,
-  double pixelRatio = 1,
-}) async {
-  final image = frame == null ? _blackImage(side.round()) : null;
-  final key = await cover
-      .resized(side, pixelRatio)
-      .obtainKey(ImageConfiguration.empty);
-  final cache = PaintingBinding.instance.imageCache;
-  cache.putIfAbsent(
-    key,
-    () => OneFrameImageStreamCompleter(
-      frame ?? Future.value(ImageInfo(image: image!.clone())),
-    ),
-  );
-  addTearDown(() {
-    cache.evict(key);
-    image?.dispose();
-  });
-  return image;
-}
-
-ui.Image _blackImage(int side) {
-  final recorder = ui.PictureRecorder();
-  Canvas(recorder).drawColor(Colors.black, BlendMode.src);
-  final picture = recorder.endRecording();
-  final image = picture.toImageSync(side, side);
-  picture.dispose();
-  return image;
-}

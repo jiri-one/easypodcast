@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
 import 'package:easypodcast/core/models.dart';
@@ -12,6 +11,7 @@ import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/playback_position.dart';
 import 'package:easypodcast/ui/player_views.dart';
 import 'package:easypodcast/ui/theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -191,9 +191,10 @@ void main() {
     ('wide', dasungSize, 820),
     ('narrow', paperlikeSize, 745),
   ]) {
-    testWidgets('a click enlarges the $window PC cover to its own pixels until '
-        'a later click or Esc', (tester) async {
-      final semantics = tester.ensureSemantics();
+    testWidgets('a click enlarges the $window PC cover to its own pixels; the '
+        'second click of a double click leaves it and Esc closes it', (
+      tester,
+    ) async {
       final app = await UiHarness.open(
         tester,
         size: size,
@@ -205,8 +206,6 @@ void main() {
       final zoomed = find.byWidgetPredicate(
         (widget) => widget is CoverArt && widget.whole,
       );
-      MouseCursor cursor() =>
-          RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1)!;
       try {
         await app.openEpisode(101);
         final cover = find.descendant(
@@ -216,7 +215,7 @@ void main() {
         expect(find.bySemanticsLabel(app.strings.enlargeCover), findsOne);
         await mouse.moveTo(tester.getCenter(cover));
         await tester.pump();
-        expect(cursor(), SystemMouseCursors.zoomIn);
+        expect(_cursor(), SystemMouseCursors.zoomIn);
 
         await tester.tap(cover);
         await tester.pump();
@@ -228,23 +227,9 @@ void main() {
         );
         expect(tester.getSize(image), const Size.square(192));
         expect(tester.getCenter(image), size.center(Offset.zero));
-        expect(cursor(), SystemMouseCursors.zoomOut);
+        expect(_cursor(), SystemMouseCursors.zoomOut);
+        expect(find.bySemanticsLabel(app.strings.close), findsOne);
         await tester.tapAt(tester.getCenter(cover));
-        await tester.pump();
-        expect(zoomed, findsOne);
-        await tester.pump(doubleTapGuard);
-        await tester.tapAt(Offset(size.width / 2, 12));
-        await tester.pump();
-        expect(zoomed, findsNothing);
-
-        await tester.tap(cover);
-        await tester.pump();
-        await tester.pump(doubleTapGuard);
-        await tester.tap(image);
-        await tester.pump();
-        expect(zoomed, findsNothing);
-
-        await tester.tap(cover);
         await tester.pump();
         expect(zoomed, findsOne);
         await app.press(LogicalKeyboardKey.escape);
@@ -253,68 +238,104 @@ void main() {
       } finally {
         await mouse.removePointer();
         await app.finish();
-        semantics.dispose();
       }
     });
   }
 
+  testWidgets('a later click closes an enlarged PC cover and frees its large '
+      'image; a cover that failed to load is not enlarged', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() {
+      tester.view.reset();
+      debugDefaultTargetPlatformOverride = null;
+    });
+    const cover = CoverImage('https://podcast.example/enlarged.png');
+    const broken = CoverImage('https://podcast.example/broken.png');
+    final failure = Completer<ImageInfo>();
+    await cacheThumbnail(cover, side: 96);
+    await cacheThumbnail(cover, side: 552);
+    await cacheThumbnail(broken, side: 96, frame: failure.future);
+    final cache = PaintingBinding.instance.imageCache;
+    Future<bool> cached(double side) async => cache.containsKey(
+      await cover.resized(side, 1).obtainKey(ImageConfiguration.empty),
+    );
+    final zoomed = find.byWidgetPredicate(
+      (widget) => widget is CoverArt && widget.whole,
+    );
+    Future<void> show(CoverImage image) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Material(
+          child: CoverHeading(urls: [image.url], child: const SizedBox()),
+        ),
+      ),
+    );
+
+    await show(cover);
+    await tester.tap(find.byType(CoverArt));
+    await tester.pump();
+    await tester.pump(doubleTapGuard);
+    await tester.tapAt(const Offset(400, 12));
+    await tester.pump();
+    expect(zoomed, findsNothing);
+    expect(await cached(552), isFalse);
+    expect(await cached(96), isTrue);
+
+    await show(broken);
+    failure.completeError(const FormatException('Cover image unavailable'));
+    await tester.pump();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.byType(CoverArt)));
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    expect(_cursor(), isNot(SystemMouseCursors.zoomIn));
+    await tester.tap(find.byType(CoverArt), warnIfMissed: false);
+    await tester.pump();
+    expect(zoomed, findsNothing);
+  });
+
   testWidgets('a phone cover is not enlarged', (tester) async {
-    final semantics = tester.ensureSemantics();
     final app = await UiHarness.open(
       tester,
       size: const Size(392, 785),
       playerCover: true,
     );
+    final cover = find.byType(CoverArt);
     try {
       await app.openEpisode(101);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(EpisodePage),
-          matching: find.byType(CoverArt),
-        ),
-      );
+      await tester.tap(cover);
       await tester.pump();
-      expect(find.byType(CoverArt), findsOne);
+      expect(cover, findsOne);
       expect(find.bySemanticsLabel(app.strings.enlargeCover), findsNothing);
     } finally {
       await app.finish();
-      semantics.dispose();
     }
   });
 
-  testWidgets('an enlarged cover fills its room from a large image and shows '
-      'a small one at its own pixels on a denser screen', (tester) async {
+  testWidgets('an enlarged cover on a denser screen shows a small image at its '
+      'own pixels', (tester) async {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.resetDevicePixelRatio);
-    const url = 'https://podcast.example/enlarged.png';
-    final key = await ResizeImage(
-      const CoverImage(url, scale: 2),
-      width: 800,
-      height: 800,
-      policy: ResizeImagePolicy.fit,
-    ).obtainKey(ImageConfiguration.empty);
-    // A large image decodes at the 800 pixels the room asks for.
-    for (final (pixels, shown) in const [(800, 400.0), (192, 96.0)]) {
-      final cache = PaintingBinding.instance.imageCache;
-      cache.putIfAbsent(
-        key,
-        () => OneFrameImageStreamCompleter(
-          Future.value(ImageInfo(image: _squareImage(pixels), scale: 2)),
+    const cover = CoverImage('https://podcast.example/small.png', scale: 2);
+    await cacheThumbnail(
+      cover,
+      side: 400,
+      pixelRatio: 2,
+      frame: Future.value(ImageInfo(image: blackImage(192), scale: 2)),
+    );
+    await tester.pumpWidget(
+      Center(
+        child: SizedBox.square(
+          dimension: 400,
+          child: Center(child: CoverArt.whole(urls: [cover.url])),
         ),
-      );
-      await tester.pumpWidget(
-        const Center(
-          child: SizedBox.square(
-            dimension: 400,
-            child: Center(child: CoverArt.whole(urls: [url])),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(tester.getSize(find.byType(RawImage)), Size.square(shown));
-      await tester.pumpWidget(const SizedBox.shrink());
-      cache.evict(key);
-    }
+      ),
+    );
+    await tester.pump();
+    expect(tester.getSize(find.byType(RawImage)), const Size.square(96));
   });
 
   testWidgets('Settings show and hide the phone speed and sleep controls', (
@@ -979,13 +1000,5 @@ class _PositionLibrary extends DemoLibrary {
   }
 }
 
-ui.Image _squareImage(int pixels) {
-  final recorder = ui.PictureRecorder();
-  Canvas(recorder).drawPaint(Paint()..color = const Color(0xff383838));
-  final picture = recorder.endRecording();
-  try {
-    return picture.toImageSync(pixels, pixels);
-  } finally {
-    picture.dispose();
-  }
-}
+MouseCursor _cursor() =>
+    RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1)!;
