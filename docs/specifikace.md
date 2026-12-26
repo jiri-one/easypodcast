@@ -44,7 +44,7 @@ Hotovo je, když:
 | Auto | Android Auto z telefonu (O5) | procházení, přehrávání, skoky |
 | Sluchátka | Galaxy Buds 2 | pauza, pokračování, „další“, „předchozí“ |
 | PC | Manjaro, niri (Wayland), písmo z GTK (Liberation Sans 18, bez vyhlazování) | občas |
-| Server | Odroid M1S (ARM64): rootless Podman a Quadlet, sdílený PostgreSQL, Caddy, Cloudflare Tunnel, Gatus, noční záloha | – |
+| Server | Odroid M1S (ARM64): rootless Podman a Quadlet, sdílený PostgreSQL, Caddy, Cloudflare Tunnel, stránka stavu, noční záloha | – |
 
 Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžaduje vývojářskou volbu
 „Neznámé zdroje“.
@@ -255,7 +255,7 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
   změní jen adresa souboru, server ji přepíše. Díly, které z feedu zmizí, server nemaže.
 - U každého feedu je v aplikaci vidět čas posledního úspěšného stažení a poslední chyba.
 - Kód pro import z PinePods lze převzít z Pocket Podcasts (MIT).
-- `/health` pro Gatus.
+- `/health` pro stránku stavu M1S.
 - Adresa: `easypodcast.jiri.one` (O2). Přístup z domácí sítě: O20.
 
 Datový model (náčrt):
@@ -288,7 +288,7 @@ API (náčrt, JSON):
 | `POST /api/refresh` | spustit ruční obnovení všech odběrů nebo se připojit k probíhajícímu, vrátit jeho stav |
 | `GET /api/refresh` | stav ručního obnovení všech odběrů (`running`, `done`, `total`) |
 | `GET` a `POST /api/opml` | export a import |
-| `GET /health` | pro Gatus |
+| `GET /health` | pro stránku stavu M1S |
 
 ## 8. Klient
 
@@ -361,7 +361,7 @@ položky s krátkými popisky, pátá už těžko (O7).
 | Etapa | Obsah | Hotovo, když |
 |---|---|---|
 | E0 | specifikace, název (O1), repozitář (O3), projekt v `~/dev` a v T3 | specifikace je schválená |
-| E1 | server na `easypodcast.jiri.one`, import z PinePods, nasazení vedle PinePods, záloha, Gatus | server drží stejné odběry a stav jako PinePods |
+| E1 | server na `easypodcast.jiri.one`, import z PinePods, nasazení vedle PinePods, záloha, hlídání | server drží stejné odběry a stav jako PinePods |
 | E2 | Android: přihlášení, rozposlouchané, podcasty, díly, vyřazení, streamování, stahování, oznámení, sluchátka, synchronizace | projdou scénáře 1, 3, 4 a 7 až 11 mezi HiBreakem a Palmou |
 | E3 | Android: fronta, Android Auto, poslední import z PinePods | projdou scénáře 2 a 5 a dva týdny poslechu proběhnou bez PinePods |
 | E4 | Linux (případně web) | projde scénář 6 a díl dohraný v autě (scénář 2) je přehraný i na PC |
