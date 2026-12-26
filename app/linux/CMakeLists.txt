@@ -64,9 +64,9 @@ if(BUILD_TESTING)
   target_link_libraries(desktop_font_test PRIVATE flutter)
   add_test(NAME desktop_font COMMAND desktop_font_test)
   add_test(NAME unwinder_order
-    COMMAND ${CMAKE_READELF} --dynamic $<TARGET_FILE:${BINARY_NAME}>)
+    COMMAND readelf --dynamic $<TARGET_FILE:${BINARY_NAME}>)
   set_tests_properties(unwinder_order PROPERTIES
-    PASS_REGULAR_EXPRESSION "libgcc_s.*libflutter_linux_gtk")
+    PASS_REGULAR_EXPRESSION "\\[libgcc_s.*\\[libflutter_linux_gtk")
 endif()
 
 # Run the Flutter tool portions of the build. This must not be removed.

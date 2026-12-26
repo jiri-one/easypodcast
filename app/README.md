@@ -60,7 +60,7 @@ flutter analyze
 flutter test
 ```
 
-On Linux, after `flutter build linux --release`, run the native desktop font parser test:
+On Linux, after `flutter build linux --release`, run the native tests:
 
 ```sh
 cmake -S linux -B build/linux/x64/release -DBUILD_TESTING=ON
