@@ -331,7 +331,7 @@ flutter test
 
 The Flutter suite includes MCP tool, journal, read-only session, and library parity tests. CI also compiles the stdio server to check that its imports work without Flutter.
 
-On Linux, after building with `flutter build linux --release`, you can also run the native desktop font parser test:
+On Linux, after building with `flutter build linux --release`, you can also run the native tests:
 
 ```sh
 cd app
