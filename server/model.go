@@ -90,7 +90,6 @@ type stateChange struct {
 	Episodes         []episodeState `json:"episodes"`
 	Queue            *queue         `json:"queue"`
 	expectedServerID *string
-	queueOnlyIfEmpty bool
 }
 
 type stateRevision struct {
@@ -105,9 +104,8 @@ type stateSnapshot struct {
 
 type stateResult struct {
 	stateChange
-	ServerID            string  `json:"server_id"`
-	Unknown             []int64 `json:"unknown"`
-	Future              []any   `json:"future"`
-	changed             bool
-	queueEntriesWritten int
+	ServerID string  `json:"server_id"`
+	Unknown  []int64 `json:"unknown"`
+	Future   []any   `json:"future"`
+	changed  bool
 }

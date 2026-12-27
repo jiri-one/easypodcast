@@ -1,27 +1,26 @@
 # EasyPodcast: koncept specifikace
 
-Koncept z 26. 11. 2026. Vychází ze zkušeností s goPodderem, AntennaPodem, Kasts,
-Audiobookshelfem a PinePods a z rešerše alternativ z 25. 11. Technické rozhraní pro vývoj popisuje
+Koncept z 26. 11. 2026. Vychází ze zkušeností s goPodderem, AntennaPodem, Kasts
+a Audiobookshelfem a z rešerše hotových řešení z 25. 11. Technické rozhraní pro vývoj popisuje
 `docs/architecture.md`. Místa, o kterých je ještě potřeba rozhodnout, odkazují na otevřené otázky
 na konci (O5, O7 až O12 a O15 až O21). Otázky O1 až O4, O6, O13 a O14 jsou rozhodnuté.
 
 Úpravy z 26. 11.: podle prvních poznámek jednodušší synchronizace s jediným časem ze zařízení,
 rozposlouchané díly odděleně od fronty a vyřazení dílu („už nechci poslouchat“). Po revizi
 upřesněná pravidla synchronizace a fronty, délka dílu z přehrávače ve stavu dílu, hromadné
-vyřazení podle stavu dílu a fronty, opakovatelný import z PinePods, scénář 11 a rozhodnuté otázky
-O1 až O4 a O6.
+vyřazení podle stavu dílu a fronty, scénář 11 a rozhodnuté otázky O1 až O4 a O6.
 
 ## 1. Cíl
 
 EasyPodcast je malý vlastní systém na poslech podcastů pro jednoho posluchače: server v Go na M1S
-a klient ve Flutteru pro Android a Linux. Nahradí PinePods i goPodder. Umí méně než ony, ale co
-umí, funguje spolehlivě.
+a klient ve Flutteru pro Android a Linux. Nahradil dřívější podcastové servery. Umí méně než ony,
+ale co umí, funguje spolehlivě.
 
 Hotovo je, když:
 
 - poslech lze předávat mezi HiBreakem, Palmou, autem a PC bez ztráty pozice a bez skoků zpět;
 - všechno se dobře čte a ovládá na e-inku;
-- dva týdny každodenního poslechu proběhnou bez PinePods.
+- dva týdny každodenního poslechu proběhnou jen s EasyPodcastem.
 
 ## 2. Proč ne hotové řešení
 
@@ -30,10 +29,8 @@ Hotovo je, když:
   pozic pro díly, které telefon ještě nezná. Kasts označí díl za přehraný, když feed neuvádí
   délku. K listopadu 2026 není opravená žádná z těch chyb.
 - **Audiobookshelf:** přehraje jen díly stažené na server a jeho autor odmítl přidat streamování.
-- **PinePods:** přeplácané rozhraní, na e-inku špatně čitelné. Verze 0.9.2 drží nejvzdálenější
-  pozici, takže přetočení zpět se nepřenese. Jediný autor přidává inbox, štítky a AI.
-- **Rešerše z 25. 11.** nic lepšího nenašla (`.ai/research/reports/Alternativy k PinePods.md`
-  v m1s-hosting).
+- **Ostatní servery s vlastní aplikací** prošla rešerše z 25. 11. a žádný nevyhověl: rozhraní se
+  na e-inku špatně čte, nebo se mezi zařízeními nepřenese přetočení zpět.
 
 ## 3. Zařízení a prostředí
 
@@ -56,10 +53,7 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
 - Nový podcast se přidá hledáním podle názvu v adresářích podcastů nebo vložením adresy
   feedu. Podcasty, které už jsou v odběrech, jsou ve výsledcích označené a klepnutí je rovnou
   otevře. U ostatních se klepnutí nejdřív potvrdí, pak se podcast přidá a otevře (O14).
-- Import a export OPML. Import z PinePods: odběry, fronta, pozice a přehrané díly i s časy. Import
-  lze spouštět opakovaně až do přechodu z PinePods. U každého dílu platí novější stav. Frontu
-  import převezme, jen pokud je fronta v EasyPodcastu prázdná. Díly, které už ve feedu nejsou,
-  import založí, aby zůstala historie i počty přehraných dílů.
+- Import a export OPML.
 - Feedy čte jen server, aplikace ne. Server je stahuje každou hodinu, podmíněně přes `ETag`
   a `Last-Modified`, po chybách s delší prodlevou. Na stránce podcastu potažení seznamu dolů
   nebo ikona ⟳ obnoví jen tento podcast. Nové díly (potažením nebo ikonou ⟳) a záhlaví okna
@@ -166,8 +160,7 @@ Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžad
   podcast, Ctrl+, otevře nastavení, F10 nabídku širokého okna, F1 nebo Ctrl+? přehled kláves a
   Ctrl+Q aplikaci ukončí. Při psaní do pole fungují jen Esc, F1, F5, F10, zkratky s Ctrl a Alt+1
   až Alt+4; šipka dolů z hledání přejde do výsledků. Popisky tlačítek ukazují jejich klávesy.
-- Aplikace po spuštění zůstane přihlášená (desktopová verze PinePods se vracela na přihlašovací
-  obrazovku, #934).
+- Aplikace po spuštění zůstane přihlášená.
 - Webová verze: O16.
 
 ### 4.4 MCP pro vlastní agenty
@@ -207,12 +200,12 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
    když se stav odešle později. Co nelze odeslat (zařízení je bez sítě, server neodpovídá nebo hlásí
    chybu), si zařízení pamatuje, u každého dílu jen poslední stav, a zkouší to znovu: s rostoucí
    prodlevou, dokud proces aplikace běží, i na pozadí, a navíc při každém spuštění aplikace, návratu
-   do popředí, přechodu na pozadí a zavření. U PinePods se automatická pauza neuložila (#1050)
-   a Palma 22. 11. odeslala večerní pozici až ráno.
+   do popředí, přechodu na pozadí a zavření. AntennaPod na Palmě 22. 11. odeslal večerní pozici až
+   ráno.
 3. **Server stav přijme, jen když je novější** než ten uložený. Rozhoduje čas změny ze zařízení,
    ne pořadí doručení, takže pozdě odeslaný poslech bez sítě nepřepíše novější poslech z jiného
-   zařízení. Přetočení zpět je obyčejný novější stav a projde všude (PinePods 0.9.2 ho
-   nepřenese). Hodiny zařízení se seřizují ze sítě, víc není potřeba.
+   zařízení. Přetočení zpět je obyčejný novější stav a projde všude. Hodiny zařízení se
+   seřizují ze sítě, víc není potřeba.
 4. **Před spuštěním přehrávání** a před pokračováním nebo posunem dílu, který je déle než 30 s
    pozastavený, se zařízení zeptá serveru na stav dílu, počká na odpověď nejvýš 2 s a novější stav
    převezme (AntennaPod #5444). Platí to bez ohledu na to, odkud pokyn přišel: z aplikace, oznámení,
@@ -249,12 +242,11 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
 
 - Go, jedna binárka. Image pro arm64 se sestavuje v GitHub Actions a ukládá do ghcr.io; na M1S
   server běží jako kontejner v Quadletu.
-- Vlastní databáze a role ve sdíleném PostgreSQL. Role vidí jen svou databázi (PinePods potřeboval
-  přístup k databázi `postgres`, #1119). Databáze je v noční záloze od prvního dne.
+- Vlastní databáze a role ve sdíleném PostgreSQL. Role vidí jen svou databázi. Databáze je
+  v noční záloze od prvního dne.
 - Feedy čte knihovna gofeed. Díl se páruje podle GUID, bez GUID podle adresy souboru. Když se
   změní jen adresa souboru, server ji přepíše. Díly, které z feedu zmizí, server nemaže.
 - U každého feedu je v aplikaci vidět čas posledního úspěšného stažení a poslední chyba.
-- Kód pro import z PinePods lze převzít z Pocket Podcasts (MIT).
 - `/health` pro stránku stavu M1S.
 - Adresa: `easypodcast.jiri.one` (O2). Přístup z domácí sítě: O20.
 
@@ -299,8 +291,7 @@ API (náčrt, JSON):
 - Místní kopie odběrů, dílů a stavu. Bez sítě funguje všechno kromě nových dílů, změn odběrů,
   popisů dílů a přehrávání nestažených dílů.
 - Když nic nehraje, aplikace na pozadí jen dokončuje rozběhnutá stahování a odesílání čekajících
-  změn, to druhé jen dokud běží její proces (pravidlo 2). Aplikace PinePods podle #794 spotřebovala
-  64 % baterie.
+  změn, to druhé jen dokud běží její proces (pravidlo 2).
 - Oprávnění jen pro síť, oznámení a přehrávání na pozadí (aplikace PodFetch chce i mikrofon).
 - Jazyk: čeština a angličtina (O4).
 
@@ -308,8 +299,7 @@ API (náčrt, JSON):
 
 - Jen černá a bílá. Šedá nanejvýš pro vedlejší text, s kontrastem aspoň 7 : 1.
 - Žádné animace, přechody obrazovek ani vlnky po dotyku.
-- Nevybrané položky dolní lišty tmavé (PinePods je má světle šedé), ikony černé, karty a pole
-  s obrysem místo stínu.
+- Nevybrané položky dolní lišty tmavé, ikony černé, karty a pole s obrysem místo stínu.
 - Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Seznamy, které míchají podcasty, ukazují
   u dílu obálku podcastu, aby bylo hned vidět, odkud díl je. Seznam dílů jednoho podcastu ukazuje u
   každého dílu malý čtvercový náhled jeho vlastního obrázku z feedu (nejvýš 128 px, dělá ho server);
@@ -337,12 +327,11 @@ položky s krátkými popisky, pátá už těžko (O7).
 
 ### 8.3 Distribuce a licence
 
-- APK podepsané vlastním klíčem a instalace přes adb, jako dnes testovací build PinePods E-Ink.
-  Později vlastní F-Droid repozitář, aby aktualizace hlídal Droid-ify.
+- APK podepsané vlastním klíčem a instalace přes adb. Později vlastní F-Droid repozitář, aby
+  aktualizace hlídal Droid-ify.
 - Veřejný repozitář `github.com/jiri-one/easypodcast`, licence GPL-3.0 jako u ostatních aplikací
   (O3).
-- Převzatý kód: Anytime Podcast Player (BSD-3), Pocket Podcasts (MIT) a díky GPL i PinePods
-  (GPL-3.0), vždy s uvedením autora.
+- Převzatý kód: Anytime Podcast Player (BSD-3) a Pocket Podcasts (MIT), vždy s uvedením autora.
 
 ## 9. Bezpečnost a soukromí
 
@@ -361,11 +350,11 @@ položky s krátkými popisky, pátá už těžko (O7).
 | Etapa | Obsah | Hotovo, když |
 |---|---|---|
 | E0 | specifikace, název (O1), repozitář (O3), projekt v `~/dev` a v T3 | specifikace je schválená |
-| E1 | server na `easypodcast.jiri.one`, import z PinePods, nasazení vedle PinePods, záloha, hlídání | server drží stejné odběry a stav jako PinePods |
+| E1 | server na `easypodcast.jiri.one`, převod odběrů a stavu, nasazení vedle starého serveru, záloha, hlídání | server drží stejné odběry a stav jako starý server |
 | E2 | Android: přihlášení, rozposlouchané, podcasty, díly, vyřazení, streamování, stahování, oznámení, sluchátka, synchronizace | projdou scénáře 1, 3, 4 a 7 až 11 mezi HiBreakem a Palmou |
-| E3 | Android: fronta, Android Auto, poslední import z PinePods | projdou scénáře 2 a 5 a dva týdny poslechu proběhnou bez PinePods |
+| E3 | Android: fronta, Android Auto | projdou scénáře 2 a 5 a dva týdny poslechu proběhnou jen s EasyPodcastem |
 | E4 | Linux (případně web) | projde scénář 6 a díl dohraný v autě (scénář 2) je přehraný i na PC |
-| E5 | vypnout PinePods a goPodder, smazat testovací buildy PinePods E-Ink, doplnit README m1s-hosting | nic starého neběží |
+| E5 | smazat staré podcastové servery, doplnit README m1s-hosting (hotovo 27. 12. 2026) | nic starého neběží |
 
 Živé změny, původně plánované po E5 přes SSE, fungují přes čekající `GET /api/state` (oddíl 6,
 pravidlo 6).
@@ -407,10 +396,9 @@ pravidlo 6).
 ## 13. Otevřené otázky
 
 - **O1 Název** (rozhodnuto): EasyPodcast, jedno jméno pro repozitář, službu, adresu i aplikaci.
-- **O2 Adresa** (rozhodnuto): `easypodcast.jiri.one`. goPodder si `podcast.jiri.one` ponechá,
-  dokud se nevypne.
+- **O2 Adresa** (rozhodnuto): `easypodcast.jiri.one`.
 - **O3 Repozitář a licence** (rozhodnuto): veřejný repozitář `github.com/jiri-one/easypodcast`
-  s licencí GPL-3.0 jako ostatní aplikace, takže lze převzít i kód z PinePods.
+  s licencí GPL-3.0 jako ostatní aplikace.
 - **O4 Jazyk rozhraní** (rozhodnuto): čeština a angličtina, jako EasyDict a EasyTimer.
 - **O5 Zařízení:** počítat i s Leaf2 (pak možná starší Android)? Je telefon v autě HiBreak?
 - **O6 Fronta** (rozhodnuto): používá se a po dohrání dílu se automaticky přehraje další díl z ní.

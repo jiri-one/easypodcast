@@ -30,7 +30,7 @@ func main() {
 	}
 }
 
-const usage = "usage: easypodcast serve | healthcheck | migrate | new-server-id | user set-password <name> [--password-stdin] | devices list | devices revoke <id|--all> | import-opml <file> | import-pinepods --pinepods-dsn <dsn> --pinepods-user <name>"
+const usage = "usage: easypodcast serve | healthcheck | migrate | new-server-id | user set-password <name> [--password-stdin] | devices list | devices revoke <id|--all> | import-opml <file>"
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
@@ -131,8 +131,6 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("some subscriptions could not be imported")
 		}
 		return nil
-	case "import-pinepods":
-		return importPinepodsCommand(ctx, s, args[1:])
 	default:
 		return errors.New(usage)
 	}

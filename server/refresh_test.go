@@ -190,15 +190,6 @@ func TestDuplicateGUIDsPreserveEpisodeIdentity(t *testing.T) {
 			if secondID == firstID || secondID == 0 {
 				t.Fatalf("second episode replaced the first: %+v", episodes)
 			}
-			dest, added, err := s.matchPineEpisodes(t.Context(), map[int64][]pineEpisode{
-				p.ID: {
-					{ID: 101, GUID: "shared", EnclosureURL: feed.URL + "/first.mp3"},
-					{ID: 102, GUID: "shared", EnclosureURL: feed.URL + "/second.mp3"},
-				},
-			})
-			if err != nil || added != 0 || dest[101] != firstID || dest[102] != secondID {
-				t.Fatalf("PinePods GUID matches %v, added %d, %v", dest, added, err)
-			}
 
 			body.Store(testRSS(second))
 			r.refreshDue(t.Context(), true)

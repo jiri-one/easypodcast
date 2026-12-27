@@ -359,7 +359,7 @@ func (s store) updateState(ctx context.Context, change stateChange, now time.Tim
 		if id := change.expectedServerID; id != nil && *id != result.ServerID {
 			return errServerIDChanged
 		}
-		if err := applyStates(ctx, tx, ids, latest, change.Queue, change.queueOnlyIfEmpty, &result); err != nil {
+		if err := applyStates(ctx, tx, ids, latest, change.Queue, &result); err != nil {
 			return err
 		}
 		result.Queue, err = readQueue(ctx, tx)
@@ -368,7 +368,7 @@ func (s store) updateState(ctx context.Context, change stateChange, now time.Tim
 	return result, err
 }
 
-func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]episodeState, q *queue, queueOnlyIfEmpty bool, result *stateResult) error {
+func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]episodeState, q *queue, result *stateResult) error {
 	lookupIDs := ids
 	if q != nil {
 		lookupIDs = append(append([]int64{}, ids...), q.EpisodeIDs...)
@@ -395,6 +395,10 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 
 	batch := &pgx.Batch{}
 	changed := false
+	noteChange := func(tag pgconn.CommandTag) error {
+		changed = changed || tag.RowsAffected() != 0
+		return nil
+	}
 	for _, id := range ids {
 		if !exists[id] {
 			continue
@@ -404,10 +408,7 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 			ON CONFLICT (episode_id) DO UPDATE SET position_ms = EXCLUDED.position_ms,
 			status = EXCLUDED.status, duration_ms = EXCLUDED.duration_ms, updated_at = EXCLUDED.updated_at
 			WHERE EXCLUDED.updated_at > episode_state.updated_at`, id, e.PositionMS, e.Status, e.DurationMS, e.UpdatedAt.Time).
-			Exec(func(tag pgconn.CommandTag) error {
-				changed = changed || tag.RowsAffected() != 0
-				return nil
-			})
+			Exec(noteChange)
 	}
 	if q != nil {
 		filtered := make([]int64, 0, len(q.EpisodeIDs))
@@ -418,16 +419,7 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 		}
 		batch.Queue(`INSERT INTO queue (episode_ids, updated_at) VALUES ($1,$2)
 			ON CONFLICT (singleton) DO UPDATE SET episode_ids = EXCLUDED.episode_ids, updated_at = EXCLUDED.updated_at
-			WHERE EXCLUDED.updated_at > queue.updated_at AND (NOT $3 OR NOT EXISTS (
-				SELECT 1 FROM unnest(queue.episode_ids) AS shown(id)
-				LEFT JOIN episode_state es ON es.episode_id = shown.id WHERE COALESCE(es.status, '') = ''))`,
-			filtered, q.UpdatedAt.Time, queueOnlyIfEmpty).Exec(func(tag pgconn.CommandTag) error {
-			if tag.RowsAffected() != 0 {
-				changed = true
-				result.queueEntriesWritten = len(filtered)
-			}
-			return nil
-		})
+			WHERE EXCLUDED.updated_at > queue.updated_at`, filtered, q.UpdatedAt.Time).Exec(noteChange)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err

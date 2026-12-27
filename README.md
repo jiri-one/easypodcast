@@ -15,7 +15,6 @@ The interface is built for e-ink screens: black and white, no animations or touc
 - **Cross-device sync**: stores positions, player-measured durations, played/dismissed states, and the queue; the newer device timestamp wins (including rewinding). Uses `ETag`/`If-None-Match` on state and episode lists, lets an open app wait up to 60 s for the next state change (`Prefer: wait=N`), skips timestamps more than 24 h in the future, and tracks a server UUID (`new-server-id`) so clients reset cleanly after a backup restore.
 - **Episode search**: search within one podcast or across all subscribed podcasts, matching all words against titles and plain-text descriptions while ignoring case and diacritics.
 - **Episode thumbnails**: a square JPEG of at most 128 px cut from the middle of an episode's own image, as a podcast's episode list shows it, so the app downloads a few kilobytes instead of the publisher's full image. Images come only from public addresses, up to 16 MiB and 16.8 megapixels, and are decoded one at a time; up to 8 MiB of thumbnails stay in memory.
-- **PinePods import**: repeatable `import-pinepods` command to import subscriptions, positions, played history (including episodes gone from feeds), and the queue from a PinePods 0.9.2 PostgreSQL database.
 - **Health check and container**: `GET /health` verifies PostgreSQL reachability and migrations; published as a single static binary in a non-root `scratch` image for `linux/amd64` and `linux/arm64`.
 
 See [server/README.md](server/README.md) for the full configuration, command, API, and limit reference.
@@ -159,7 +158,7 @@ docker exec easypodcast /easypodcast devices revoke <id>
 docker exec easypodcast /easypodcast devices revoke --all
 ```
 
-To import subscriptions from OPML or migrate history from PinePods 0.9.2 from the command line, see [server/README.md#commands](server/README.md#commands) and [server/README.md#pinepods-import](server/README.md#pinepods-import).
+To import subscriptions from OPML from the command line, see [server/README.md#commands](server/README.md#commands).
 
 ### 7. Back up and restore the database
 

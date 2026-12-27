@@ -36,7 +36,6 @@ export EASYPODCAST_DATABASE_URL='postgres://easypodcast@localhost/easypodcast?ss
 - `devices list` prints the ID, quoted device name, creation time and last seen time in UTC. Last seen starts at login and updates on authenticated requests at most once every five minutes. Unknown times for devices created before the upgrade appear as `-`.
 - `devices revoke <id>` revokes that device's token immediately. `devices revoke --all` revokes every device token. Changing the password leaves device tokens valid.
 - `import-opml <file>` imports subscriptions and prints counts.
-- `import-pinepods --pinepods-dsn <dsn> --pinepods-user <name>` reads PinePods 0.9.2 PostgreSQL, refreshes the subscriptions, and imports episode state and the queue. Use a read-only database login and a password file for the source. The command reports counts and can be run again before switching to EasyPodcast.
 
 ## Reverse proxy and rate limiting
 
@@ -139,19 +138,6 @@ the server holds the request until a state change commits (200 with the full sta
 A state push skips episode states or a queue dated more than 24 hours ahead of the server
 clock. The 200 response lists those episode IDs and `"queue"` for a skipped queue in `future`.
 The client keeps them pending and repairs their timestamps before retrying when possible.
-
-## PinePods import
-
-The PinePods import matches by GUID, then by enclosure URL. Episodes missing from the feed are
-created as `removed_from_feed` using the PinePods title, enclosure URL, GUID, publication date
-and feed duration. Their listening states contribute to played counts. If a feed is unavailable,
-the import can also restore the subscription from PinePods. Imported states follow the same
-newer-wins rule as the API and have `duration_ms: null`. The import fills the queue while there
-are no visible entries. Played and dismissed episodes are hidden. If a feed outage leaves a
-queued episode unresolved, the queue import waits for a later run. PinePods timestamps without
-a time zone are interpreted as
-UTC. A completion without its own date uses the listen date or one millisecond after the Unix
-epoch when both dates are missing.
 
 ## Local API check
 

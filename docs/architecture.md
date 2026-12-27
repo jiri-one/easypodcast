@@ -5,7 +5,7 @@ which time a state carries; the queue is written only by manual edits and hides 
 dismissed episodes; the server check also before resuming a paused episode; no position reports
 after an end, dismiss or mark; bulk dismissal by episode state and queue; states of episodes the client
 does not have yet are kept; retries also on server errors and in the background; server device
-commands, trusted proxy and a repeatable PinePods import.
+commands and trusted proxy.
 
 This is the contract for the first build. Several agents work in parallel against it, so treat it
 as binding: if you need to change it, say so in your report instead of silently diverging. The
@@ -204,7 +204,7 @@ gets 413.
 - Commands of the single binary `easypodcast`: `serve` (runs migrations first), `migrate`,
   `user set-password <name>` (asks twice without echo, creates the user if missing; nothing is
   generated), `devices list`, `devices revoke <id>`, `devices revoke --all`, `new-server-id`,
-  `import-opml <file>`, `import-pinepods` (see WP-S, part 2).
+  `import-opml <file>`.
 - Behind the reverse proxy every request comes from the proxy: the login limit uses the client
   address from `X-Forwarded-For` only when the direct peer is in `EASYPODCAST_TRUSTED_PROXIES`
   (comma-separated addresses or CIDRs, empty by default). It skips trusted addresses from the
@@ -355,13 +355,7 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 
 ## Work packages
 
-- **WP-S, server** (Codex): everything under `server/` and the server CI. Part 2, after the core
-  works: `easypodcast import-pinepods`, an import from a PinePods 0.9.2 PostgreSQL database
-  (subscriptions, episodes matched by GUID or enclosure URL, positions with their times, completed
-  episodes as `played` with their times, the queue). It can run again before the switch from
-  PinePods: states go through the same newer-wins rule, the queue is imported only while ours is
-  empty, and PinePods episodes no longer in the feed are created with `removed_from_feed` so that
-  their history and the played counts survive.
+- **WP-S, server** (Codex): everything under `server/` and the server CI.
 - **WP-D, data and sync** (Gemini): `app/lib/data/`: the API client, the local database (sqflite;
   `sqflite_common_ffi` on Linux), the `Library` and `SyncService` implementations, with unit tests
   of the rules above against a fake server.
