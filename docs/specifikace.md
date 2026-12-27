@@ -38,6 +38,7 @@ Hotovo je, když:
 |---|---|---|
 | HiBreak | Android 14, e-ink, šířka asi 250 logických bodů | hlavní, každý den |
 | Boox Palma | Android 11, e-ink, jen Wi-Fi | občas, stejné díly jako HiBreak |
+| Boox Leaf2 | Android 11, e-ink, jen Wi-Fi | čtečka, od 27. 12. 2026 místo AntennaPodu |
 | Auto | Android Auto z telefonu (O5) | procházení, přehrávání, skoky |
 | Sluchátka | Galaxy Buds 2 | pauza, pokračování, „další“, „předchozí“ |
 | PC | Manjaro, niri (Wayland), písmo z GTK (Liberation Sans 18, bez vyhlazování) | občas |
@@ -45,6 +46,11 @@ Hotovo je, když:
 
 Aplikace se do telefonů instalují mimo Google Play, takže Android Auto vyžaduje vývojářskou volbu
 „Neznámé zdroje“.
+
+Firmware Leaf2 nové aplikace na pozadí omezuje: přehrávači hned po odchodu z aplikace vezme
+prioritu a po minutě mu zastaví službu. Pro EasyPodcast je proto zapnuté *Stay active in the
+background* (karta Apps → podržet ikonu → Optimize → Others). Obyčejné nastavení baterie
+v Androidu na to nestačí.
 
 ## 4. Co systém umí
 
@@ -400,7 +406,7 @@ pravidlo 6).
 - **O3 Repozitář a licence** (rozhodnuto): veřejný repozitář `github.com/jiri-one/easypodcast`
   s licencí GPL-3.0 jako ostatní aplikace.
 - **O4 Jazyk rozhraní** (rozhodnuto): čeština a angličtina, jako EasyDict a EasyTimer.
-- **O5 Zařízení:** počítat i s Leaf2 (pak možná starší Android)? Je telefon v autě HiBreak?
+- **O5 Zařízení:** Leaf2 (rozhodnuto): ano, má Android 11 jako Palma. Je telefon v autě HiBreak?
 - **O6 Fronta** (rozhodnuto): používá se a po dohrání dílu se automaticky přehraje další díl z ní.
   Automatické pokračování je ve výchozím nastavení zapnuté.
 - **O7 Nové díly:** samostatná obrazovka napříč odběry, nebo stačí detail podcastu?

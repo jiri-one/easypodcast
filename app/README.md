@@ -37,6 +37,8 @@ Output: `build/app/outputs/flutter-apk/app-release.apk`. Without `android/key.pr
 
 Sideloaded APKs require enabling **Unknown sources** in Android Auto developer settings to appear in Android Auto.
 
+Some BOOX firmware restricts new apps in the background and stops the playback service after about a minute. If playback is unreliable there, long-press the app in the BOOX **Apps** tab and turn on **Optimize → Others → Stay active in the background**; the battery setting in Android does not override it.
+
 ### Linux
 
 ```sh
