@@ -100,6 +100,10 @@ class LocalApiClient implements ApiClient {
   Future<Podcast> subscribe(String feedUrl, {Duration? timeout}) async =>
       (await _subscribe(feedUrl)).podcast;
 
+  @override
+  Future<PodcastPreview> previewPodcast(String feedUrl, {Duration? timeout}) =>
+      _call(() => _feeds.preview(feedUrl));
+
   Future<({Podcast podcast, bool added})> _subscribe(String feedUrl) async {
     final address = await _call(() => _feeds.normalizeUrl(feedUrl));
     final known = await _catalogue.resubscribe(address, _clock());

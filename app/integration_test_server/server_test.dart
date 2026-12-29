@@ -193,17 +193,25 @@ void main() {
       subscribed: false,
     );
 
-    test('a directory result can be subscribed', () async {
+    test('a directory result can be previewed and subscribed', () async {
       await login();
       const query = 'papírová letadla';
       final results = await api.searchDirectory(query);
       wire.last.expectStatus(200);
       expect(results, [appleResult]);
 
+      final preview = await api.previewPodcast(results.single.feedUrl);
+      wire.last.expectStatus(200);
+      expect(preview.episodeCount, 3);
+      expect(preview.episodes.first.publishedAt, DateTime.utc(2026, 11, 23, 7));
+      expect(preview.episodes.first.durationS, 270);
+
       final podcast = await api.subscribe(results.single.feedUrl);
       try {
         expect(wire.last.response.statusCode, anyOf(201, 200));
         expect(podcast.episodeCount, 3);
+        expect(preview.description, podcast.description);
+        expect(preview.link, podcast.link);
         expect((await api.episodes(podcast.id))!.value, hasLength(3));
       } finally {
         await api.unsubscribe(podcast.id);

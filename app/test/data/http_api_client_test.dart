@@ -289,6 +289,44 @@ void main() {
     }
   });
 
+  test(
+    'preview encodes the full feed address and reads episode details',
+    () async {
+      const url = 'https://railway.example/feed?q=vlak+č.1&line=2%203#stop';
+      handler = (_) async => json({
+        'description': 'Výlet',
+        'link': 'https://railway.example',
+        'episode_count': 11,
+        'episodes': [
+          {
+            'title': 'Most',
+            'published_at': '2026-12-24T11:00:00.123Z',
+            'duration_s': 2700,
+          },
+          {'title': 'Brno', 'published_at': null, 'duration_s': null},
+        ],
+      });
+      final preview = await api.previewPodcast(url);
+      final request = requests.single;
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/podcasts/preview');
+      expect(request.url.queryParameters, {'feed_url': url});
+      expect(request.url.hasFragment, isFalse);
+      expect(request.headers['Authorization'], 'Bearer abc');
+      expect(preview.description, 'Výlet');
+      expect(preview.link, 'https://railway.example');
+      expect(preview.episodeCount, 11);
+      expect(preview.episodes, [
+        (
+          title: 'Most',
+          publishedAt: DateTime.utc(2026, 12, 24, 11, 0, 0, 123),
+          durationS: 2700,
+        ),
+        (title: 'Brno', publishedAt: null, durationS: null),
+      ]);
+    },
+  );
+
   test('directory search encodes the query and parses the results', () async {
     handler = (_) async => json([
       {
@@ -608,6 +646,7 @@ void main() {
 
     final done = Future.wait([
       watch('subscribe', api.subscribe('https://feeds.example.test/3.xml')),
+      watch('preview', api.previewPodcast('https://feeds.example.test/3.xml')),
       watch(
         'change feed',
         api.changeFeed(3, 'https://feeds.example.test/4.xml'),
@@ -636,6 +675,7 @@ void main() {
         'state',
         'wait',
         'subscribe',
+        'preview',
         'change feed',
         'import',
         'refresh',

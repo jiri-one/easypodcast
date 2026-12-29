@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../core/api.dart';
+
 // A leaf call would block garbage collection while the network is slow.
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(
   symbol: 'easypodcast_call',
@@ -161,6 +163,10 @@ final class FeedLibrary {
       document: document == null ? null : _document(document),
     );
   });
+
+  Future<PodcastPreview> preview(String url) => Isolate.run(
+    () => PodcastPreview.fromJson(_call('preview', {'url': url})),
+  );
 
   Future<FeedMatches> match({
     required List<StoredEpisode> existing,

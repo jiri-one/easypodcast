@@ -222,6 +222,20 @@ class HttpApiClient implements ApiClient {
     return Podcast.fromJson(_object(response));
   }
 
+  @override
+  Future<PodcastPreview> previewPodcast(
+    String feedUrl, {
+    Duration? timeout,
+  }) async {
+    final params = Uri(queryParameters: {'feed_url': feedUrl}).query;
+    final response = await _send(
+      'GET',
+      '/api/podcasts/preview?$params',
+      timeout: timeout ?? _feedTimeout,
+    );
+    return PodcastPreview.fromJson(_object(response));
+  }
+
   Future<Podcast> changeFeed(
     int podcastId,
     String feedUrl, {

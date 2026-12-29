@@ -323,6 +323,17 @@ class FakeApiClient implements HttpApiClient {
   }) async => const [];
 
   @override
+  Future<PodcastPreview> previewPodcast(
+    String feedUrl, {
+    Duration? timeout,
+  }) async => const PodcastPreview(
+    description: '',
+    link: null,
+    episodeCount: 0,
+    episodes: [],
+  );
+
+  @override
   Future<void> unsubscribe(int podcastId, {Duration? timeout}) async {
     _check();
     server.setSubscribed(podcastId, false);

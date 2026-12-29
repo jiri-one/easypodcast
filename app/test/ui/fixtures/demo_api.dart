@@ -55,6 +55,34 @@ class DemoApiClient implements ApiClient {
   }
 
   @override
+  Future<PodcastPreview> previewPodcast(
+    String feedUrl, {
+    Duration? timeout,
+  }) async => PodcastPreview(
+    description:
+        'Kdo vymýšlí tvary křídel a proč některá letadla létají tak potichu? '
+        'Každou středu vyrážíme z malé dílny u letiště za lidmi, kteří staví modely, '
+        'opravují staré větroně nebo se teprve učí létat. Na konci každého dílu '
+        'si spolu složíme jedno letadlo z papíru a vyzkoušíme, jak daleko doletí.',
+    link: 'https://paper-planes.example',
+    episodeCount: 148,
+    episodes: [
+      for (final (i, (title, minutes)) in [
+        ('Jak se létá nad zimní krajinou', 45),
+        ('V dílně u stavitele větroňů', 35),
+        ('Co prozradí tvar křídla', 31),
+        ('První let bez učitele', 41),
+        ('Závody papírových vlaštovek', 26),
+      ].indexed)
+        (
+          title: title,
+          publishedAt: DateTime.utc(2026, 12, 23 - 7 * i, 12),
+          durationS: minutes * 60,
+        ),
+    ],
+  );
+
+  @override
   Future<void> unsubscribe(int podcastId, {Duration? timeout}) =>
       _library.unsubscribe(podcastId);
 

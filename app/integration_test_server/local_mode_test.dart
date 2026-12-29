@@ -203,6 +203,42 @@ void main() {
     });
   });
 
+  test(
+    'preview follows episode order and leaves missing dates blank',
+    () async {
+      pair.body = _rss([
+        ('a', '1', 'Start', 1),
+        ('b', '2', 'Extra', null),
+        ('c', '3', 'Čaj', 4),
+        ('d', '4', 'News', 2),
+        ('e', '5', 'Radio', 5),
+        ('f', '6', 'Studio', 3),
+      ]);
+      final url = pair.url('preview');
+      final remote = await http.previewPodcast(url);
+      final device = await local.previewPodcast(url);
+      expect(device.description, remote.description);
+      expect(device.link, remote.link);
+      expect(device.episodeCount, remote.episodeCount);
+      expect(device.episodes, remote.episodes);
+      expect(remote.episodeCount, 6);
+      expect(remote.episodes.map((e) => e.title), [
+        'Radio',
+        'Extra',
+        'Čaj',
+        'Studio',
+        'News',
+      ]);
+      expect(remote.episodes[1].publishedAt, isNull);
+      final id = await pair.subscribe('preview');
+      final list = (await http.episodes(id))!.value;
+      expect(remote.episodes, [
+        for (final e in list.take(5))
+          (title: e.title, publishedAt: e.publishedAt, durationS: e.durationS),
+      ]);
+    },
+  );
+
   test('matching identities, dates, redirects, failures, state and OPML', () async {
     const initial = <_Item>[
       ('a', '1', 'Čaj', 4),

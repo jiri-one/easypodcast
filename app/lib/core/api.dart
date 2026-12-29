@@ -102,6 +102,44 @@ typedef DirectoryPodcast = ({
   bool subscribed,
 });
 
+typedef PreviewEpisode = ({
+  String title,
+  DateTime? publishedAt,
+  int? durationS,
+});
+
+class PodcastPreview {
+  const PodcastPreview({
+    required this.description,
+    required this.link,
+    required this.episodeCount,
+    required this.episodes,
+  });
+
+  final String description;
+  final String? link;
+  final int episodeCount;
+  final List<PreviewEpisode> episodes;
+
+  factory PodcastPreview.fromJson(Map<String, Object?> json) => PodcastPreview(
+    description: json['description'] as String,
+    link: json['link'] as String?,
+    episodeCount: json['episode_count'] as int,
+    episodes: [
+      for (final e in (json['episodes'] as List).cast<Map<String, Object?>>())
+        (
+          title: e['title'] as String,
+          publishedAt: switch (e['published_at']) {
+            null => null,
+            int ms => utcFromMs(ms),
+            final value => DateTime.parse(value as String).toUtc(),
+          },
+          durationS: e['duration_s'] as int?,
+        ),
+    ],
+  );
+}
+
 abstract interface class ApiClient {
   /// Null means not modified since [ifNoneMatch].
   Future<Fetched<List<Podcast>>?> podcasts({
@@ -110,6 +148,8 @@ abstract interface class ApiClient {
   });
 
   Future<Podcast> subscribe(String feedUrl, {Duration? timeout});
+
+  Future<PodcastPreview> previewPodcast(String feedUrl, {Duration? timeout});
 
   Future<List<DirectoryPodcast>> searchDirectory(
     String query, {

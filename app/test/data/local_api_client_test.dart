@@ -129,6 +129,39 @@ void main() {
     },
   );
 
+  test('preview reads a fresh feed without saving it', () async {
+    handle = (r) => send(
+      r,
+      feed(
+        '<description>Čaj</description><link>/home</link>'
+        '<item><title>Ráno</title><enclosure url="/a"/>'
+        '<pubDate>Thu, 24 Dec 2026 10:00:00 GMT</pubDate>'
+        '<itunes:duration>1:23</itunes:duration></item>'
+        '<item><title>Večer</title><enclosure url="/b"/></item>',
+      ),
+    );
+    final before = await dump(db);
+    final preview = await api.previewPodcast(base);
+    expect(preview.description, 'Čaj');
+    expect(preview.link, '$base/home');
+    expect(preview.episodeCount, 2);
+    expect(preview.episodes, [
+      (
+        title: 'Ráno',
+        publishedAt: DateTime.utc(2026, 12, 24, 10),
+        durationS: 83,
+      ),
+      (title: 'Večer', publishedAt: null, durationS: null),
+    ]);
+    handle = (r) => send(r, feed(''));
+    final empty = await api.previewPodcast(base);
+    expect(empty.episodes, isEmpty);
+    expect(empty.link, isNull);
+    expect(await dump(db), before);
+    await api.subscribe(base);
+    expect(requests, 3);
+  });
+
   test(
     'missing podcasts and episodes, unusable feeds and connection failures',
     () async {
@@ -139,10 +172,13 @@ void main() {
       await expectLater(api.setShowInNewEpisodes(5, true), status(404));
       await expectLater(api.searchPodcast(6, 'ab'), status(404));
       await expectLater(api.subscribe('not a url'), status(422));
+      await expectLater(api.previewPodcast('not a url'), status(422));
       handle = (r) => send(r, 'no feed');
       await expectLater(api.subscribe(base), status(422));
+      await expectLater(api.previewPodcast(base), status(422));
       final url = await refusedUrl();
       await expectLater(api.subscribe(url), offline);
+      await expectLater(api.previewPodcast(url), offline);
       expect((await api.podcasts())!.value, isEmpty);
     },
   );
