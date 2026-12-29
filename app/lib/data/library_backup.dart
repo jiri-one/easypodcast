@@ -133,18 +133,13 @@ Future<Uint8List> _compress(
 }, database);
 
 Stream<_Json> _lines(Uint8List bytes) async* {
-  _check(
-    bytes.length >= 18 && bytes[0] == 31 && bytes[1] == 139 && bytes[2] == 8,
-  );
   final input = Stream.fromIterable([
     for (var i = 0; i < bytes.length; i += 8192)
       Uint8List.sublistView(bytes, i, min(i + 8192, bytes.length)),
   ]);
   final line = BytesBuilder(copy: false);
-  var size = 0;
   _Json decode() => jsonDecode(utf8.decode(line.takeBytes())) as _Json;
   await for (final chunk in gzip.decoder.bind(input)) {
-    size += chunk.length;
     var start = 0;
     while (start < chunk.length) {
       final lf = chunk.indexOf(10, start);
@@ -156,10 +151,6 @@ Stream<_Json> _lines(Uint8List bytes) async* {
     }
   }
   if (line.isNotEmpty) yield decode();
-  _check(
-    ByteData.sublistView(bytes).getUint32(bytes.length - 4, Endian.little) ==
-        size % 0x100000000,
-  );
 }
 
 void _url(Object? value) {
@@ -212,7 +203,6 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
   var episodes = 0;
   final hash = RegExp(r'^[0-9a-fA-F]{64}$');
   await for (final row in _lines(bytes)) {
-    _check(!finished);
     if (created == null) {
       _check(row['format'] == _format);
       final version = row['version'] as int;
@@ -314,6 +304,8 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
       }
       if (db != null) await _exchange(db, (states, queue));
       finished = true;
+      // Android does not cut a longer file that a new backup overwrites.
+      break;
     }
   }
   _check(finished && found == count);

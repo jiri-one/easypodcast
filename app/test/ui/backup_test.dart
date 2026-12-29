@@ -9,14 +9,19 @@ import 'package:material_ui/material_ui.dart';
 import 'ui_test_support.dart';
 
 final class _File extends PlatformFile {
+  _File(this.size);
+  final int size;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  @override
+  Future<int?> length() async => size;
   @override
   Future<Uint8List> readAsBytes() async => Uint8List(0);
 }
 
 class _Picker extends FilePickerPlatform {
   bool fail = false;
+  int size = 0;
   String? saved;
 
   @override
@@ -52,7 +57,7 @@ class _Picker extends FilePickerPlatform {
   }) async {
     if (fail) throw StateError('unavailable');
     expect(type, FileType.any);
-    return _File();
+    return _File(size);
   }
 }
 
@@ -96,6 +101,10 @@ void main() {
           matches(RegExp(r'^EasyPodcast-\d{4}-\d{2}-\d{2}\.json\.gz$')),
         );
         await app.scrollTo(find.text(l.backupSaved), page);
+        picker.size = 1 << 30;
+        await app.tapText(l.backupRestore, within: page);
+        await app.scrollTo(find.text(l.backupInvalid), page);
+        picker.size = 0;
         await app.tapText(l.backupRestore, within: page);
         expect(find.text(l.backupRestoreTitle), findsOneWidget);
         await app.dialog(l.cancel);

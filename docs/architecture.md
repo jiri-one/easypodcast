@@ -386,9 +386,12 @@ limit per line.
 2. Each `{"podcast": ...}` line holds one import document with an additional local `id` on each
    episode. The backup includes hidden unsubscribed podcasts.
 3. The mandatory last line holds `{"state": {"episodes": [EpisodeState], "queue": Queue or null}}`.
+   Anything after it is ignored: on Android the end of an older, longer file stays behind a backup
+   that overwrote it.
 
 Workers process the file line by line. Only the compressed file needs to be held as bytes for
-the picker. Restore validates the whole file before confirming replacement and stopping playback.
+the picker. A new backup is read back and checked before it is offered for saving. Restore refuses
+files over 256 MiB. It validates the whole file before confirming replacement and stopping playback.
 It reads the file again to create a fresh catalogue, search texts, queue, states and list copy in
 one transaction. It assigns new IDs and a new library UUID and makes feeds due immediately.
 Backups contain private feed addresses. Audio files are excluded and restore removes downloads.

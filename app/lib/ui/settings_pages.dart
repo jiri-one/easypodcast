@@ -839,8 +839,14 @@ class _BackupPageState extends State<BackupPage> {
     });
     try {
       if (restore) {
-        final file = await FilePicker.pickFile();
+        final file = await FilePicker.pickFile(
+          dialogTitle: strings.backupRestore,
+        );
         if (file == null || !mounted) return;
+        // A large file picked by mistake would not fit in memory.
+        if ((await file.length() ?? 0) > 256 * 1024 * 1024) {
+          throw const FormatException();
+        }
         final bytes = await file.readAsBytes();
         final restored = await sync.restoreBackup(bytes, (time, count) async {
           if (!mounted) return false;
@@ -859,6 +865,7 @@ class _BackupPageState extends State<BackupPage> {
         final bytes = await sync.saveBackup();
         if (!mounted) return;
         final saved = await FilePicker.saveFile(
+          dialogTitle: strings.backupSave,
           fileName: 'EasyPodcast-$date.json.gz',
           bytes: bytes,
         );
@@ -871,6 +878,8 @@ class _BackupPageState extends State<BackupPage> {
     } on Object {
       _error = restore ? strings.actionFailed : strings.backupSaveFailed;
     } finally {
+      // Android's picker leaves a copy of the file in the cache.
+      if (restore) FilePicker.clearTemporaryFiles().ignore();
       if (mounted) setState(() => _restoring = null);
     }
   }

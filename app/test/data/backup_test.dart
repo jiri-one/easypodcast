@@ -183,32 +183,48 @@ void main() {
     },
   );
 
-  test('truncation on each line, in the stream or in the gzip footer is refused before confirmation', () async {
-    final rows = decode(file);
-    for (final bytes in [
-      for (var i = 0; i < rows.length; i++) encode(rows.take(i).toList()),
-      for (final n in [
-        0,
-        1,
-        file.length ~/ 2,
-        file.length - 8,
-        file.length - 1,
-      ])
-        Uint8List.sublistView(file, 0, n),
-      Uint8List.fromList([...file, 0]),
-      Uint8List.fromList(file)..[file.length - 8] ^= 1,
-      Uint8List.fromList(utf8.encode(jsonEncode(rows))),
-      Uint8List.fromList(gzip.encode([255, 10])),
-      Uint8List.fromList(
-        gzip.encode(utf8.encode(' ' * (8 * 1024 * 1024 + 1) + '{}')),
-      ),
+  test(
+    'truncation on each line or in the stream is refused before confirmation',
+    () async {
+      final rows = decode(file);
+      for (final bytes in [
+        for (var i = 0; i < rows.length; i++) encode(rows.take(i).toList()),
+        for (final n in [0, 1, file.length ~/ 2, file.length * 9 ~/ 10])
+          Uint8List.sublistView(file, 0, n),
+        Uint8List.fromList(file)..[file.length - 8] ^= 1,
+        Uint8List.fromList(utf8.encode(jsonEncode(rows))),
+        Uint8List.fromList(gzip.encode([255, 10])),
+        Uint8List.fromList(
+          gzip.encode(utf8.encode(' ' * (8 * 1024 * 1024 + 1) + '{}')),
+        ),
+      ]) {
+        await expectLater(
+          sync.restoreBackup(bytes, confirm),
+          throwsA(anything),
+        );
+      }
+      expect(confirmations, 0);
+      expect(stops, 0);
+      expect(await dump(store.db), original);
+    },
+  );
+  test('the end of a longer file that a backup overwrote is ignored', () async {
+    for (final rest in [
+      [0],
+      file.sublist(file.length ~/ 2),
+      file,
     ]) {
-      await expectLater(sync.restoreBackup(bytes, confirm), throwsA(anything));
+      final bytes = Uint8List.fromList([...file, ...rest]);
+      expect(await sync.restoreBackup(bytes, confirm), isTrue);
     }
-    expect(confirmations, 0);
-    expect(stops, 0);
-    expect(await dump(store.db), original);
+    expect(decode(await sync.saveBackup()), hasLength(4));
   });
+
+  test('a backup that could not be restored is not saved', () async {
+    await store.db.update('local_episodes', {'enclosure_url': 'broken'});
+    await expectLater(sync.saveBackup(), throwsFormatException);
+  });
+
   test(
     'unknown versions and malformed records do not replace the library',
     () async {
@@ -222,7 +238,6 @@ void main() {
         (r) => r.first['format'] = 'other',
         (r) => r.first['created_at'] = 'broken',
         (r) => r.first['podcasts'] = 7,
-        (r) => r.add(r.last),
         (r) => r[1]['podcast']['feed_url'] = 'file:///invalid',
         (r) => r[1]['podcast']['aliases'] = ['invalid'],
         (r) => r[1]['podcast']['ambiguous_guids'] = ['xyz'],

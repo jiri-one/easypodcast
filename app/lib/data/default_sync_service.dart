@@ -294,14 +294,17 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   }
 
   @override
-  Future<Uint8List> saveBackup() {
+  Future<Uint8List> saveBackup() async {
     if (!isLocal || _moving) throw StateError('No local library');
-    return writeBackup(
+    final bytes = await writeBackup(
       _store,
       _clock(),
       _library.states.toList(),
       _library.queueState,
     );
+    // A backup that cannot be restored must not look saved.
+    await checkBackup(bytes);
+    return bytes;
   }
 
   @override
