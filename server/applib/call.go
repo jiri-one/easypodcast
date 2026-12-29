@@ -48,26 +48,23 @@ func (l *library) cancel() {
 }
 
 type request struct {
-	URL          *string `json:"url"`
-	ETag         string  `json:"etag"`
-	LastModified string  `json:"last_modified"`
-	Existing     []struct {
-		ID           *int64  `json:"id"`
-		GUID         *string `json:"guid"`
-		EnclosureURL *string `json:"enclosure_url"`
-	} `json:"existing"`
-	Ambiguous []string `json:"ambiguous"`
-	Incoming  []struct {
-		GUID         *string `json:"guid"`
-		EnclosureURL *string `json:"enclosure_url"`
-		PublishedAt  *int64  `json:"published_at"`
+	URL          string          `json:"url"`
+	ETag         string          `json:"etag"`
+	LastModified string          `json:"last_modified"`
+	Existing     []feed.Identity `json:"existing"`
+	Ambiguous    []string        `json:"ambiguous"`
+	Incoming     []struct {
+		GUID         string `json:"guid"`
+		EnclosureURL string `json:"enclosure_url"`
+		PublishedAt  *int64 `json:"published_at"`
 	} `json:"incoming"`
-	Texts       []*string           `json:"texts"`
-	Query       *string             `json:"query"`
-	AppleURL    *string             `json:"apple_url"`
-	YouradioURL *string             `json:"youradio_url"`
-	OPML        *string             `json:"opml"`
+	Texts       []string            `json:"texts"`
+	Query       string              `json:"query"`
+	AppleURL    string              `json:"apple_url"`
+	YouradioURL string              `json:"youradio_url"`
+	OPML        string              `json:"opml"`
 	Podcasts    []feed.Subscription `json:"podcasts"`
+	large       bool
 }
 
 var errInvalidRequest = errors.New("invalid request")
@@ -91,7 +88,8 @@ func (l *library) call(method, payload string) (reply []byte, large bool) {
 	if !utf8.ValidString(payload) || json.Unmarshal([]byte(payload), &input) != nil {
 		return errorReply("internal", errInvalidRequest.Error()), false
 	}
-	result, large, err := l.dispatch(ctx, method, &input)
+	result, err := l.dispatch(ctx, method, &input)
+	large = input.large
 	if err != nil {
 		kind := "feed"
 		switch {
@@ -120,82 +118,59 @@ func errorReply(kind, message string) []byte {
 	return reply
 }
 
-func (l *library) dispatch(ctx context.Context, method string, r *request) (any, bool, error) {
+func (l *library) dispatch(ctx context.Context, method string, r *request) (any, error) {
 	switch method {
 	case "normalize_url", "fetch", "thumbnail":
-		if r.URL == nil {
-			return nil, false, errInvalidRequest
-		}
-		address, err := feed.NormalizeURL(*r.URL)
+		address, err := feed.NormalizeURL(r.URL)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		switch method {
 		case "normalize_url":
-			return map[string]string{"url": address.String()}, false, nil
+			return map[string]string{"url": address.String()}, nil
 		case "thumbnail":
-			jpeg, err := l.client().Thumbnail(ctx, *r.URL)
-			return map[string][]byte{"jpeg": jpeg}, false, err
+			jpeg, err := l.client().Thumbnail(ctx, r.URL)
+			return map[string][]byte{"jpeg": jpeg}, err
 		default:
 			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified)
+			r.large = f.Large
 			if err != nil {
-				return nil, f.Large, err
+				return nil, err
 			}
-			return fetchResult(f), f.Large, nil
+			return fetchResult(f), nil
 		}
 	case "match":
-		result, err := match(r)
-		return result, false, err
+		return match(r)
 	case "normalize_texts":
-		if r.Texts == nil {
-			return nil, false, errInvalidRequest
+		for i, text := range r.Texts {
+			r.Texts[i] = feed.NormalizeSearchText(text)
 		}
-		for _, text := range r.Texts {
-			if text == nil {
-				return nil, false, errInvalidRequest
-			}
-			*text = feed.NormalizeSearchText(*text)
-		}
-		return map[string]any{"texts": r.Texts}, false, nil
+		return map[string]any{"texts": r.Texts}, nil
 	case "search_directory":
-		if r.Query == nil || r.AppleURL == nil {
-			return nil, false, errInvalidRequest
-		}
-		query := strings.TrimSpace(*r.Query)
+		query := strings.TrimSpace(r.Query)
 		if utf8.RuneCountInString(query) < 2 {
-			return nil, false, feed.Error("q must contain at least two characters")
+			return nil, feed.Error("q must contain at least two characters")
 		}
-		apple, err := feed.NormalizeURL(*r.AppleURL)
+		apple, err := feed.NormalizeURL(r.AppleURL)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		var youradio *url.URL
-		if r.YouradioURL != nil {
-			youradio, err = feed.NormalizeURL(*r.YouradioURL)
+		if r.YouradioURL != "" {
+			youradio, err = feed.NormalizeURL(r.YouradioURL)
 			if err != nil {
-				return nil, false, err
+				return nil, err
 			}
 		}
 		podcasts, _, err := l.client().SearchDirectory(ctx, query, apple, youradio)
-		return map[string]any{"podcasts": podcasts}, false, err
+		return map[string]any{"podcasts": podcasts}, err
 	case "parse_opml":
-		if r.OPML == nil {
-			return nil, false, errInvalidRequest
-		}
-		urls, err := feed.ParseOPML(strings.NewReader(*r.OPML))
-		return map[string]any{"urls": urls}, false, err
+		urls, err := feed.ParseOPML(strings.NewReader(r.OPML))
+		return map[string]any{"urls": urls}, err
 	case "export_opml":
-		if r.Podcasts == nil {
-			return nil, false, errInvalidRequest
-		}
-		for _, p := range r.Podcasts {
-			if p.Title == "" || p.FeedURL == "" {
-				return nil, false, errInvalidRequest
-			}
-		}
 		opml, err := feed.ExportOPML(r.Podcasts)
-		return map[string]string{"opml": string(opml)}, false, err
+		return map[string]string{"opml": string(opml)}, err
 	default:
-		return nil, false, errUnknownMethod
+		return nil, errUnknownMethod
 	}
 }

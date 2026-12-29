@@ -74,6 +74,7 @@ func TestMethods(t *testing.T) {
 		{"fetch", `{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday"}`,
 			`{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday","document":null}`},
 		{"normalize_texts", `{"texts":["Čaj 🍵","nOČNí",""]}`, `{"texts":["caj 🍵","nocni",""]}`},
+		{"normalize_texts", `{"texts":[null]}`, `{"texts":[""]}`},
 		{"match", fmt.Sprintf(`{"existing":[{"id":7,"guid":"saved","enclosure_url":"a"}],"ambiguous":["%x"],
 			"incoming":[{"guid":"old","enclosure_url":"a","published_at":null},{"guid":"dup","enclosure_url":"b","published_at":1234567890123},
 			{"guid":"dup","enclosure_url":"c"},{"guid":"dup","enclosure_url":"c"}]}`, known),
@@ -81,6 +82,9 @@ func TestMethods(t *testing.T) {
 			{"index":1,"id":null,"guid":"","estimated_publication":null},{"index":2,"id":null,"guid":"","estimated_publication":1234567890123}],
 			"ambiguous":["%x"]}`, hash)},
 		{"match", `{"existing":[],"incoming":[],"ambiguous":[]}`, `{"episodes":[],"ambiguous":[]}`},
+		{"match", `{"existing":[null],"incoming":[],"ambiguous":[]}`, `{"episodes":[],"ambiguous":[]}`},
+		{"match", `{"existing":[],"incoming":[{}],"ambiguous":[]}`,
+			`{"episodes":[{"index":0,"id":null,"guid":"","estimated_publication":null}],"ambiguous":[]}`},
 		{"search_directory", `{"query":"caj","apple_url":"` + url + `/apple","youradio_url":"` + url + `/youradio"}`,
 			`{"podcasts":[{"feed_url":"https://example.invalid/b","title":"Čaj","author":"","image_url":null},
 			{"feed_url":"https://example.invalid/a","title":"Tea","author":"","image_url":null}]}`},
@@ -88,8 +92,9 @@ func TestMethods(t *testing.T) {
 			`{"podcasts":[{"feed_url":"https://example.invalid/a","title":"Tea","author":"","image_url":null}]}`},
 		{"parse_opml", `{"opml":"<opml><body><outline><outline xmlUrl='https://example.invalid/a'/></outline></body></opml>"}`,
 			`{"urls":["https://example.invalid/a"]}`},
-		{"export_opml", `{"podcasts":[{"title":"Čaj","feed_url":"https://example.invalid/a","link":null}]}`,
-			`{"opml":"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head>\n    <title>EasyPodcast subscriptions</title>\n  </head>\n  <body>\n    <outline text=\"Čaj\" type=\"rss\" xmlUrl=\"https://example.invalid/a\"></outline>\n  </body>\n</opml>"}`},
+		{"export_opml", `{"podcasts":[{"title":"Čaj","feed_url":"https://example.invalid/a","link":null},
+			{"title":"","feed_url":"https://example.invalid/b","link":null}]}`,
+			`{"opml":"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head>\n    <title>EasyPodcast subscriptions</title>\n  </head>\n  <body>\n    <outline text=\"Čaj\" type=\"rss\" xmlUrl=\"https://example.invalid/a\"></outline>\n    <outline type=\"rss\" xmlUrl=\"https://example.invalid/b\"></outline>\n  </body>\n</opml>"}`},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			data, large := l.call(tc.method, tc.request)
@@ -125,12 +130,17 @@ func TestCallErrors(t *testing.T) {
 	data, _ = l.call("missing", "{}")
 	checkReply(t, data, `{"error":{"kind":"internal","message":"unknown method"}}`)
 	for _, tc := range []struct{ method, body string }{
-		{"normalize_url", "{"}, {"normalize_url", "null"}, {"normalize_url", `{"url":42}`}, {"fetch", "{}"},
-		{"normalize_texts", `{"texts":[null]}`}, {"match", `{"existing":[],"incoming":[],"ambiguous":["45"]}`},
-		{"match", `{"existing":[null],"incoming":[],"ambiguous":[]}`}, {"match", `{"existing":[],"incoming":[{}],"ambiguous":[]}`},
+		{"normalize_url", "{"}, {"normalize_url", `{"url":42}`},
+		{"normalize_texts", `{"texts":["` + "\xff" + `"]}`},
+		{"match", `{"existing":[],"incoming":[],"ambiguous":["45"]}`},
+		{"match", `{"existing":[],"incoming":[],"ambiguous":["` + strings.Repeat("z", 64) + `"]}`},
 	} {
 		data, _ = l.call(tc.method, tc.body)
 		checkReply(t, data, `{"error":{"kind":"internal","message":"invalid request"}}`)
+	}
+	for _, tc := range []struct{ method, body string }{{"normalize_url", "null"}, {"fetch", "{}"}} {
+		data, _ = l.call(tc.method, tc.body)
+		checkReply(t, data, `{"error":{"kind":"feed","message":"feed_url must be an HTTP or HTTPS URL without credentials"}}`)
 	}
 }
 

@@ -11,9 +11,9 @@ const maxStoredFeedEpisodes = 50_000
 const errStoredEpisodeLimit = Error("podcast has reached the stored episode limit")
 
 type Identity struct {
-	ID           int64
-	GUID         string
-	EnclosureURL string
+	ID           int64  `json:"id"`
+	GUID         string `json:"guid"`
+	EnclosureURL string `json:"enclosure_url"`
 }
 
 type Match struct {

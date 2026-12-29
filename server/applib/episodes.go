@@ -17,19 +17,14 @@ func milliseconds(t *time.Time) *int64 {
 }
 
 type episode struct {
-	GUID              string  `json:"guid"`
-	Title             string  `json:"title"`
-	PublishedAt       *int64  `json:"published_at"`
-	DurationSeconds   *int64  `json:"duration_s"`
-	EnclosureURL      string  `json:"enclosure_url"`
-	EnclosureType     *string `json:"enclosure_type"`
-	EnclosureLength   *int64  `json:"enclosure_length"`
-	Link              *string `json:"link"`
-	ImageURL          *string `json:"image_url"`
-	Description       string  `json:"description"`
-	SearchTitle       string  `json:"search_title"`
-	SearchDescription string  `json:"search_description"`
-	Fingerprint       string  `json:"fingerprint,omitempty"`
+	// Stored fingerprints depend on this JSON field order.
+	GUID        string `json:"guid"`
+	Title       string `json:"title"`
+	PublishedAt *int64 `json:"published_at"`
+	feed.Episode
+	SearchTitle       string `json:"search_title"`
+	SearchDescription string `json:"search_description"`
+	Fingerprint       string `json:"fingerprint,omitempty"`
 }
 
 func fetchResult(f feed.Response) map[string]any {
@@ -38,9 +33,7 @@ func fetchResult(f feed.Response) map[string]any {
 		episodes := make([]episode, len(d.Episodes))
 		for i, e := range d.Episodes {
 			episodes[i] = episode{
-				Title: e.Title, PublishedAt: milliseconds(e.PublishedAt), DurationSeconds: e.DurationSeconds,
-				EnclosureURL: e.EnclosureURL, EnclosureType: e.EnclosureType, EnclosureLength: e.EnclosureLength,
-				Link: e.Link, ImageURL: e.ImageURL, Description: e.Description,
+				Title: e.Title, PublishedAt: milliseconds(e.PublishedAt), Episode: e,
 				SearchTitle: feed.NormalizeSearchText(e.Title), SearchDescription: feed.NormalizeSearchText(e.Description),
 			}
 			// The matcher may keep the stored GUID when the feed changes it.
@@ -63,16 +56,6 @@ type matchedEpisode struct {
 }
 
 func match(r *request) (map[string]any, error) {
-	if r.Existing == nil || r.Ambiguous == nil || r.Incoming == nil {
-		return nil, errInvalidRequest
-	}
-	existing := make([]feed.Identity, len(r.Existing))
-	for i, e := range r.Existing {
-		if e.ID == nil || e.GUID == nil || e.EnclosureURL == nil {
-			return nil, errInvalidRequest
-		}
-		existing[i] = feed.Identity{ID: *e.ID, GUID: *e.GUID, EnclosureURL: *e.EnclosureURL}
-	}
 	hashes := make([][]byte, len(r.Ambiguous))
 	for i, s := range r.Ambiguous {
 		hash, err := hex.DecodeString(s)
@@ -83,15 +66,12 @@ func match(r *request) (map[string]any, error) {
 	}
 	incoming := make([]feed.Episode, len(r.Incoming))
 	for i, e := range r.Incoming {
-		if e.GUID == nil || e.EnclosureURL == nil {
-			return nil, errInvalidRequest
-		}
-		incoming[i] = feed.Episode{GUID: *e.GUID, EnclosureURL: *e.EnclosureURL}
+		incoming[i] = feed.Episode{GUID: e.GUID, EnclosureURL: e.EnclosureURL}
 		if e.PublishedAt != nil {
 			incoming[i].PublishedAt = new(time.UnixMilli(*e.PublishedAt))
 		}
 	}
-	matches, added, err := feed.MatchEpisodes(existing, hashes, incoming)
+	matches, added, err := feed.MatchEpisodes(r.Existing, hashes, incoming)
 	if err != nil {
 		return nil, err
 	}
