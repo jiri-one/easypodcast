@@ -209,9 +209,11 @@ class _LoginPageState extends State<LoginPage> {
             ..reset()
             ..start();
           setState(
-            () => _progress = finishing
+            () => _progress = !finishing
+                ? strings.transferProgress(done, total)
+                : _move
                 ? strings.transferFinishing
-                : strings.transferProgress(done, total),
+                : strings.syncLoading,
           );
         },
       );
@@ -349,16 +351,26 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     Text(strings.deviceNameHelp, style: detailStyle),
-                    if (_connecting)
-                      EinkToggleRow(
-                        title: strings.transferLibrary,
-                        description: _move
-                            ? strings.transferLibraryOn
-                            : strings.transferLibraryOff,
-                        value: _move,
-                        onPressed: () => setState(() => _move = !_move),
-                      ),
                     const SizedBox(height: 12),
+                    if (_connecting) ...[
+                      DecoratedBox(
+                        position: DecorationPosition.foreground,
+                        decoration: BoxDecoration(
+                          border: Border.all(),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: EinkToggleRow(
+                          title: strings.transferLibrary,
+                          description: _move
+                              ? strings.transferLibraryOn
+                              : strings.transferLibraryOff,
+                          value: _move,
+                          onPressed: () => setState(() => _move = !_move),
+                          last: true,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (_error case final String error) ...[
                       EinkError(error),
                       const SizedBox(height: 8),

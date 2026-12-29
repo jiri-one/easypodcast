@@ -360,12 +360,14 @@ class EinkToggleRow extends StatelessWidget {
     this.description,
     required this.value,
     required this.onPressed,
+    this.last = false,
   });
 
   final String title;
   final String? description;
   final bool value;
   final VoidCallback onPressed;
+  final bool last;
 
   @override
   Widget build(BuildContext context) => EinkRow(
@@ -375,6 +377,7 @@ class EinkToggleRow extends StatelessWidget {
     ],
     toggled: value,
     onPressed: onPressed,
+    last: last,
     trailing: ExcludeSemantics(
       child: Container(
         width: 52,
