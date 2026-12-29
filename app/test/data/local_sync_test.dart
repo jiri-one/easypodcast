@@ -244,7 +244,7 @@ void main() {
     var block = false;
     var waiting = 0;
     final url = await serve((r) async {
-      if (block && r.uri.path != '/4') {
+      if (block && r.uri.path != '/manual') {
         waiting++;
         await gate.future;
       }
@@ -255,12 +255,12 @@ void main() {
         ),
       );
     });
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 3; i++) {
       await library.subscribe('$url/$i');
     }
-    block = true;
-    final last = library.podcasts.firstWhere((p) => p.feedUrl == '$url/4');
     clock.advance(const Duration(hours: 2));
+    final last = await library.subscribe('$url/manual');
+    block = true;
     connection = ConnectivityResult.none;
     network.add(true);
     await until(() => client.finished == 2);

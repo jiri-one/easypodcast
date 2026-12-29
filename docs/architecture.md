@@ -328,10 +328,11 @@ is disabled and a wait request raises `StateWaitUnsupported`.
 
 The app checks for due feeds on startup, return to the foreground, a usable Android network and
 every 15 minutes while in the foreground or playing. It skips automatic passes without an Android
-network. There is no background job. Up to three feeds run at once. The library pulls once at the
-end of a changed pass. A manual pass reports progress separately and single-feed refreshes can run
-at once. Concurrent requests for one podcast share an attempt. On exit the app cancels native
-requests, starts no more and waits up to a second for the interrupted feeds to be saved as due.
+network. There is no background job. A pass runs up to seven feed requests at once, leaving an
+eighth slot for the listener. The library pulls once at the end of a changed pass. A manual pass
+reports progress separately and single-feed refreshes can run at once. Concurrent requests for one
+podcast share an attempt. On exit the app cancels native requests, starts no more and waits up to
+a second for the interrupted feeds to be saved as due.
 
 Each attempt commits the next failure count and backoff before making the request. Success schedules
 another fetch in one hour with ±10% jitter. Failures double the delay with up to 10% subtracted,
@@ -346,7 +347,7 @@ fingerprint, resolved GUID, estimated publication and archive status avoids rewr
 
 The device supplies its country to Apple when available and uses Youradio only for Czech language
 or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only
-download setting. OPML import runs four subscriptions at a time without a deadline for the whole file.
+download setting. OPML import runs seven subscriptions at a time without a deadline for the whole file.
 Local catalogue searches use the first 900 distinct normalized words to stay within SQLite's
 parameter limit. Global searches exclude title-only matches before taking the newest 100.
 

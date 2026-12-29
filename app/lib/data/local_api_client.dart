@@ -231,12 +231,19 @@ class LocalApiClient implements ApiClient {
     );
   }
 
+  Future<List<R>> _fetchFeeds<T, R>(
+    Iterable<T> input,
+    Future<R> Function(T) read,
+  ) =>
+      // Leave one of the eight request slots for a single feed.
+      fetchAll(input.takeWhile((_) => !_closed), read, workers: 7);
+
   @override
   Future<OpmlImportResult> importOpml(String opml, {Duration? timeout}) async {
     final urls = await _call(() => _feeds.parseOpml(opml), status: 400);
     var added = 0;
     var existing = 0;
-    final errors = await fetchAll(urls.takeWhile((_) => !_closed), (url) async {
+    final errors = await _fetchFeeds(urls, (url) async {
       try {
         if ((await _subscribe(url)).added) {
           added++;
@@ -274,10 +281,9 @@ class LocalApiClient implements ApiClient {
   Future<bool> refreshDue() async {
     if (_closed || !await _online()) return false;
     final ids = await _catalogue.targets(_clock());
-    final attempts = await fetchAll(
-      ids.takeWhile((_) => !_closed),
+    final attempts = await _fetchFeeds(
+      ids,
       (id) => _refresh(id, dueOnly: true),
-      workers: 3,
     );
     return attempts.any((a) => a != _Attempt.skipped);
   }
@@ -297,12 +303,11 @@ class LocalApiClient implements ApiClient {
     try {
       final ids = await _catalogue.targets(null);
       _manual = (running: true, done: 0, total: ids.length);
-      final targets = ids.takeWhile((_) => !_closed);
-      final attempts = await fetchAll(targets, (id) async {
+      final attempts = await _fetchFeeds(ids, (id) async {
         final attempt = await _refresh(id);
         _manual = (running: true, done: _manual.done + 1, total: ids.length);
         return attempt;
-      }, workers: 3);
+      });
       if (attempts.contains(_Attempt.offline) &&
           !attempts.contains(_Attempt.reached)) {
         _manualError = OfflineException();

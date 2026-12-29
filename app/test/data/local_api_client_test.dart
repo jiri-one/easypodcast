@@ -429,9 +429,10 @@ void main() {
     },
   );
 
-  test('OPML runs four feeds at a time and reports failures in input order', () async {
+  test('OPML starts a seventh subscription and reports failures in input order', () async {
     await expectLater(api.importOpml('broken'), status(400));
-    await api.subscribe('$base/known');
+    final known = await api.subscribe('$base/known');
+    await api.unsubscribe(known.id);
     final gate = Completer<void>();
     handle = (r) async {
       await gate.future;
@@ -439,13 +440,16 @@ void main() {
     };
     final result = api.importOpml(
       '<opml><body>${[
-        for (final name in ['bad1', 'a', 'b', 'c', 'known', 'bad2', 'd', 'a']) '<outline xmlUrl="$base/$name"/>',
+        for (final name in ['bad1', 'a', 'b', 'c', 'bad2', 'd', 'known', 'a']) '<outline xmlUrl="$base/$name"/>',
       ].join()}</body></opml>',
       timeout: const Duration(milliseconds: 1),
     );
-    await until(() => requests == 5);
-    expect(requests, 5);
-    gate.complete();
+    try {
+      await until(() async => (await row(known.id))['subscribed'] == 1)
+          .timeout(const Duration(seconds: 2));
+    } finally {
+      gate.complete();
+    }
     final imported = await result;
     expect((imported.added, imported.existing), (4, 2));
     expect(imported.failed.map((f) => f.feedUrl), ['$base/bad1', '$base/bad2']);
@@ -578,29 +582,42 @@ void main() {
     );
   });
 
-  test('automatic pass keeps one slot for a single manual refresh', () async {
-    for (var i = 0; i < 5; i++) {
-      await api.subscribe('$base/$i');
-    }
-    now = now.add(const Duration(hours: 2));
-    final waiting = <HttpRequest>[];
-    handle = waiting.add;
-    final pass = api.refreshDue();
-    await until(() => waiting.length == 3);
-    final p = (await api.podcasts())!.value.last;
-    final single = api.refreshPodcast(p.id);
-    await until(() => waiting.length == 4);
-    final last = waiting.singleWhere((r) => r.uri.path == '/4');
-    send(last, feed());
-    await single;
-    expect(waiting, hasLength(4));
-    handle = (r) => send(r, feed());
-    for (final r in waiting.where((r) => r != last)) {
-      send(r, feed());
-    }
-    expect(await pass, isTrue);
-    expect(requests, 10);
-  });
+  Future<int> claimed() async => (await db.query(
+    'local_podcasts',
+    columns: ['id'],
+    where: 'failures = 1',
+  )).length;
+
+  test(
+    'seven automatic attempts leave room for a single manual refresh',
+    () async {
+      final shows = [
+        for (var i = 0; i < 9; i++) await api.subscribe('$base/$i'),
+      ];
+      now = now.add(const Duration(hours: 2));
+      final gate = Completer<void>();
+      handle = (r) async {
+        await gate.future;
+        send(r, feed());
+      };
+      final pass = api.refreshDue();
+      Future<void>? single;
+      try {
+        await until(() async => await claimed() == 7)
+            .timeout(const Duration(seconds: 2));
+        single = api.refreshPodcast(shows.last.id);
+        await until(() async => await claimed() == 8)
+            .timeout(const Duration(seconds: 2));
+        expect((await row(shows[7].id))['failures'], 0);
+        expect((await row(shows.last.id))['failures'], 1);
+      } finally {
+        gate.complete();
+      }
+      await single;
+      expect(await pass, isTrue);
+      expect(requests, 18);
+    },
+  );
 
   test('closing during a refresh leaves the feed due', () async {
     final p = await api.subscribe(base);
@@ -641,19 +658,24 @@ void main() {
   test(
     'closing interrupts native fetches and suppresses queued work',
     () async {
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 9; i++) {
         await api.subscribe('$base/$i');
       }
       handle = (r) {};
       await api.refresh();
-      await until(() => requests == 8);
-      api.close();
+      try {
+        await until(() async => requests >= 13 && await claimed() == 7)
+            .timeout(const Duration(seconds: 2));
+      } finally {
+        await api.close();
+      }
       await expectLater(
         waitForPass(api).timeout(const Duration(seconds: 3)),
         offline,
       );
       await expectLater(api.subscribe(base), offline);
-      expect(requests, 8);
+      expect(requests, lessThanOrEqualTo(16));
+      expect(await claimed(), 0);
     },
   );
 
