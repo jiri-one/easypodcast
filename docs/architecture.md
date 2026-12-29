@@ -315,6 +315,10 @@ active client. Switching to device-only mode keeps the copy and gives it a new r
 `meta.server_id`. Each catalogue write checks that UUID in its transaction so a late reply cannot
 change another library.
 
+The app uses the bundled SQLite in a worker isolate on both platforms. Android enables
+write-ahead logging with full synchronization. Linux keeps the default rollback journal so a
+read-only MCP session can open a closed database without creating files.
+
 SQLite schema 6 adds `local_podcasts` (including validators, refresh schedule, feed order and
 episode-list version), `local_feed_aliases`, `local_episodes` (including descriptions and normalized
 search text) and `local_ambiguous_guids`. Newly allocated podcast and episode IDs start above 2^40.

@@ -64,11 +64,18 @@ class LocalStore {
 
   static Future<Database> open(
     DatabaseFactory factory,
-    String path,
-  ) => factory.openDatabase(
+    String path, {
+    bool wal = false,
+  }) => factory.openDatabase(
     path,
     options: OpenDatabaseOptions(
       version: schemaVersion,
+      onConfigure: (db) async {
+        if (!wal) return;
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+        // A whole-library restore would otherwise keep its WAL until exit.
+        await db.rawQuery('PRAGMA journal_size_limit = ${4 * 1024 * 1024}');
+      },
       onCreate: (db, _) async {
         await createSchema(db);
         await _createCatalogue(db);

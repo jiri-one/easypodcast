@@ -24,6 +24,8 @@ Future<(LocalStore, SqfliteLibrary)> _openLibrary(HttpApiClient api) async {
   final db = await LocalStore.open(
     databaseFactoryFfi,
     p.join(directory.path, 'easypodcast.db'),
+    // A read-only MCP session on Linux would create WAL files.
+    wal: Platform.isAndroid,
   );
   final store = LocalStore(db);
   return (store, await SqfliteLibrary.open(store, api));

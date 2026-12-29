@@ -94,9 +94,18 @@ void main() {
         await legacy.close();
       }
 
-      final db = await LocalStore.open(databaseFactoryFfi, path);
+      final db = await LocalStore.open(databaseFactoryFfi, path, wal: true);
       addTearDown(db.close);
       expect(await db.getVersion(), LocalStore.schemaVersion);
+      expect(
+        (await db.rawQuery('PRAGMA journal_mode')).single.values.single,
+        'wal',
+      );
+      expect((await db.rawQuery('PRAGMA synchronous')).single.values.single, 2);
+      expect(
+        (await db.rawQuery('PRAGMA journal_size_limit')).single.values.single,
+        4 * 1024 * 1024,
+      );
       final store = LocalStore(db);
       expect(await store.description(7), (text: 'Saved notes', version: null));
       final snapshot = await store.load();
