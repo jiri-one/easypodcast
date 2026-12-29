@@ -51,6 +51,7 @@ type request struct {
 	URL          string          `json:"url"`
 	ETag         string          `json:"etag"`
 	LastModified string          `json:"last_modified"`
+	BodyHash     *string         `json:"body_hash"`
 	Existing     []feed.Identity `json:"existing"`
 	Ambiguous    []string        `json:"ambiguous"`
 	Incoming     []struct {
@@ -132,12 +133,20 @@ func (l *library) dispatch(ctx context.Context, method string, r *request) (any,
 			jpeg, err := l.client().Thumbnail(ctx, r.URL)
 			return map[string][]byte{"jpeg": jpeg}, err
 		default:
-			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified)
+			var previous []string
+			if r.BodyHash != nil {
+				previous = []string{*r.BodyHash}
+			}
+			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, previous...)
 			r.large = f.Large
 			if err != nil {
 				return nil, err
 			}
-			return fetchResult(f), nil
+			result := fetchResult(f)
+			if r.BodyHash != nil {
+				result["body_hash"] = f.BodyHash
+			}
+			return result, nil
 		}
 	case "match":
 		return match(r)

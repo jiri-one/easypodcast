@@ -322,9 +322,9 @@ The library keeps its usual copy of the lists. Schema 6 also stores GUIDs in `ep
 old list versions and ETags once so the next server pull fills them. Startup skips the GUID column.
 Lists sort by ascending position relative to the end, so prepending a new episode leaves older
 rows untouched. Existing positions stay valid until the list next changes.
-The only listening state and queue are in `episode_states` and `queue`. A push acknowledges the records sent, a state pull reports no change,
-and an episode state lookup returns null. Live waiting is disabled and a wait request raises
-`StateWaitUnsupported`.
+The only listening state and queue are in `episode_states` and `queue`. A push acknowledges the
+records sent, a state pull reports no change, and an episode state lookup returns null. Live waiting
+is disabled and a wait request raises `StateWaitUnsupported`.
 
 The app checks for due feeds on startup, return to the foreground, a usable Android network and
 every 15 minutes while in the foreground or playing. It skips automatic passes without an Android
@@ -336,11 +336,13 @@ requests, starts no more and waits up to a second for the interrupted feeds to b
 Each attempt commits the next failure count and backoff before making the request. Success schedules
 another fetch in one hour with ±10% jitter. Failures double the delay with up to 10% subtracted,
 capped at 24 hours. Connection errors restore the previous count and retry in a minute. A next
-refresh more than 24 hours ahead counts as due after a clock change. A successful response updates
-the catalogue in one transaction using bounded batches. Each episode carries the first eight bytes
-of SHA-256 over its stored fields except the GUID as 16 hex digits. The hash input uses length-prefixed
-strings and distinguishes null from empty text or zero. Matching this fingerprint, resolved
-GUID, estimated publication and archive status avoids rewriting an unchanged row.
+refresh more than 24 hours ahead counts as due after a clock change. The device saves a SHA-256
+digest of the final response URL and decompressed feed body in `local_podcasts`. A matching body
+skips parsing and matching while updating the HTTP validators and refresh schedule. A successful
+response updates the catalogue in one transaction using bounded batches. Each episode carries the
+first eight bytes of SHA-256 over its stored fields except the GUID as 16 hex digits. The hash input
+uses length-prefixed strings and distinguishes null from empty text or zero. Matching this
+fingerprint, resolved GUID, estimated publication and archive status avoids rewriting an unchanged row.
 
 The device supplies its country to Apple when available and uses Youradio only for Czech language
 or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only

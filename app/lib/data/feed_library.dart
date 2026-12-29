@@ -33,6 +33,7 @@ typedef FeedResponse = ({
   String url,
   String etag,
   String lastModified,
+  String bodyHash,
   FeedDocument? document,
 });
 
@@ -143,17 +144,20 @@ final class FeedLibrary {
     String url, {
     String? etag,
     String? lastModified,
+    String bodyHash = '',
   }) => Isolate.run(() {
     final data = _call('fetch', {
       'url': url,
       'etag': etag,
       'last_modified': lastModified,
+      'body_hash': bodyHash,
     });
     final document = data['document'] as _Json?;
     return (
       url: data['url'] as String,
       etag: data['etag'] as String,
       lastModified: data['last_modified'] as String,
+      bodyHash: data['body_hash'] as String,
       document: document == null ? null : _document(document),
     );
   });

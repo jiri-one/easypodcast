@@ -146,6 +146,60 @@ void main() {
     },
   );
 
+  test('a body hash survives a 304 and changes with the final URL', () async {
+    var path = 'first';
+    var title = 'One';
+    var etag = 'v1';
+    handle = (r) {
+      if (r.uri.path == '/feed') {
+        r.response.redirect(Uri.parse('$base/$path/rss'));
+        return;
+      }
+      if (r.headers.value('if-none-match') == etag) {
+        r.response.statusCode = 304;
+        r.response.close();
+        return;
+      }
+      r.response.headers.set('ETag', etag);
+      send(r, feed('<item><title>$title</title><enclosure url="ep"/></item>'));
+    };
+    final show = await api.subscribe('$base/feed');
+    Future<Object?> hash() async => (await row(show.id))['body_hash'];
+    final first = await hash();
+    expect(first, isNotEmpty);
+    await api.refreshPodcast(show.id);
+    expect(await hash(), first);
+
+    etag = 'v2';
+    now = now.add(const Duration(hours: 1));
+    await LocalApiClient(store, clock: () => now).refreshPodcast(show.id);
+    expect(await hash(), first);
+    final saved = await row(show.id);
+    expect(saved['etag'], 'v2');
+    expect(saved['last_success_at'], now.millisecondsSinceEpoch);
+    expect(saved['episodes_version'], 1);
+
+    etag = 'v3';
+    path = 'second';
+    await api.refreshPodcast(show.id);
+    final moved = await hash();
+    expect(moved, isNot(first));
+    final list = (await api.episodes(show.id))!.value;
+    expect(
+      list.singleWhere((e) => !e.removedFromFeed).enclosureUrl,
+      '$base/second/ep',
+    );
+
+    etag = 'v4';
+    title = 'Two';
+    await api.refreshPodcast(show.id);
+    expect(await hash(), isNot(moved));
+    expect(
+      (await api.episodes(show.id))!.value.map((e) => e.title),
+      contains('Two'),
+    );
+  });
+
   test('matches, archives, reorders and only rewrites changed rows', () async {
     var items = ['one', 'two', 'three'];
     handle = (r) => send(

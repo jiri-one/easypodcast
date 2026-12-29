@@ -13,6 +13,7 @@ typedef FeedTarget = ({
   String url,
   String? etag,
   String? lastModified,
+  String bodyHash,
   int failures,
   Duration backoff,
 });
@@ -259,6 +260,7 @@ class LocalCatalogue {
         'feed_url',
         'etag',
         'last_modified',
+        'body_hash',
         'failures',
         'next_refresh_at',
       ],
@@ -291,6 +293,7 @@ class LocalCatalogue {
       url: row['feed_url'] as String,
       etag: row['etag'] as String?,
       lastModified: row['last_modified'] as String?,
+      bodyHash: row['body_hash'] as String,
       failures: old,
       backoff: backoff,
     );
@@ -434,6 +437,7 @@ class LocalCatalogue {
           'feed_url': url,
           'etag': response.etag,
           'last_modified': response.lastModified,
+          'body_hash': response.bodyHash,
           'last_success_at': now.millisecondsSinceEpoch,
           'last_error': null,
           'failures': 0,

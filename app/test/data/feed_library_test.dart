@@ -99,15 +99,20 @@ void main() {
       expect(other.enclosureLength, isNull);
       expect(other.link, isNull);
       expect(other.imageUrl, isNull);
+      final repeated = await library.fetch(url, bodyHash: result.bodyHash);
+      expect(repeated.document, isNull);
+      expect(repeated.bodyHash, result.bodyHash);
       final unchanged = await library.fetch(
         url,
         etag: result.etag,
         lastModified: result.lastModified,
+        bodyHash: result.bodyHash,
       );
       expect(unchanged, (
         url: url,
         etag: '"v1"',
         lastModified: modified,
+        bodyHash: result.bodyHash,
         document: null,
       ));
     },

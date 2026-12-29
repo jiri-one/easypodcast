@@ -239,3 +239,23 @@ func TestLargeFeed(t *testing.T) {
 		t.Fatalf("large %t, %s", large, data)
 	}
 }
+
+func TestFetchBodyHash(t *testing.T) {
+	l := newLibrary()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "<rss><channel><title>Test</title></channel></rss>")
+	}))
+	defer server.Close()
+	data, _ := l.call("fetch", `{"url":"`+server.URL+`","body_hash":""}`)
+	var reply struct {
+		Result struct {
+			Hash string `json:"body_hash"`
+		}
+	}
+	if err := json.Unmarshal(data, &reply); err != nil || len(reply.Result.Hash) != 64 {
+		t.Fatalf("missing hash: %s", data)
+	}
+	request := `{"url":"` + server.URL + `","body_hash":"` + reply.Result.Hash + `"}`
+	data, _ = l.call("fetch", request)
+	checkReply(t, data, `{"result":{"url":"`+server.URL+`","etag":"","last_modified":"","body_hash":"`+reply.Result.Hash+`","document":null}}`)
+}

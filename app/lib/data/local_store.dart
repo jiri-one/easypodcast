@@ -122,7 +122,8 @@ class LocalStore {
         title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
         description TEXT NOT NULL DEFAULT '', image_url TEXT, link TEXT,
         subscribed INTEGER NOT NULL DEFAULT 1, show_in_new_episodes INTEGER NOT NULL DEFAULT 1,
-        etag TEXT, last_modified TEXT, last_success_at INTEGER, last_error TEXT,
+        etag TEXT, last_modified TEXT, body_hash TEXT NOT NULL DEFAULT '',
+        last_success_at INTEGER, last_error TEXT,
         failures INTEGER NOT NULL DEFAULT 0, next_refresh_at INTEGER NOT NULL DEFAULT 0,
         feed_episode_order TEXT, episodes_version INTEGER NOT NULL DEFAULT 0)''')
       ..execute('''CREATE TABLE local_feed_aliases (

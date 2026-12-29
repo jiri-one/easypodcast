@@ -217,3 +217,39 @@ func TestFetchInvalidRedirect(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchHashUsesBodyAndFinalAddress(t *testing.T) {
+	client := NewClient("EasyPodcast/test", true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path := r.URL.Query().Get("to"); path != "" {
+			http.Redirect(w, r, path, http.StatusFound)
+			return
+		}
+		if r.Header.Get("If-None-Match") == "v1" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, `<rss><channel><title>Show</title><item><enclosure url="ep.mp3"/></item></channel></rss>`)
+	}))
+	defer server.Close()
+	url := server.URL + "?to=/one/rss"
+	first, err := client.Fetch(t.Context(), url, "", "", "")
+	if err != nil || first.Document == nil || first.BodyHash == "" {
+		t.Fatalf("first: %+v, %v", first, err)
+	}
+	for _, etag := range []string{"", "v1"} {
+		same, err := client.Fetch(t.Context(), url, etag, "", first.BodyHash)
+		if err != nil || same.Document != nil || same.BodyHash != first.BodyHash {
+			t.Fatalf("repeat with ETag %q: %+v, %v", etag, same, err)
+		}
+	}
+	moved, err := client.Fetch(t.Context(), server.URL+"?to=/two/rss", "", "", first.BodyHash)
+	if err != nil || moved.BodyHash == first.BodyHash || moved.Document == nil ||
+		moved.Document.Episodes[0].EnclosureURL != server.URL+"/two/ep.mp3" {
+		t.Fatalf("new base: %+v, %v", moved, err)
+	}
+	full, err := client.Fetch(t.Context(), url, "", "")
+	if err != nil || full.Document == nil || full.BodyHash != "" {
+		t.Fatalf("unconditional: %+v, %v", full, err)
+	}
+}

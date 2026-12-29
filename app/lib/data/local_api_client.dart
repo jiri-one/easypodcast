@@ -353,6 +353,7 @@ class LocalApiClient implements ApiClient {
           target.url,
           etag: target.etag,
           lastModified: target.lastModified,
+          bodyHash: target.bodyHash,
         ),
       );
       await _save(id, target.url, response);
