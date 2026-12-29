@@ -48,7 +48,8 @@ class LocalApiClient implements ApiClient {
     if (_closed) throw OfflineException();
     _calls++;
     try {
-      return await invoke();
+      // AOT code would read a stale count in a finally after a throw in the catch.
+      return await invoke().whenComplete(() => _calls--);
     } on FeedLibraryException catch (error) {
       if (error.kind == FeedErrorKind.connection) throw OfflineException(error);
       throw ApiException(status, error.message);
