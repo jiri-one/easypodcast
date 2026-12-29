@@ -53,6 +53,7 @@ void main() {
       playerCover: true,
     );
     try {
+      await app.tapText(app.strings.connectServer);
       await write(app, '16-login');
       await app.login();
       await app.services.player.setSpeed(1.2);

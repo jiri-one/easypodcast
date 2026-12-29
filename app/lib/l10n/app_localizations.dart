@@ -102,6 +102,60 @@ abstract class AppLocalizations {
   /// **'EasyPodcast'**
   String get appTitle;
 
+  /// No description provided for @startQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Where should your podcasts live?'**
+  String get startQuestion;
+
+  /// No description provided for @withoutServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Use without a server'**
+  String get withoutServer;
+
+  /// No description provided for @withoutServerHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'This app will fetch the feeds itself. Your subscriptions and listening history stay only on this device.'**
+  String get withoutServerHelp;
+
+  /// No description provided for @connectServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to a server'**
+  String get connectServer;
+
+  /// No description provided for @connectServerHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions, the queue and listening positions are shared between your devices. You need your own EasyPodcast server.'**
+  String get connectServerHelp;
+
+  /// No description provided for @noServer.
+  ///
+  /// In en, this message translates to:
+  /// **'No server'**
+  String get noServer;
+
+  /// No description provided for @noServerHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'This app fetches the feeds itself. Your subscriptions and listening history are only on this device.'**
+  String get noServerHelp;
+
+  /// No description provided for @directoryNoNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Search works only with an internet connection.'**
+  String get directoryNoNetwork;
+
+  /// No description provided for @feedUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t fetch the feed. Check the address and your connection.'**
+  String get feedUnreachable;
+
   /// No description provided for @inProgress.
   ///
   /// In en, this message translates to:
@@ -987,7 +1041,7 @@ abstract class AppLocalizations {
   /// No description provided for @addPodcastHelp.
   ///
   /// In en, this message translates to:
-  /// **'Paste the RSS feed address. The server will fetch the podcast and subscribe to it.'**
+  /// **'Paste the RSS feed address to subscribe to the podcast.'**
   String get addPodcastHelp;
 
   /// No description provided for @invalidFeedUrl.
@@ -999,7 +1053,7 @@ abstract class AppLocalizations {
   /// No description provided for @invalidFeed.
   ///
   /// In en, this message translates to:
-  /// **'The server couldn\'t find a usable feed at that address. Check the address.'**
+  /// **'There is no usable feed at that address. Check the address.'**
   String get invalidFeed;
 
   /// No description provided for @subscribeFailed.
@@ -1059,7 +1113,7 @@ abstract class AppLocalizations {
   /// No description provided for @unsubscribeHelp.
   ///
   /// In en, this message translates to:
-  /// **'The server will stop fetching new episodes. Existing episodes and their listening status will be kept.'**
+  /// **'New episodes will no longer be fetched. Existing episodes and their listening status will be kept.'**
   String get unsubscribeHelp;
 
   /// No description provided for @notSubscribed.

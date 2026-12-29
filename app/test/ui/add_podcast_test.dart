@@ -133,6 +133,64 @@ void main() {
     }
   });
 
+  for (final fromDirectory in [true, false]) {
+    testWidgets(
+      'local subscription errors and retry by ${fromDirectory ? 'search' : 'address'}',
+      (tester) async {
+        final (app, api, library) = await _open(tester);
+        final l = app.strings;
+        try {
+          await app.services.sync.useWithoutServer();
+          if (fromDirectory) {
+            await tester.enterText(_fields.first, 'vlak');
+            await app.tap(_button(l.search));
+            api.searches.single.response.completeError(OfflineException());
+            await tester.pumpAndSettle();
+            expect(find.text(l.directoryNoNetwork), findsOneWidget);
+            await app.tap(_button(l.search));
+            api.searches.last.response.complete([_railway]);
+            await tester.pumpAndSettle();
+          } else {
+            await tester.enterText(_fields.last, _railway.feedUrl);
+          }
+          Future<void> add() async {
+            if (fromDirectory) {
+              await app.row(_railway.title);
+              await app.dialog(l.addPodcast);
+            } else {
+              await app.tap(_button(l.addPodcast), within: _page);
+            }
+            expect(library.adds.last.feedUrl, _railway.feedUrl);
+          }
+
+          for (final (error, message) in [
+            (OfflineException(), l.feedUnreachable),
+            (
+              ApiException(422, 'unusable'),
+              fromDirectory ? l.feedUnavailable : l.invalidFeed,
+            ),
+          ]) {
+            await add();
+            library.adds.last.response.completeError(error);
+            await tester.pumpAndSettle();
+            expect(find.widgetWithText(EinkError, message), findsOneWidget);
+            await tester.pump(doubleTapGuard);
+          }
+          await add();
+          library.adds.last.response.complete();
+          await tester.pumpAndSettle();
+          expect(_page, findsNothing);
+          expect(
+            find.widgetWithText(EinkHeader, 'railway.example'),
+            findsWidgets,
+          );
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+  }
+
   testWidgets('only subscribed rows show a bold mark and hide the plus', (
     tester,
   ) async {

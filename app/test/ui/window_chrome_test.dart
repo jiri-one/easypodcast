@@ -217,6 +217,7 @@ void main() {
     final app = await open(tester, loggedIn: false);
     final l = app.strings;
     try {
+      await app.tapText(l.connectServer);
       expect(find.byType(LoginPage), findsOneWidget);
       expect(find.byTooltip(withKeys(l.closeWindow, 'Ctrl+Q')), findsOneWidget);
       await tester.drag(find.text(l.signInTitle), drag);

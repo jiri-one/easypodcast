@@ -15,6 +15,37 @@ class AppLocalizationsCs extends AppLocalizations {
   String get appTitle => 'EasyPodcast';
 
   @override
+  String get startQuestion => 'Kde mají být tvoje podcasty?';
+
+  @override
+  String get withoutServer => 'Používat bez serveru';
+
+  @override
+  String get withoutServerHelp =>
+      'Feedy bude stahovat přímo tahle aplikace. Odběry i historie poslechu zůstanou jen v tomto zařízení.';
+
+  @override
+  String get connectServer => 'Připojit k serveru';
+
+  @override
+  String get connectServerHelp =>
+      'Odběry, fronta a pozice poslechu se sdílejí mezi tvými zařízeními. Potřebuješ vlastní server EasyPodcast.';
+
+  @override
+  String get noServer => 'Bez serveru';
+
+  @override
+  String get noServerHelp =>
+      'Feedy stahuje přímo tahle aplikace. Odběry i historie poslechu jsou jen v tomto zařízení.';
+
+  @override
+  String get directoryNoNetwork => 'Hledat jde jen s připojením k internetu.';
+
+  @override
+  String get feedUnreachable =>
+      'Feed se nepodařilo stáhnout. Zkontroluj adresu a připojení.';
+
+  @override
   String get inProgress => 'Rozposlouchané';
 
   @override
@@ -473,7 +504,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get addPodcastHelp =>
-      'Vlož adresu RSS feedu. Server načte podcast a přidá ho do odběrů.';
+      'Vlož adresu RSS feedu a podcast se přidá do odběrů.';
 
   @override
   String get invalidFeedUrl =>
@@ -481,7 +512,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get invalidFeed =>
-      'Server na této adrese nenašel použitelný feed. Zkontroluj adresu.';
+      'Na této adrese není použitelný feed. Zkontroluj adresu.';
 
   @override
   String get subscribeFailed => 'Podcast se nepodařilo přidat. Zkus to znovu.';
@@ -512,7 +543,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get unsubscribeHelp =>
-      'Server přestane načítat nové díly. Dosavadní díly i jejich stav zůstanou.';
+      'Nové díly se přestanou načítat. Dosavadní díly i jejich stav zůstanou.';
 
   @override
   String get notSubscribed => 'Odběr je zrušený.';

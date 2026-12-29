@@ -1,0 +1,152 @@
+import 'package:easypodcast/core/sync.dart';
+import 'package:easypodcast/ui/account_pages.dart';
+import 'package:easypodcast/ui/eink_widgets.dart';
+import 'package:easypodcast/ui/library_views.dart';
+import 'package:easypodcast/ui/settings_pages.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'ui_test_support.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late String font;
+  setUpAll(() async => font = await loadTestFonts());
+
+  for (final locale in const [Locale('cs'), Locale('en')]) {
+    testWidgets('a narrow $locale first screen offers both modes and Back', (
+      tester,
+    ) async {
+      final app = await UiHarness.open(
+        tester,
+        loggedIn: false,
+        size: const Size(250, 560),
+        textScale: 1.8,
+        locale: locale,
+      );
+      final l = app.strings;
+      try {
+        expect(find.widgetWithText(EinkHeader, 'EasyPodcast'), findsOneWidget);
+        expect(find.text(l.startQuestion), findsOneWidget);
+        expect(
+          tester
+              .widget<EinkButton>(
+                find.widgetWithText(EinkButton, l.withoutServer),
+              )
+              .primary,
+          isTrue,
+        );
+        expect(find.text(l.withoutServerHelp), findsOneWidget);
+        await app.scrollTo(
+          find.text(l.connectServerHelp),
+          find.byType(StartPage),
+        );
+        await app.tapText(l.connectServer, within: find.byType(StartPage));
+        expect(find.byType(LoginPage), findsOneWidget);
+        await app.back();
+        expect(find.text(l.startQuestion), findsOneWidget);
+        await app.tapText(l.connectServer, within: find.byType(StartPage));
+        await app.tap(find.byIcon(Icons.arrow_back));
+        await app.tapText(l.withoutServer);
+        expect(app.services.sync.isLoggedIn, isTrue);
+        expect(app.services.sync.isLocal, isTrue);
+        expect(find.byType(StartPage), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await app.finish();
+      }
+    });
+
+    testWidgets('local $locale settings and OPML omit server status', (
+      tester,
+    ) async {
+      final app = await UiHarness.open(
+        tester,
+        loggedIn: false,
+        locale: locale,
+        textScale: 1.8,
+      );
+      final l = app.strings;
+      try {
+        await app.tapText(l.withoutServer);
+        final status = app.services.sync.status as ValueNotifier<SyncStatus>;
+        status.value = SyncStatus(
+          phase: SyncPhase.offline,
+          lastSuccess: DateTime.utc(2026),
+          pending: 2,
+          clockSkewWarning: const Duration(hours: 1),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l.offline), findsNothing);
+        await app.section(LibrarySection.settings);
+        expect(find.text(l.noServer), findsOneWidget);
+        expect(find.byType(ServerStatusLine), findsNothing);
+        expect(find.text(l.serverClockSkew(60)), findsNothing);
+        expect(find.text(l.sendNow), findsNothing);
+        await app.row(l.server);
+        expect(find.text(l.noServerHelp), findsOneWidget);
+        expect(find.text(l.logout), findsNothing);
+        expect(find.byType(EinkButton), findsNothing);
+        await app.back();
+        final settings = find.byKey(const PageStorageKey('settings-list'));
+        await app.scrollTo(find.text(l.alphabeticalPodcasts), settings);
+        expect(find.text(l.liveUpdates), findsNothing);
+        await app.scrollToRow(l.opml, settings);
+        final page = find.byType(OpmlPage);
+        await tester.enterText(find.byType(TextField), '<opml><body/></opml>');
+        await app.tapText(l.opmlImport, within: page);
+        await app.scrollTo(find.text(l.opmlSummary(1, 0, 0)), page);
+        String? copied;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = call.arguments['text'] as String;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await app.tapText(l.opmlExport, within: page);
+        expect(copied, contains('<opml'));
+        await app.scrollTo(find.text(l.opmlCopied), page);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await app.finish();
+      }
+    });
+  }
+
+  testWidgets('Linux Esc leaves the form, including after signing out', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(
+      tester,
+      loggedIn: false,
+      desktopFont: font,
+      size: paperlikeSize,
+    );
+    final l = app.strings;
+    try {
+      await app.tapText(l.connectServer);
+      await app.press(LogicalKeyboardKey.escape);
+      expect(find.text(l.startQuestion), findsOneWidget);
+      await app.tapText(l.connectServer);
+      await app.login();
+      expect(app.services.sync.isLocal, isFalse);
+      await app.section(LibrarySection.settings);
+      await app.row(l.server);
+      await app.tapText(l.logout, within: find.byType(ServerPage));
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.text(l.startQuestion), findsNothing);
+      await app.press(LogicalKeyboardKey.escape);
+      expect(find.text(l.startQuestion), findsOneWidget);
+    } finally {
+      await app.finish();
+    }
+  });
+}

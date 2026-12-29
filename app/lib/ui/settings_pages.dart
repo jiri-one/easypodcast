@@ -41,34 +41,42 @@ class SettingsPage extends StatelessWidget {
     return PageList(
       key: const PageStorageKey('settings-list'),
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            EinkRow(
-              title: strings.server,
-              trailing: const Icon(Icons.chevron_right),
-              onPressed: onServer,
-              last: true,
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  ServerStatusLine(services: services),
-                  if (services.sync.status.value.clockSkewWarning
-                      case final skew?)
-                    Text(
-                      strings.serverClockSkew(skew.abs().inMinutes),
-                      style: detailStyle,
-                    ),
-                ],
+        if (services.sync.isLocal)
+          EinkRow(
+            title: strings.server,
+            details: [Text(strings.noServer, style: detailStyle)],
+            trailing: const Icon(Icons.chevron_right),
+            onPressed: onServer,
+          )
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EinkRow(
+                title: strings.server,
+                trailing: const Icon(Icons.chevron_right),
+                onPressed: onServer,
+                last: true,
               ),
-            ),
-            const Divider(height: 1),
-          ],
-        ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    ServerStatusLine(services: services),
+                    if (services.sync.status.value.clockSkewWarning
+                        case final skew?)
+                      Text(
+                        strings.serverClockSkew(skew.abs().inMinutes),
+                        style: detailStyle,
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+            ],
+          ),
         _ToggleRow(
           title: strings.continueQueue,
           description: settings.autoplayQueue
@@ -110,14 +118,15 @@ class SettingsPage extends StatelessWidget {
           value: settings.skipForwardSeconds,
           onChange: (value) => settings.skipForwardSeconds = value,
         ),
-        _ToggleRow(
-          title: strings.liveUpdates,
-          description: settings.liveUpdates
-              ? strings.liveUpdatesOn
-              : strings.liveUpdatesOff,
-          value: settings.liveUpdates,
-          onPressed: () => settings.liveUpdates = !settings.liveUpdates,
-        ),
+        if (!services.sync.isLocal)
+          _ToggleRow(
+            title: strings.liveUpdates,
+            description: settings.liveUpdates
+                ? strings.liveUpdatesOn
+                : strings.liveUpdatesOff,
+            value: settings.liveUpdates,
+            onPressed: () => settings.liveUpdates = !settings.liveUpdates,
+          ),
         if (downloadsAvailable) ...[
           _ToggleRow(
             title: strings.downloadWifi,
@@ -357,6 +366,9 @@ class _ServerPageState extends State<ServerPage> {
   Widget build(BuildContext context) {
     final strings = context.strings;
     final sync = widget.services.sync;
+    if (sync.isLocal) {
+      return PageList(children: [PageMessage(strings.noServerHelp)]);
+    }
     return PageList(
       children: [
         EinkRow(

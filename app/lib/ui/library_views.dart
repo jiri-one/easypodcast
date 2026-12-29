@@ -57,13 +57,14 @@ bool loadingLibrary(AppServices services) {
 }
 
 class ListProblems extends StatelessWidget {
-  const ListProblems(this.status, {super.key});
+  const ListProblems(this.sync, {super.key});
 
-  final SyncStatus status;
+  final SyncService sync;
 
   @override
   Widget build(BuildContext context) {
-    final problem = syncProblem(context, status);
+    if (sync.isLocal) return const SizedBox.shrink();
+    final problem = syncProblem(context, sync.status.value);
     return problem == null
         ? const SizedBox.shrink()
         : EinkError(problem, inset: true);
@@ -159,7 +160,7 @@ class EpisodeList extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.strings;
     final library = playback.services.library;
-    final problem = ListProblems(playback.services.sync.status.value);
+    final problem = ListProblems(playback.services.sync);
     final loading = episodes.isEmpty && loadingLibrary(playback.services);
     if (kind == EpisodeListKind.queue) {
       return EpisodeQueue(
@@ -567,9 +568,7 @@ class PodcastList extends StatelessWidget {
     return CustomScrollView(
       key: const PageStorageKey(LibrarySection.podcasts),
       slivers: [
-        SliverToBoxAdapter(
-          child: ListProblems(playback.services.sync.status.value),
-        ),
+        SliverToBoxAdapter(child: ListProblems(playback.services.sync)),
         SliverToBoxAdapter(
           child: EinkRow(
             title: strings.addPodcast,

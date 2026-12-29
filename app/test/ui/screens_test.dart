@@ -574,6 +574,7 @@ void main() {
     final app = await _phone(tester, loggedIn: false);
     final l = app.strings;
     try {
+      await app.tapText(l.connectServer);
       expect(find.byType(LoginPage), findsOneWidget);
       Iterable<TextField> fields() =>
           tester.widgetList<TextField>(find.byType(TextField));

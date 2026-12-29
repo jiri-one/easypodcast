@@ -1057,6 +1057,7 @@ void main() {
       );
       const address = 'https://my-podcast.example';
       try {
+        await app.tapText(app.strings.connectServer);
         expect(tester.widget<TextField>(server).controller!.text, isEmpty);
         await tester.enterText(server, address);
         await tester.pumpAndSettle();

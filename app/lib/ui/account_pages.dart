@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -18,8 +19,109 @@ bool _validAddress(String address) {
       url.userInfo.isEmpty;
 }
 
+class StartPage extends StatefulWidget {
+  const StartPage({super.key, required this.services});
+
+  final AppServices services;
+
+  @override
+  State<StartPage> createState() => _StartPageState();
+}
+
+class _StartPageState extends State<StartPage> {
+  late bool _connect =
+      widget.services.sync.serverUrl.isNotEmpty ||
+      (widget.services.settings.lastServerAddress?.trim().isNotEmpty ?? false);
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _start() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await widget.services.sync.useWithoutServer();
+    } on Exception {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_connect) {
+      return LoginPage(
+        services: widget.services,
+        onBack: () => setState(() => _connect = false),
+      );
+    }
+    final strings = context.strings;
+    return _AccountPage(
+      title: strings.appTitle,
+      children: [
+        Text(strings.startQuestion, style: buttonLabelStyle),
+        const SizedBox(height: 20),
+        EinkButton(
+          strings.withoutServer,
+          primary: true,
+          minHeight: 52,
+          onPressed: _busy ? null : _start,
+        ),
+        const SizedBox(height: 8),
+        Text(strings.withoutServerHelp, style: detailStyle),
+        if (_failed) EinkError(strings.actionFailed),
+        const SizedBox(height: 24),
+        EinkButton(
+          strings.connectServer,
+          minHeight: 52,
+          onPressed: _busy ? null : () => setState(() => _connect = true),
+        ),
+        const SizedBox(height: 8),
+        Text(strings.connectServerHelp, style: detailStyle),
+      ],
+    );
+  }
+}
+
+class _AccountPage extends StatelessWidget {
+  const _AccountPage({
+    required this.title,
+    required this.children,
+    this.onBack,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          EinkHeader(title, titleBar: true, onBack: onBack),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: PageList(inset: true, children: children),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.services});
+  const LoginPage({super.key, required this.services, required this.onBack});
+
+  final VoidCallback onBack;
 
   final AppServices services;
 
@@ -112,81 +214,80 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            EinkHeader(strings.signInTitle, titleBar: true),
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: PageList(
-                    inset: true,
-                    children: [
-                      Text(strings.loginHelp, style: detailStyle),
-                      const SizedBox(height: 16),
-                      AutofillGroup(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            LabeledField(
-                              key: const ValueKey('login-address'),
-                              label: strings.serverAddress,
-                              controller: _server,
-                              keyboardType: TextInputType.url,
-                              hint: 'https://…',
-                              onChanged: (text) =>
-                                  widget.services.settings.lastServerAddress =
-                                      text,
-                              textInputAction: TextInputAction.next,
-                              enabled: !_busy,
-                            ),
-                            LabeledField(
-                              key: const ValueKey('login-name'),
-                              label: strings.username,
-                              controller: _name,
-                              textInputAction: TextInputAction.next,
-                              enabled: !_busy,
-                            ),
-                            LabeledField(
-                              key: const ValueKey('login-password'),
-                              label: strings.password,
-                              controller: _password,
-                              obscure: true,
-                              textInputAction: TextInputAction.next,
-                              enabled: !_busy,
-                            ),
-                            LabeledField(
-                              key: const ValueKey('login-device'),
-                              label: strings.deviceName,
-                              controller: _device,
-                              enabled: !_busy,
-                              onSubmitted: (_) => _login(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(strings.deviceNameHelp, style: detailStyle),
-                      const SizedBox(height: 12),
-                      if (_error case final String error) ...[
-                        EinkError(error),
-                        const SizedBox(height: 8),
-                      ],
-                      EinkButton(
-                        _busy ? strings.signingIn : strings.signIn,
-                        primary: true,
-                        minHeight: 52,
-                        onPressed: _login,
-                        alternatives: [strings.signingIn, strings.signIn],
-                      ),
-                    ],
-                  ),
+    void back() {
+      if (!_busy) widget.onBack();
+    }
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) back();
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
+        child: Focus(
+          autofocus: true,
+          child: _AccountPage(
+            title: strings.signInTitle,
+            onBack: back,
+            children: [
+              Text(strings.loginHelp, style: detailStyle),
+              const SizedBox(height: 16),
+              AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LabeledField(
+                      key: const ValueKey('login-address'),
+                      label: strings.serverAddress,
+                      controller: _server,
+                      keyboardType: TextInputType.url,
+                      hint: 'https://…',
+                      onChanged: (text) =>
+                          widget.services.settings.lastServerAddress = text,
+                      textInputAction: TextInputAction.next,
+                      enabled: !_busy,
+                    ),
+                    LabeledField(
+                      key: const ValueKey('login-name'),
+                      label: strings.username,
+                      controller: _name,
+                      textInputAction: TextInputAction.next,
+                      enabled: !_busy,
+                    ),
+                    LabeledField(
+                      key: const ValueKey('login-password'),
+                      label: strings.password,
+                      controller: _password,
+                      obscure: true,
+                      textInputAction: TextInputAction.next,
+                      enabled: !_busy,
+                    ),
+                    LabeledField(
+                      key: const ValueKey('login-device'),
+                      label: strings.deviceName,
+                      controller: _device,
+                      enabled: !_busy,
+                      onSubmitted: (_) => _login(),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
+              Text(strings.deviceNameHelp, style: detailStyle),
+              const SizedBox(height: 12),
+              if (_error case final String error) ...[
+                EinkError(error),
+                const SizedBox(height: 8),
+              ],
+              EinkButton(
+                _busy ? strings.signingIn : strings.signIn,
+                primary: true,
+                minHeight: 52,
+                onPressed: _login,
+                alternatives: [strings.signingIn, strings.signIn],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -254,8 +355,12 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
     } on Object catch (error) {
       if (mounted) {
         _searchError = switch (error) {
-          OfflineException() => strings.directoryOffline,
-          ApiException(statusCode: 404) => strings.directoryOff,
+          OfflineException() =>
+            widget.services.sync.isLocal
+                ? strings.directoryNoNetwork
+                : strings.directoryOffline,
+          ApiException(statusCode: 404) when !widget.services.sync.isLocal =>
+            strings.directoryOff,
           _ => strings.directoryFailed,
         };
       }
@@ -309,14 +414,13 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
     } on Object catch (error) {
       if (!mounted) return;
       final unavailable = error is ApiException && error.statusCode == 422;
+      final failed = widget.services.sync.isLocal && error is OfflineException
+          ? strings.feedUnreachable
+          : strings.subscribeFailed;
       if (fromDirectory) {
-        _resultErrors[url] = unavailable
-            ? strings.feedUnavailable
-            : strings.subscribeFailed;
+        _resultErrors[url] = unavailable ? strings.feedUnavailable : failed;
       } else {
-        _addressError = unavailable
-            ? strings.invalidFeed
-            : strings.subscribeFailed;
+        _addressError = unavailable ? strings.invalidFeed : failed;
       }
     } finally {
       if (mounted) {

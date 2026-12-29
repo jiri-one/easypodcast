@@ -15,6 +15,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'EasyPodcast';
 
   @override
+  String get startQuestion => 'Where should your podcasts live?';
+
+  @override
+  String get withoutServer => 'Use without a server';
+
+  @override
+  String get withoutServerHelp =>
+      'This app will fetch the feeds itself. Your subscriptions and listening history stay only on this device.';
+
+  @override
+  String get connectServer => 'Connect to a server';
+
+  @override
+  String get connectServerHelp =>
+      'Subscriptions, the queue and listening positions are shared between your devices. You need your own EasyPodcast server.';
+
+  @override
+  String get noServer => 'No server';
+
+  @override
+  String get noServerHelp =>
+      'This app fetches the feeds itself. Your subscriptions and listening history are only on this device.';
+
+  @override
+  String get directoryNoNetwork =>
+      'Search works only with an internet connection.';
+
+  @override
+  String get feedUnreachable =>
+      'Couldn\'t fetch the feed. Check the address and your connection.';
+
+  @override
   String get inProgress => 'In progress';
 
   @override
@@ -475,7 +507,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get addPodcastHelp =>
-      'Paste the RSS feed address. The server will fetch the podcast and subscribe to it.';
+      'Paste the RSS feed address to subscribe to the podcast.';
 
   @override
   String get invalidFeedUrl =>
@@ -483,7 +515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get invalidFeed =>
-      'The server couldn\'t find a usable feed at that address. Check the address.';
+      'There is no usable feed at that address. Check the address.';
 
   @override
   String get subscribeFailed => 'Couldn\'t add the podcast. Try again.';
@@ -514,7 +546,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unsubscribeHelp =>
-      'The server will stop fetching new episodes. Existing episodes and their listening status will be kept.';
+      'New episodes will no longer be fetched. Existing episodes and their listening status will be kept.';
 
   @override
   String get notSubscribed => 'This podcast is unsubscribed.';

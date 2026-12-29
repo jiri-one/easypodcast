@@ -35,7 +35,7 @@ class PodcastHome extends StatelessWidget {
       child: _LibraryHome(key: ObjectKey(services), services: services),
       builder: (context, _, library) => services.sync.isLoggedIn
           ? library!
-          : LoginPage(key: ObjectKey(services), services: services),
+          : StartPage(key: ObjectKey(services), services: services),
     );
   }
 }
