@@ -32,12 +32,15 @@ dependencies:
   audio_service_mpris: ^1.0.0-beta.4
   audio_session: ^0.2.4
   background_downloader: ^9.6.6
+  code_assets: 2.2.0
   connectivity_plus: ^7.3.2
   dart_mcp: ^0.5.2
+  ffi: ^2.2.0
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  hooks: 2.2.0
   http: ^1.6.0
   intl: ^0.20.3
   just_audio: ^0.10.6
