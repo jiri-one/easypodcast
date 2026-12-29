@@ -66,7 +66,7 @@ type Response struct {
 	URL          string
 	ETag         string
 	LastModified string
-	BodyHash     string
+	BodyHash     *string
 	Document     *Document
 	Large        bool
 }
@@ -211,7 +211,7 @@ func feedTransportError(err error, fallback Error) error {
 }
 
 // Only the app keeps a body hash. Pass an empty string on its first fetch.
-func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, previousHash ...string) (Response, error) {
+func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, previousHash ...*string) (Response, error) {
 	select {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
@@ -290,14 +290,14 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, 
 		return Response{}, feedTransportError(ctx.Err(), "feed request canceled")
 	}
 	timer.Reset(remaining)
-	err = r.parseFeedBody(ctx, resp, &result, len(previousHash) > 0)
+	err = r.parseFeedBody(ctx, resp, &result)
 	if !timer.Stop() {
 		err = connectionError{ErrTimeout}
 	}
 	return result, err
 }
 
-func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result *Response, hashBody bool) error {
+func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result *Response) error {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, largeFeedBytes+1))
 	if err != nil {
 		return feedTransportError(err, "could not read feed")
@@ -316,7 +316,7 @@ func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result 
 		}
 		body = buffer.Bytes()
 	}
-	if hashBody {
+	if result.BodyHash != nil {
 		if len(body) > maxFeedBytes {
 			return errFeedTooLarge
 		}
@@ -325,13 +325,13 @@ func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result 
 		io.WriteString(h, resp.Request.URL.String()+"\x00")
 		h.Write(body)
 		digest := hex.EncodeToString(h.Sum(nil))
-		if digest == result.BodyHash {
+		if digest == *result.BodyHash {
 			if err := ctx.Err(); err != nil {
 				return feedTransportError(err, "feed request canceled")
 			}
 			return nil
 		}
-		result.BodyHash = digest
+		result.BodyHash = &digest
 	}
 	result.Document, err = parseFeed(ctx, body, resp.Request.URL)
 	return err

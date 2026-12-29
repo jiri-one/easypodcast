@@ -133,17 +133,13 @@ func (l *library) dispatch(ctx context.Context, method string, r *request) (any,
 			jpeg, err := l.client().Thumbnail(ctx, r.URL)
 			return map[string][]byte{"jpeg": jpeg}, err
 		default:
-			var previous []string
-			if r.BodyHash != nil {
-				previous = []string{*r.BodyHash}
-			}
-			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, previous...)
+			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, r.BodyHash)
 			r.large = f.Large
 			if err != nil {
 				return nil, err
 			}
 			result := fetchResult(f)
-			if r.BodyHash != nil {
+			if f.BodyHash != nil {
 				result["body_hash"] = f.BodyHash
 			}
 			return result, nil

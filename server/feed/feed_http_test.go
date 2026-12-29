@@ -233,23 +233,23 @@ func TestFetchHashUsesBodyAndFinalAddress(t *testing.T) {
 	}))
 	defer server.Close()
 	url := server.URL + "?to=/one/rss"
-	first, err := client.Fetch(t.Context(), url, "", "", "")
-	if err != nil || first.Document == nil || first.BodyHash == "" {
+	first, err := client.Fetch(t.Context(), url, "", "", new(""))
+	if err != nil || first.Document == nil || first.BodyHash == nil || *first.BodyHash == "" {
 		t.Fatalf("first: %+v, %v", first, err)
 	}
 	for _, etag := range []string{"", "v1"} {
 		same, err := client.Fetch(t.Context(), url, etag, "", first.BodyHash)
-		if err != nil || same.Document != nil || same.BodyHash != first.BodyHash {
+		if err != nil || same.Document != nil || same.BodyHash == nil || *same.BodyHash != *first.BodyHash {
 			t.Fatalf("repeat with ETag %q: %+v, %v", etag, same, err)
 		}
 	}
 	moved, err := client.Fetch(t.Context(), server.URL+"?to=/two/rss", "", "", first.BodyHash)
-	if err != nil || moved.BodyHash == first.BodyHash || moved.Document == nil ||
+	if err != nil || moved.BodyHash == nil || *moved.BodyHash == *first.BodyHash || moved.Document == nil ||
 		moved.Document.Episodes[0].EnclosureURL != server.URL+"/two/ep.mp3" {
 		t.Fatalf("new base: %+v, %v", moved, err)
 	}
 	full, err := client.Fetch(t.Context(), url, "", "")
-	if err != nil || full.Document == nil || full.BodyHash != "" {
+	if err != nil || full.Document == nil || full.BodyHash != nil {
 		t.Fatalf("unconditional: %+v, %v", full, err)
 	}
 }
