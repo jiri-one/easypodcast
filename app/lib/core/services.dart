@@ -9,7 +9,6 @@ import 'sync.dart';
 class AppServices {
   const AppServices({
     required this.settings,
-    required this.api,
     required this.library,
     required this.sync,
     required this.player,
@@ -17,7 +16,7 @@ class AppServices {
   });
 
   final Settings settings;
-  final ApiClient api;
+  ApiClient get api => sync.api;
   final Library library;
   final SyncService sync;
   final PlayerController player;

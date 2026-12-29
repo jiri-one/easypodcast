@@ -858,10 +858,10 @@ Future<(UiHarness, _SearchApi)> _openHarness(
     configure: (demo) => AppServices(
       settings: demo.settings,
       library: demo.library,
-      sync: demo.sync,
+      sync: (demo.sync as DemoSyncService)
+        ..api = api = _SearchApi(demo.library as DemoLibrary),
       player: demo.player,
       downloads: demo.downloads,
-      api: api = _SearchApi(demo.library as DemoLibrary),
     ),
   );
   return (app, api);

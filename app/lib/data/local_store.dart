@@ -294,7 +294,7 @@ class LocalStore {
     List<Episode> episodes,
     EpisodeListInfo info,
   ) => db.transaction((txn) async {
-    final batch = txn.batch()
+    var batch = txn.batch()
       ..delete('episodes', where: 'podcast_id = ?', whereArgs: [podcastId]);
     for (var i = 0; i < episodes.length; i++) {
       batch.insert(
@@ -302,6 +302,10 @@ class LocalStore {
         _episodeRow(episodes[i], i),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
+      if (batch.length >= 256 && meta(MetaKey.localMode) != null) {
+        await batch.commit(noResult: true);
+        batch = txn.batch();
+      }
     }
     batch.insert('episode_lists', {
       'podcast_id': podcastId,

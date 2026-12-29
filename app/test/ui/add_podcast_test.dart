@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/demo_api.dart';
 import 'fixtures/demo_library.dart';
+import 'fixtures/demo_sync.dart';
 import 'ui_test_support.dart';
 
 const DirectoryPodcast _railway = (
@@ -487,8 +488,7 @@ Future<(UiHarness, _DirectoryApi, _DirectoryLibrary)> _open(
     library: library,
     playerCover: true,
     configure: (services) => AppServices(
-      api: api,
-      sync: services.sync,
+      sync: (services.sync as DemoSyncService)..api = api,
       library: services.library,
       player: services.player,
       downloads: services.downloads,

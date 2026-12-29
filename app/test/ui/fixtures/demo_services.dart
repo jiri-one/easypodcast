@@ -22,7 +22,6 @@ Future<AppServices> createDemoServices({
   final downloads = DemoDownloadService(catalog, settings);
   return AppServices(
     settings: settings,
-    api: api,
     library: catalog,
     sync: sync,
     player: EpisodePlayer(

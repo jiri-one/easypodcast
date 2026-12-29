@@ -12,10 +12,17 @@ import '../core/settings.dart';
 import '../core/sync.dart';
 import 'default_sync_service.dart';
 import 'http_api_client.dart';
+import 'local_api_client.dart';
 import 'local_store.dart';
 import 'sqflite_library.dart';
 
-typedef DataLayer = ({ApiClient api, Library library, SyncService sync});
+class DataLayer {
+  const DataLayer({required this.library, required this.sync});
+
+  final Library library;
+  final SyncService sync;
+  ApiClient get api => sync.api;
+}
 
 Future<DataLayer> openDataLayer(Settings settings) async {
   final DatabaseFactory factory;
@@ -43,6 +50,11 @@ Future<DataLayer> openDataLayer(Settings settings) async {
     library: library,
     store: store,
     settings: settings,
+    localClient: () => LocalApiClient(
+      store,
+      settings: settings,
+      network: Platform.isAndroid ? Connectivity().checkConnectivity : null,
+    ),
     networkUp: Platform.isAndroid
         // Every change to a usable network counts, also Wi-Fi to mobile data.
         ? Connectivity().onConnectivityChanged
@@ -51,7 +63,7 @@ Future<DataLayer> openDataLayer(Settings settings) async {
         : null,
   );
   api.onUnauthorized = sync.handleUnauthorized;
-  return (api: api, library: library, sync: sync);
+  return DataLayer(library: library, sync: sync);
 }
 
 /// Other local users must not read the device token in the database.

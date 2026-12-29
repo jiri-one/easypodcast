@@ -7,7 +7,7 @@ import 'package:easypodcast/core/sync.dart';
 import 'demo_library.dart';
 
 class DemoSyncService extends SyncService {
-  DemoSyncService(this._api, this._library, {required bool loggedIn})
+  DemoSyncService(this.api, this._library, {required bool loggedIn})
     : serverUrl = loggedIn ? 'https://podcast.example' : '',
       deviceName = loggedIn ? 'Demo' : '',
       _status = ValueNotifier(
@@ -17,7 +17,16 @@ class DemoSyncService extends SyncService {
         ),
       );
 
-  final ApiClient _api;
+  @override
+  ApiClient api;
+  @override
+  bool isLocal = false;
+  @override
+  Future<void> useWithoutServer() async {
+    isLocal = true;
+    _setIdle();
+  }
+
   final DemoLibrary _library;
   @override
   String serverUrl;
@@ -47,7 +56,7 @@ class DemoSyncService extends SyncService {
     required String password,
     required String deviceName,
   }) async {
-    await _api.login(
+    await api.login(
       serverUrl: serverUrl,
       username: username,
       password: password,
@@ -60,7 +69,7 @@ class DemoSyncService extends SyncService {
 
   @override
   Future<void> logout() async {
-    await _api.logout();
+    await api.logout();
     _status.value = const SyncStatus(phase: SyncPhase.loggedOut);
   }
 

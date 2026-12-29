@@ -135,11 +135,7 @@ class Device {
       clock: clock,
     );
     api.onUnauthorized = sync.handleUnauthorized;
-    final device = Device(
-      (api: api, library: library, sync: sync),
-      store,
-      wire,
-    );
+    final device = Device(DataLayer(library: library, sync: sync), store, wire);
     addTearDown(device.close);
     if (!sync.isLoggedIn) {
       await sync.login(

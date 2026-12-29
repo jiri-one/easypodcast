@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'api.dart';
+
 enum SyncPhase { loggedOut, idle, offline, error }
 
 class SyncStatus {
@@ -29,7 +31,14 @@ abstract class SyncService {
 
   ValueListenable<SyncStatus> get status;
 
+  ApiClient get api;
+
+  bool get isLocal;
+
+  /// An active library can belong to a server or live only on this device.
   bool get isLoggedIn;
+
+  Future<void> useWithoutServer();
 
   Future<void> login({
     required String serverUrl,

@@ -9,7 +9,8 @@ import '../core/models.dart';
 import 'local_store.dart';
 
 class SqfliteLibrary extends Library {
-  SqfliteLibrary._(this._store, this._api, this._clock);
+  SqfliteLibrary._(this._store, ApiClient api, this._clock)
+    : activeApi = (() => api);
 
   static Future<SqfliteLibrary> open(
     LocalStore store,
@@ -22,7 +23,8 @@ class SqfliteLibrary extends Library {
   }
 
   final LocalStore _store;
-  final ApiClient _api;
+  ApiClient Function() activeApi;
+  ApiClient get _api => activeApi();
   final DateTime Function() _clock;
   final _finished = StreamController<int>.broadcast();
 
@@ -852,13 +854,13 @@ class SqfliteLibrary extends Library {
     _changed();
   }
 
-  Future<void> clear(String serverId) async {
+  Future<void> clear(String serverId, {bool local = false}) async {
     _positionTimer?.cancel();
     _positionTimer = null;
     _clearing = true;
     _queueEdits.clear();
     try {
-      await _store.clearLibrary(serverId);
+      await _store.clearLibrary(serverId, local: local);
       _loadFrom(await _store.load());
       playingEpisodeId = null;
     } finally {

@@ -29,10 +29,16 @@ String desktopDirectory(Map<String, String> environment) {
     db.execute('PRAGMA busy_timeout = 2000');
     final meta = {
       for (final row in db.select(
-        "SELECT key, value FROM meta WHERE key IN ('server_url', 'token')",
+        "SELECT key, value FROM meta WHERE key IN ('server_url', 'token', 'local_mode')",
       ))
         row['key'] as String: row['value'] as String?,
     };
+    if (meta['local_mode'] == '1') {
+      throw const ToolFailure(
+        'account',
+        'EasyPodcast on this computer runs without a server. These tools need one.',
+      );
+    }
     final serverUrl = HttpApiClient.normalizeServerUrl(
       meta['server_url'] ?? '',
     );

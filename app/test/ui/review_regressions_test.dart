@@ -1023,9 +1023,9 @@ void main() {
       tester,
       configure: (demo) => AppServices(
         settings: demo.settings,
-        api: _FailedOpmlApi(demo.library as DemoLibrary),
         library: demo.library,
-        sync: demo.sync,
+        sync: (demo.sync as DemoSyncService)
+          ..api = _FailedOpmlApi(demo.library as DemoLibrary),
         player: demo.player,
         downloads: demo.downloads,
       ),
@@ -1167,9 +1167,8 @@ AppServices Function(AppServices) _withApi(
 }) =>
     (demo) => AppServices(
       settings: demo.settings,
-      api: api,
       library: demo.library,
-      sync: sync ?? demo.sync,
+      sync: ((sync ?? demo.sync) as DemoSyncService)..api = api,
       player: demo.player,
       downloads: demo.downloads,
     );

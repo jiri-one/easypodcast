@@ -36,11 +36,13 @@ final class EasyPodcastMcp extends MCPServer with ToolsSupport {
           late final Json result;
           var isError = false;
           try {
-            final tools = _instance ??= _open();
+            final tools = _open();
             result = await tools.call(tool.name, request.arguments ?? const {});
           } catch (error) {
             final failure = describeError(error);
-            if (failure.code == 'authentication') _close();
+            if (failure.code == 'authentication' || failure.code == 'account') {
+              _close();
+            }
             result = failure.toJson();
             isError = true;
           }
@@ -58,11 +60,14 @@ final class EasyPodcastMcp extends MCPServer with ToolsSupport {
 
   final _queue = SerialQueue();
   PodcastTools? _instance;
+  ({String serverUrl, String token})? _session;
   IOClient? _http;
 
   PodcastTools _open() {
     final directory = desktopDirectory(Platform.environment);
     final session = readDesktopSession(directory);
+    if (_session == session) return _instance!;
+    _close();
     final journal = ChangeJournal(
       path.join(directory, 'mcp', 'journal.sqlite'),
     );
@@ -72,7 +77,8 @@ final class EasyPodcastMcp extends MCPServer with ToolsSupport {
         ..idleTimeout = const Duration(seconds: 45),
     );
     _http = http;
-    return PodcastTools(
+    _session = session;
+    return _instance = PodcastTools(
       api: HttpApiClient(
         serverUrl: session.serverUrl,
         token: session.token,
@@ -87,6 +93,7 @@ final class EasyPodcastMcp extends MCPServer with ToolsSupport {
   void _close() {
     final tools = _instance;
     _instance = null;
+    _session = null;
     _http?.close();
     _http = null;
     tools?.journal.close();

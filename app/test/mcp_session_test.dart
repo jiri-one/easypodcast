@@ -65,6 +65,30 @@ void main() {
     },
   );
 
+  test(
+    'a local library takes precedence over saved server credentials',
+    () async {
+      await create(
+        url: 'https://example.invalid',
+        token: 'synthetic-desktop-token',
+      );
+      final db = await LocalStore.open(databaseFactoryFfi, database.path);
+      await LocalStore(db).setMeta(MetaKey.localMode, '1');
+      await db.close();
+      final bytes = database.readAsBytesSync();
+      expect(
+        () => readDesktopSession(directory.path),
+        throwsA(
+          isA<ToolFailure>().having((e) => e.toJson(), 'local mode', {
+            'code': 'account',
+            'message': 'EasyPodcast on this computer runs without a server. These tools need one.',
+          }),
+        ),
+      );
+      expect(database.readAsBytesSync(), bytes);
+    },
+  );
+
   test('a missing database or session field returns account without creating the file', () async {
     void expectAccount() => expect(
       () => readDesktopSession(directory.path),

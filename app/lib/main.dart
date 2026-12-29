@@ -42,7 +42,6 @@ Future<void> main() async {
     EasyPodcastApp(
       services: AppServices(
         settings: settings,
-        api: data.api,
         library: data.library,
         sync: data.sync,
         player: player,

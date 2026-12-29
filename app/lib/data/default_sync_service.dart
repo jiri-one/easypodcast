@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -8,6 +10,7 @@ import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/sync.dart';
 import 'http_api_client.dart';
+import 'local_api_client.dart';
 import 'local_store.dart';
 import 'sqflite_library.dart';
 
@@ -40,6 +43,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     required this._store,
     this._settings,
     this._networkUp,
+    this._localClient,
     this.observeLifecycle = true,
     this.initialBackoff = const Duration(seconds: 5),
     this.maxBackoff = const Duration(minutes: 5),
@@ -49,6 +53,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     this.logoutSendTimeout = const Duration(seconds: 2),
     this._clock = nowUtc,
   }) {
+    if (_store.meta(MetaKey.localMode) == '1') _local = _newLocalClient();
+    _library.activeApi = () => api;
     _status = ValueNotifier(
       SyncStatus(
         phase: isLoggedIn ? SyncPhase.idle : SyncPhase.loggedOut,
@@ -61,6 +67,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   }
 
   final ApiClient _api;
+  final LocalApiClient Function()? _localClient;
+  LocalApiClient? _local;
+  bool _refreshing = false;
+  bool _exiting = false;
   final SqfliteLibrary _library;
   final LocalStore _store;
   final Settings? _settings;
@@ -105,7 +115,36 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   ValueListenable<SyncStatus> get status => _status;
 
   @override
-  bool get isLoggedIn => _store.meta(MetaKey.token) != null;
+  ApiClient get api => _local ?? _api;
+
+  @override
+  bool get isLocal => _local != null;
+
+  @override
+  bool get isLoggedIn => isLocal || _store.meta(MetaKey.token) != null;
+
+  LocalApiClient _newLocalClient() =>
+      _localClient?.call() ??
+      LocalApiClient(_store, settings: _settings, clock: _clock);
+
+  @override
+  Future<void> useWithoutServer() async {
+    if (_identityReset case final reset?) await reset;
+    _endSessionWork();
+    final random = Random.secure();
+    final id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replaceAllMapped(
+      RegExp('[xy]'),
+      (match) => (match[0] == 'x' ? random.nextInt(16) : 8 + random.nextInt(4))
+          .toRadixString(16),
+    );
+    try {
+      await (_identityReset = _library.clear(id, local: true));
+      _local = _newLocalClient();
+    } finally {
+      _identityReset = null;
+    }
+    _startSessionWork();
+  }
 
   @override
   String get serverUrl => _store.meta(MetaKey.serverUrl) ?? '';
@@ -126,7 +165,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     required String password,
     required String deviceName,
   }) async {
-    final result = await _api.login(
+    final result = await api.login(
       serverUrl: serverUrl,
       username: username,
       password: password,
@@ -139,10 +178,15 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     await _store.setMeta(MetaKey.serverUrl, normalized);
     await _store.setMeta(MetaKey.deviceName, deviceName);
     await _store.setMeta(MetaKey.token, result.token);
+    _startSessionWork();
+  }
+
+  void _startSessionWork() {
     _updateStatus();
     if (_started) {
       _startPullTimer();
       _request(pull: true, force: true);
+      unawaited(_refreshDue());
       _updateLive();
     }
   }
@@ -159,7 +203,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _endSessionWork();
     try {
-      await _api.logout();
+      await api.logout();
     } on Object {
       // The local session ends even if the server cannot be told.
     } finally {
@@ -171,7 +215,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   /// The server rejected the token: the user has to log in again, local changes stay.
   void handleUnauthorized() {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || isLocal) return;
     _endSessionWork();
     unawaited(_store.setMeta(MetaKey.token, null));
     _updateStatus();
@@ -191,6 +235,10 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _networkSub ??= _networkUp?.listen((_) {
       if (!isLoggedIn) return;
+      if (isLocal) {
+        unawaited(_refreshDue());
+        return;
+      }
       // Android reports every capability change, so a running wait is kept;
       // requests that still fail on the old network retry at once.
       _catalogue.force();
@@ -202,10 +250,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       _updateStatus();
       return;
     }
-    _startPullTimer();
-    // Not awaited: an offline start must not hold up the first frame.
-    _request(pull: true, force: true);
-    _updateLive();
+    _startSessionWork();
   }
 
   @override
@@ -239,7 +284,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     if (!isLoggedIn || _loggingOut) return;
     final session = _session;
     try {
-      final remote = await _api.episodeState(
+      final remote = await api.episodeState(
         episodeId,
         timeout: freshStateTimeout,
       );
@@ -263,6 +308,14 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   @override
   void setPlayingEpisode(int? episodeId) {
     _library.playingEpisodeId = episodeId;
+    if (isLocal && _started && !_foreground) {
+      if (episodeId == null) {
+        _pullTimer?.cancel();
+        _pullTimer = null;
+      } else if (_pullTimer == null) {
+        _startPullTimer();
+      }
+    }
   }
 
   @override
@@ -274,14 +327,17 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         _waitUnsupported = false;
         if (!_started || !isLoggedIn) return;
         _startPullTimer();
-        _request(pull: true, force: true);
+        _request(pull: !isLocal, force: true);
+        unawaited(_refreshDue());
         _updateLive();
       case AppLifecycleState.paused ||
           AppLifecycleState.hidden ||
           AppLifecycleState.detached:
         _foreground = false;
-        _pullTimer?.cancel();
-        _pullTimer = null;
+        if (!isLocal || _library.playingEpisodeId == null) {
+          _pullTimer?.cancel();
+          _pullTimer = null;
+        }
         _stopLive();
         if (_started && isLoggedIn && _library.hasPending) {
           _request(force: true);
@@ -399,7 +455,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       final serverId = _store.meta(MetaKey.serverId);
       final StatePushResult result;
       try {
-        result = await _api.pushState(
+        result = await api.pushState(
           serverId: serverId,
           episodes: states,
           queue: queue,
@@ -461,6 +517,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   Future<List<EpisodeState>?> _refreshStatesAndQueue() async {
     if (!isLoggedIn || _loggingOut) return null;
+    if (isLocal) return const [];
     final session = _session;
     final watch = Stopwatch()..start();
     try {
@@ -488,7 +545,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     bool isCurrent() => _inSession(session) && !_loggingOut;
     await _pullState(session);
     if (!isCurrent()) return;
-    final fetched = await _api.podcasts(
+    final fetched = await api.podcasts(
       ifNoneMatch: _store.meta(MetaKey.podcastsEtag),
     );
     if (!isCurrent()) return;
@@ -518,7 +575,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     int session, {
     Duration? timeout,
   }) async {
-    final fetched = await _api.fetchState(
+    final fetched = await api.fetchState(
       ifNoneMatch: _store.meta(MetaKey.stateEtag),
       timeout: timeout,
     );
@@ -559,6 +616,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   void _updateLive() {
     if (!_started ||
         !_foreground ||
+        isLocal ||
         !isLoggedIn ||
         _loggingOut ||
         _identityReset != null ||
@@ -575,7 +633,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     bool isCurrent() => identical(_liveRequest, request) && _inSession(session);
     final generation = _live.forceGeneration;
     try {
-      final fetched = await _api.fetchState(
+      final fetched = await api.fetchState(
         ifNoneMatch: _liveEtag ?? _store.meta(MetaKey.stateEtag),
         wait: const Duration(seconds: 50),
         abort: request,
@@ -665,8 +723,40 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   void _startPullTimer() {
     _pullTimer?.cancel();
-    if (!_foreground) return;
-    _pullTimer = Timer.periodic(pullInterval, (_) => _request(pull: true));
+    if (!_foreground && !(isLocal && _library.playingEpisodeId != null)) return;
+    _pullTimer = Timer.periodic(pullInterval, (_) {
+      if (isLocal) {
+        unawaited(_refreshDue());
+      } else {
+        _request(pull: true);
+      }
+    });
+  }
+
+  Future<void> _refreshDue() async {
+    final client = _local;
+    if (client == null || _refreshing || _exiting) return;
+    final session = _session;
+    _refreshing = true;
+    try {
+      final changed = await client.refreshDue();
+      if (changed && _started && !_exiting && _inSession(session)) {
+        _request(pull: true, force: true);
+      }
+    } on Exception catch (error) {
+      if (_inSession(session)) {
+        debugPrint('Automatic feed refresh failed (${error.runtimeType}).');
+      }
+    } finally {
+      if (session == _session) _refreshing = false;
+    }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    _exiting = true;
+    _local?.close();
+    return AppExitResponse.exit;
   }
 
   void _cancelTimers() {
@@ -682,6 +772,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   void _endSessionWork() {
     _session++;
+    _refreshing = false;
     _cancelTimers();
     _waitUnsupported = false;
     _pullWanted = false;
