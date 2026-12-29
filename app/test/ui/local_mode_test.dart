@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/demo_library.dart';
 import 'fixtures/demo_sync.dart';
 import 'ui_test_support.dart';
 
@@ -183,6 +184,23 @@ void main() {
       }
     });
   }
+
+  testWidgets('an empty library starts where a podcast can be added', (
+    tester,
+  ) async {
+    final library = DemoLibrary();
+    for (final podcast in library.podcasts) {
+      await library.unsubscribe(podcast.id);
+    }
+    final app = await UiHarness.open(tester, loggedIn: false, library: library);
+    try {
+      await app.tapText(app.strings.withoutServer);
+      expect(find.text(app.strings.podcastsEmpty), findsOneWidget);
+      expect(find.text(app.strings.addPodcast), findsOneWidget);
+    } finally {
+      await app.finish();
+    }
+  });
 
   testWidgets('Esc, Back and Cancel stop a move without leaving local mode', (
     tester,

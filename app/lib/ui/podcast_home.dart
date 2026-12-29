@@ -84,8 +84,12 @@ class _LibraryHomeState extends State<_LibraryHome> {
   final _searchTitles = <String, String>{};
   String _directoryQuery = '';
 
-  LibrarySection _section = LibrarySection.inProgress;
-  LibrarySection _searchOrigin = LibrarySection.inProgress;
+  // An empty library without a server starts where a podcast can be added.
+  late LibrarySection _section =
+      widget.services.sync.isLocal && widget.services.library.podcasts.isEmpty
+      ? LibrarySection.podcasts
+      : LibrarySection.inProgress;
+  late LibrarySection _searchOrigin = _section;
   bool _menuOpen = false;
   bool _rowMenuOpen = false;
   final _keys = FocusScopeNode(debugLabel: 'library keys');
