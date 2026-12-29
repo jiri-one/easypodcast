@@ -144,6 +144,8 @@ void main() {
         sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
         await tester.pump();
         expect(client.passes, 2);
+        // A former server can still reject its token.
+        sync.handleUnauthorized();
         await tick();
         expect(client.passes, 3);
         sync.setPlayingEpisode(1);

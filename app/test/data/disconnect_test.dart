@@ -210,6 +210,19 @@ void main() {
   }
 
   test(
+    'a change of an unknown episode during the disconnect is dropped',
+    () async {
+      var copied = false;
+      final done = library.disconnect('device', () => copied = true);
+      while (!copied) {
+        await library.markNew(99);
+      }
+      await done;
+      expect((await store.load()).states.map((s) => s.episodeId), [5]);
+    },
+  );
+
+  test(
     'disconnect keeps dates, order and search across copy batches',
     () async {
       final episodes = [

@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'local_test_support.dart';
+import 'silent_player.dart';
 
 List<Map<String, dynamic>> decode(Uint8List bytes) => const LineSplitter()
     .convert(utf8.decode(gzip.decode(bytes)))
@@ -25,6 +26,7 @@ Uint8List encode(List<Object?> lines) => Uint8List.fromList(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
   late LocalStore store;
   late SqfliteLibrary library;
@@ -115,7 +117,7 @@ void main() {
 
   test('restoring twice preserves the documents, queue and search with fresh IDs each time', () async {
     final rows = decode(file);
-    expect(rows, hasLength(4));
+    expect(rows, hasLength(5));
     expect(rows.first, {
       'format': 'easypodcast-library',
       'version': 1,
@@ -136,12 +138,12 @@ void main() {
           e.remove('id');
         }
       }
-      final state = lines.last['state'];
-      for (final s in state['episodes']) {
+      for (final s in lines[lines.length - 2]['states']) {
         s['episode_id'] = mapping[s['episode_id']];
       }
-      state['queue']['episode_ids'] = [
-        for (final id in state['queue']['episode_ids']) mapping[id],
+      final queue = lines.last['queue'];
+      queue['episode_ids'] = [
+        for (final id in queue['episode_ids']) mapping[id],
       ];
       return jsonEncode(lines);
     }
@@ -155,7 +157,7 @@ void main() {
       final oldPodcasts = library.podcasts.map((p) => p.id).toSet();
       expect(await sync.restoreBackup(file, confirm), isTrue);
       expect(confirmations, i);
-      expect(stops, i);
+      expect(stops, 2 * i);
       expect(store.meta(MetaKey.serverId), isNot(uuid));
       final copy = await store.load();
       expect(copy.episodes.any((e) => oldIds.contains(e.id)), isFalse);
@@ -178,6 +180,21 @@ void main() {
       );
     }
   });
+
+  test(
+    'playback restarted during a restore goes on in the new library',
+    () async {
+      final player = await openSilentPlayer(SilentEngine(), library, sync);
+      final old = library.inProgress.single.id;
+      await player.play(old);
+      final stopped = restartAfterStop(player, sync);
+      await sync.restoreBackup(file, confirm);
+      expect(stopped, [old, old]);
+      expect(player.current, isNull);
+      await player.resume();
+      expect(player.current!.id, library.inProgress.single.id);
+    },
+  );
 
   test(
     'declining a checked backup never touches the player or database',
@@ -225,7 +242,7 @@ void main() {
       final bytes = Uint8List.fromList([...file, ...rest]);
       expect(await sync.restoreBackup(bytes, confirm), isTrue);
     }
-    expect(decode(await sync.saveBackup()), hasLength(4));
+    expect(decode(await sync.saveBackup()), hasLength(5));
   });
 
   test('a backup that could not be restored is not saved', () async {
@@ -254,11 +271,13 @@ void main() {
         (r) => r[1]['podcast']['episodes'][1]['id'] =
             r[1]['podcast']['episodes'][0]['id'],
         (r) => r[1]['podcast']['episodes'][0]['enclosure_url'] = 'invalid',
-        (r) => r.last['state']['episodes'][0]['status'] = 'other',
-        (r) => r.last['state']['episodes'][0]['position_ms'] = -1,
-        (r) => r.last['state']['episodes'][0]['episode_id'] = 5,
-        (r) => r.last['state']['queue']['episode_ids'] = [7],
-        (r) => r.last['state'].remove('queue'),
+        (r) => r[3]['states'][0]['status'] = 'other',
+        (r) => r[3]['states'][0]['position_ms'] = -1,
+        (r) => r[3]['states'][0]['episode_id'] = 5,
+        (r) => r.insert(3, r[3]),
+        (r) => r.last['queue']['episode_ids'] = [7],
+        (r) => r.last['queue'] = [],
+        (r) => r.last = {'other': null},
       ]) {
         final rows = decode(file);
         damage(rows);
@@ -281,8 +300,8 @@ void main() {
     await sync.api.refreshPodcast(podcast);
     final bytes = await sync.saveBackup();
     final rows = decode(bytes);
-    expect(rows.length, greaterThan(4));
-    for (final row in rows.skip(1).take(rows.length - 2)) {
+    expect(rows.length, greaterThan(5));
+    for (final row in rows.skip(1).take(rows.length - 3)) {
       expect(
         utf8.encode(jsonEncode(row['podcast'])).length,
         lessThan(900 * 1024),
@@ -295,6 +314,32 @@ void main() {
     expect(list.first.title, 'Čaj 0');
     expect(list[154].title, 'Čaj 154');
     expect(await library.description(list[154].id), text);
+  });
+
+  test('states that need several lines are all restored', () async {
+    items = [
+      for (var i = 0; i < 4100; i++)
+        '<item><title>$i</title><enclosure url="/many/$i"/></item>',
+    ].join();
+    final many = await library.subscribe('$url/many');
+    await library.applyRemote([
+      for (final e in library.episodesOf(many.id))
+        EpisodeState(
+          episodeId: e.id,
+          positionMs: 0,
+          status: EpisodeStatus.dismissed,
+          updatedAt: now,
+        ),
+    ], null);
+    final bytes = await sync.saveBackup();
+    expect(decode(bytes).where((row) => row['states'] != null), hasLength(3));
+    expect(await sync.restoreBackup(bytes, (_, _) async => true), isTrue);
+    expect(
+      library.states.where((s) => s.status == EpisodeStatus.dismissed),
+      hasLength(4100),
+    );
+    expect(library.inProgress, hasLength(1));
+    expect(library.queue, hasLength(1));
   });
 
   test(
@@ -325,12 +370,10 @@ void main() {
     expect(await sync.restoreBackup(file, confirm), isTrue);
   });
 
-  test('an empty library has a null queue and a complete state line', () async {
+  test('an empty library ends with a null queue', () async {
     final empty = encode([
       {...decode(file).first, 'podcasts': 0},
-      {
-        'state': {'episodes': [], 'queue': null},
-      },
+      {'queue': null},
     ]);
     expect(
       await sync.restoreBackup(empty, (_, count) async => count == 0),

@@ -272,11 +272,9 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     for (var attempt = 0; attempt < 3; attempt++) {
       await move.sendChanges();
       await move.fetchCopy();
-      if (!transfer.finishing) {
-        transfer.finishing = true;
-        transfer.onProgress?.call(0, 0);
-        await stopPlayer?.call();
-      }
+      transfer.finishing = true;
+      transfer.onProgress?.call(0, 0);
+      await stopPlayer?.call();
       try {
         await _replaceLocal(
           ids: move.ids,
@@ -315,7 +313,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       await stopPlayer?.call();
       await _replaceLocal(
         ids: const {},
-        install: () => restoreLibrary(_store, _libraryId(), bytes, info),
+        install: () => restoreLibrary(_store, _libraryId(), bytes),
         activate: () => _local = _newLocalClient(),
       );
       return true;
@@ -337,7 +335,11 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         ids: ids,
         downloads: downloads,
         install: install,
-        activate: activate,
+        activate: () {
+          activate();
+          // Playback started during the replacement still uses an old ID.
+          return stopPlayer?.call().onError((_, _) {});
+        },
       ));
       await old.close();
     } finally {

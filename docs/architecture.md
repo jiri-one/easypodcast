@@ -368,7 +368,8 @@ the new token stays in memory until the app has fetched the server's podcasts an
 
 The app starts no automatic refresh during a move or restore, including backup validation and
 confirmation. If the device library is active afterwards, the app checks for due feeds at once,
-even on failure or cancellation.
+even on failure or cancellation. Both stop playback before the replacement and once more after it,
+before the new library accepts changes: playback started in between still uses an old episode ID.
 
 During a move the app imports each locally listed podcast in requests under 900 KiB, current
 episodes before archived ones and each group in ascending ID order. It keeps the returned ID
@@ -377,14 +378,14 @@ four episode lists at a time and waits for active requests to end on cancellatio
 show may stay hidden on the server until its first state push. The app gets its list via an
 imported episode and keeps its local title and other details until that pull.
 
-The app stops playback and verifies the mapping and catalogue again inside the replacement
-transaction. It allows up to three passes if the catalogue changed or an ID is missing. The
-transaction installs the server session and complete copy, clears the local catalogue and sync
-validators, and marks remapped states and queue pending. For collisions the newest state wins
-and the first queue entry stays. Completed downloads and automatic download exclusions move
-before listeners see the copy. Unfinished downloads are discarded. Ordinary sync then sends
-the changes and pulls. Cancellation or failure before replacement leaves the device library in
-place. The app tries to revoke the new token and subsequent imports can safely repeat.
+The app verifies the mapping and catalogue again inside the replacement transaction. It allows
+up to three passes if the catalogue changed or an ID is missing. The transaction installs the
+server session and complete copy, clears the local catalogue and sync validators, and marks
+remapped states and queue pending. For collisions the newest state wins and the first queue entry
+stays. Completed downloads and automatic download exclusions move before listeners see the copy.
+Unfinished downloads are discarded. Ordinary sync then sends the changes and pulls. Cancellation
+or failure before replacement leaves the device library in place. The app tries to revoke the new
+token and subsequent imports can safely repeat.
 
 #### Device backups
 
@@ -396,16 +397,17 @@ limit per line.
    count in `podcasts`.
 2. Each `{"podcast": ...}` line holds one import document with an additional local `id` on each
    episode. The backup includes hidden unsubscribed podcasts.
-3. The mandatory last line holds `{"state": {"episodes": [EpisodeState], "queue": Queue or null}}`.
-   Anything after it is ignored: on Android the end of an older, longer file stays behind a backup
-   that overwrote it.
+3. `{"states": [EpisodeState]}` lines hold up to 2,000 states each.
+4. The mandatory last line holds `{"queue": Queue or null}`. Anything after it is ignored: on
+   Android the end of an older, longer file stays behind a backup that overwrote it.
 
 Workers process the file line by line. Only the compressed file needs to be held as bytes for
 the picker. A new backup is read back and checked before it is offered for saving. Restore refuses
-files over 256 MiB. It validates the whole file before confirming replacement and stopping playback.
-It reads the file again to create a fresh catalogue, search texts, queue, states and list copy in
-one transaction. It assigns new IDs and a new library UUID and makes feeds due immediately.
-Backups contain private feed addresses. Audio files are excluded and restore removes downloads.
+files over 256 MiB or with over a million episodes and addresses. It validates the whole file
+before confirming replacement and stopping playback. It reads the file again to create a fresh
+catalogue, search texts, queue, states and list copy in one transaction. It assigns new IDs and
+a new library UUID and makes feeds due immediately. Backups contain private feed addresses. Audio
+files are excluded and restore removes downloads.
 
 ### Native feed library
 

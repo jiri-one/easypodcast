@@ -229,7 +229,6 @@ void main() {
       library._queued = [11, 12];
     });
     library.updateQueue([11, 12]);
-    downloader.emitStatus(old, TaskStatus.complete);
     await downloads.delete(99);
     expect(downloads.localFileOf(11), file.path);
     expect(downloads.episodeIds, [11]);
@@ -237,7 +236,10 @@ void main() {
     expect(downloader.enqueued, hasLength(enqueued));
     downloads.dispose();
     downloads = await open();
+    downloader.emitStatus(old, TaskStatus.complete);
+    await downloads.delete(99);
     expect(downloads.localFileOf(11), file.path);
+    expect(downloads.episodeIds, [11]);
     expect(downloader.enqueued, hasLength(enqueued));
     await downloads.replaceLibrary({}, () async {
       library._queued = [];

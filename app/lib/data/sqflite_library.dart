@@ -910,7 +910,7 @@ class SqfliteLibrary extends Library {
 
   Future<void> replace({
     required Future<LocalSnapshot> Function() install,
-    required void Function() activate,
+    required FutureOr<void> Function() activate,
     required DownloadService? downloads,
     required Map<int, int> ids,
   }) async {
@@ -921,7 +921,7 @@ class SqfliteLibrary extends Library {
         _loadFrom(await install());
         playingEpisodeId = null;
         _replacements++;
-        activate();
+        await activate();
       }
 
       await (downloads?.replaceLibrary(ids, commit) ?? commit());

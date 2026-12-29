@@ -8,12 +8,14 @@ import 'package:easypodcast/data/default_sync_service.dart';
 import 'package:easypodcast/data/http_api_client.dart';
 import 'package:easypodcast/data/local_store.dart';
 import 'package:easypodcast/data/sqflite_library.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'local_test_support.dart';
+import 'silent_player.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -26,6 +28,7 @@ class _Server {
   FutureOr<void> Function(String)? onRequest;
   String? fail;
   int status = 500;
+  int firstId = 10;
   bool collapse = false;
 
   Future<http.Response> reply(http.Request request) async {
@@ -53,7 +56,7 @@ class _Server {
             'id': podcasts.length + 1,
             'feed_url': url,
             'title': doc['title'],
-            'subscribed': true,
+            'subscribed': doc['subscribed'],
             'episodes_version': '1',
           },
         );
@@ -63,13 +66,17 @@ class _Server {
           final key = collapse ? url : e['enclosure_url'] as String;
           final episode = episodes.putIfAbsent(
             key,
-            () => {...e, 'id': episodes.length + 10, 'podcast_id': p['id']},
+            () => {
+              ...e,
+              'id': episodes.length + firstId,
+              'podcast_id': p['id'],
+            },
           );
           ids.add(episode['id'] as int);
         }
         return json({'episode_ids': ids});
       case 'podcasts':
-        return json(podcasts.values.toList());
+        return json(podcasts.values.where((p) => p['subscribed']).toList());
       case 'episodes':
         final id = int.parse(request.url.pathSegments[2]);
         return json(
@@ -87,12 +94,13 @@ class _Server {
           'episodes': [],
         });
       default:
-        throw StateError(path);
+        return json(episodes.values.singleWhere((e) => '${e['id']}' == path));
     }
   }
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
   late LocalStore store;
   late SqfliteLibrary library;
@@ -245,8 +253,9 @@ void main() {
     );
   }
 
-  test('last position wins after a collision, listeners see a complete copy and only translated IDs are sent', () async {
+  test('newest position wins after a collision, listeners see a complete copy and only translated IDs are sent', () async {
     server.collapse = true;
+    await library.recordPosition(second, const Duration(minutes: 2));
     final seen = <(bool, int, int)>[];
     library.addListener(() {
       seen.add((sync.isLocal, library.podcasts.length, library.queue.length));
@@ -254,7 +263,7 @@ void main() {
     sync.stopPlayer = () async {
       expect(server.calls.last, 'episodes');
       await library.recordPositionAt(
-        second,
+        first,
         const Duration(minutes: 4),
         updatedAt: nowUtc().add(const Duration(minutes: 1)),
       );
@@ -324,17 +333,98 @@ void main() {
     },
   );
 
-  test('a subscription after the server list is retried at commit', () async {
+  test('changes after the server list are retried at commit', () async {
+    var lists = 0;
     server.onRequest = (stage) async {
-      if (stage == 'episodes' && server.podcasts.length == 1) {
-        final p = await library.subscribe('$url/new');
-        await library.enqueue(library.episodesOf(p.id).first.id);
+      if (stage != 'episodes') return;
+      switch (lists++) {
+        case 0:
+          await library.subscribe('$url/new');
+        case 1:
+          final p = library.podcasts.firstWhere((p) => p.feedUrl == url);
+          await library.setShowInNewEpisodes(p.id, false);
       }
     };
     await connect();
     expect(library.podcasts, hasLength(2));
-    expect(server.calls.where((s) => s == 'podcasts'), hasLength(2));
-    expect(stops, 1);
+    expect(server.imports, hasLength(3));
+    expect(server.imports.last['show_in_new_episodes'], isFalse);
+    expect(server.calls.where((s) => s == 'podcasts'), hasLength(3));
+    expect(stops, 4);
+  });
+
+  test(
+    'playback restarted during a move cannot continue as another episode',
+    () async {
+      server.firstId = first - 1;
+      final engine = SilentEngine();
+      final player = await openSilentPlayer(engine, library, sync);
+      await player.play(first);
+      engine.position = const Duration(minutes: 5);
+      final stopped = restartAfterStop(player, sync);
+      await connect();
+      expect(stopped, [first, first]);
+      expect(library.episode(first)!.title, 'B');
+      expect(library.stateOf(first).positionMs, 0);
+      expect(player.current, isNull);
+      await player.resume();
+      expect(player.current!.title, 'A');
+      expect(engine.position, const Duration(minutes: 5));
+    },
+  );
+
+  test(
+    'another pass of a move saves what was played since the last one',
+    () async {
+      final engine = SilentEngine();
+      final player = await openSilentPlayer(engine, library, sync);
+      sync.stopPlayer = player.stop;
+      server.onRequest = (stage) async {
+        if (server.podcasts.length != 1) return;
+        if (stage == 'episodes') await library.subscribe('$url/new');
+        if (stage == 'import') {
+          await player.play(first);
+          engine.position = const Duration(minutes: 20);
+        }
+      };
+      await connect();
+      expect(library.podcasts, hasLength(2));
+      final e = library.inProgress.single;
+      expect(e.title, 'A');
+      expect(library.stateOf(e.id).positionMs, 1200000);
+    },
+  );
+
+  test(
+    'an unsubscribed show in the queue moves although the server hides it',
+    () async {
+      await library.unsubscribe(library.podcasts.single.id);
+      await connect();
+      expect(library.podcasts, isEmpty);
+      expect(library.queue.map((e) => e.title), ['B', 'A']);
+      final id = library.queue.first.podcastId;
+      expect(library.podcast(id)!.subscribed, isFalse);
+    },
+  );
+
+  test('an episode saved between two parts of a podcast follows in the next pass', () async {
+    final text = 'x' * 8000;
+    items = [
+      for (var i = 0; i < 130; i++)
+        '<item><title>$i</title><description>$text</description><enclosure url="/many/$i"/></item>',
+    ].join();
+    final id = library.podcasts.single.id;
+    await sync.api.refreshPodcast(id);
+    server.onRequest = (stage) async {
+      if (stage != 'import' || server.imports.isNotEmpty) return;
+      items =
+          '<item><title>Latest</title><enclosure url="/latest"/></item>$items';
+      await sync.api.refreshPodcast(id);
+    };
+    await connect();
+    final list = library.episodesOf(library.podcasts.single.id);
+    expect(list, hasLength(133));
+    expect(list.map((e) => e.title), contains('Latest'));
   });
 
   test('an unmapped position cannot commit or loop forever', () async {
@@ -390,7 +480,7 @@ void main() {
     );
   }
 
-  test('a failed move immediately refreshes due feeds', () async {
+  test('due feeds wait for the end of a move, even a failed one', () async {
     await sync.start();
     await sync.whenIdle();
     items = '<item><title>Latest</title><enclosure url="/a"/></item>';
@@ -401,8 +491,17 @@ void main() {
         refreshed.complete();
       }
     });
-    server.fail = 'import';
+    var early = true;
+    server
+      ..fail = 'import'
+      ..onRequest = (stage) async {
+        if (stage != 'import') return;
+        sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        early = refreshed.isCompleted;
+      };
     await expectLater(connect(), throwsA(isA<TransferFailed>()));
+    expect(early, isFalse);
     await refreshed.future.timeout(const Duration(seconds: 3));
     expect(sync.isLocal, isTrue);
   });
@@ -428,6 +527,6 @@ void main() {
     expect(library.podcasts, isEmpty);
     expect(library.queue, isEmpty);
     expect((await store.load()).states, isEmpty);
-    expect(stops, 1);
+    expect(stops, 2);
   });
 }

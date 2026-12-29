@@ -16,8 +16,10 @@ import 'podcast_documents.dart';
 
 const _format = 'easypodcast-library';
 const _lineLimit = 8 * 1024 * 1024;
+const _statesPerLine = 2000;
+const _entryLimit = 1000000;
 typedef _Json = Map<String, dynamic>;
-typedef BackupInfo = ({DateTime created, int count, int maxId});
+typedef BackupInfo = ({DateTime created, int count});
 
 void _check(bool ok) {
   if (!ok) throw const FormatException('Invalid library backup');
@@ -122,12 +124,14 @@ Future<Uint8List> _compress(
     sink.add(next as Uint8List);
     sink.add([125, 10]);
   }
-  line({
-    'state': {
-      'episodes': [for (final state in states) state.toJson()],
-      'queue': queue?.toJson(),
-    },
-  });
+  for (var i = 0; i < states.length; i += _statesPerLine) {
+    line({
+      'states': [
+        for (final state in states.skip(i).take(_statesPerLine)) state.toJson(),
+      ],
+    });
+  }
+  line({'queue': queue?.toJson()});
   sink.close();
   return output.takeBytes();
 }, database);
@@ -186,11 +190,11 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
   DateTime? created;
   var count = 0;
   var found = 0;
-  var maxId = 0;
   var finished = false;
   final addresses = <String>{};
   final ids = <int>{};
   final positions = <int>{};
+  final listening = <int>{};
   String? previous;
   var episodes = 0;
   final hash = RegExp(r'^[0-9a-fA-F]{64}$');
@@ -230,11 +234,10 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
         _check(episodes > 0 && items.isNotEmpty);
       }
       episodes += items.length;
-      _check(episodes <= 50000);
+      _check(episodes <= 50000 && ids.length + addresses.length <= _entryLimit);
       for (final item in items.cast<_Json>()) {
         final id = item['id'] as int;
         _check(id > 0 && id < (1 << 62) && ids.add(id));
-        maxId = max(maxId, id);
         _fields(item, ['guid', 'title', 'description']);
         _check(isHttpUrl(item['enclosure_url'] as String));
         _check(
@@ -266,11 +269,9 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
         ]);
         await _exchange(db, (doc, items, texts));
       }
-    } else {
-      final state = row['state'] as _Json;
+    } else if (row['states'] case final List items) {
       final states = <EpisodeState>[];
-      final listening = <int>{};
-      for (final value in (state['episodes'] as List).cast<_Json>()) {
+      for (final value in items.cast<_Json>()) {
         final s = EpisodeState.fromJson(value);
         _check(
           s.status.json == value['status'] &&
@@ -283,24 +284,25 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
         _time(value['updated_at']);
         states.add(s);
       }
-      _check(state.containsKey('queue'));
-      QueueState? queue;
-      if (state['queue'] case final q?) {
-        _time((q as _Json)['updated_at']);
-        queue = QueueState.fromJson(q);
+      if (db != null) await _exchange(db, states);
+    } else {
+      _check(row.containsKey('queue'));
+      if (row['queue'] case final value?) {
+        _time((value as _Json)['updated_at']);
+        final queue = QueueState.fromJson(value);
         _check(
           queue.episodeIds.every(ids.contains) &&
               queue.episodeIds.toSet().length == queue.episodeIds.length,
         );
+        if (db != null) await _exchange(db, queue);
       }
-      if (db != null) await _exchange(db, (states, queue));
       finished = true;
       // Android does not cut a longer file that a new backup overwrites.
       break;
     }
   }
   _check(finished && found == count);
-  return (created: created!, count: count, maxId: maxId);
+  return (created: created!, count: count);
 }
 
 Future<void> _readRecords(
@@ -314,32 +316,28 @@ Future<LocalSnapshot> restoreLibrary(
   LocalStore store,
   String uuid,
   Uint8List bytes,
-  BackupInfo info,
 ) => store.installLibrary(
   uuid,
   local: true,
   populate: (txn) async {
-    await txn.rawUpdate(
-      "UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'local_episodes'",
-      [info.maxId],
-    );
     final ids = <int, int>{};
     final orders = <int, Map<int, int>>{};
     String? previous;
     late int podcast;
     await _readRecords(bytes, (record) async {
-      if (record case (
-        final List<EpisodeState> states,
-        final QueueState? queue,
-      )) {
+      if (record is List<EpisodeState>) {
+        await store.writeStates([
+          for (final s in record) s.copyWith(episodeId: ids[s.episodeId]!),
+        ], transaction: txn);
+        return null;
+      }
+      if (record is QueueState) {
         await store.writeStates(
-          [for (final s in states) s.copyWith(episodeId: ids[s.episodeId]!)],
-          queue: queue == null
-              ? null
-              : QueueState(
-                  episodeIds: [for (final id in queue.episodeIds) ids[id]!],
-                  updatedAt: queue.updatedAt,
-                ),
+          const [],
+          queue: QueueState(
+            episodeIds: [for (final id in record.episodeIds) ids[id]!],
+            updatedAt: record.updatedAt,
+          ),
           transaction: txn,
         );
         return null;

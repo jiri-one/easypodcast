@@ -1,14 +1,10 @@
 import 'dart:async';
 
-import 'package:easypodcast/core/downloads.dart';
-import 'package:easypodcast/core/settings.dart';
-import 'package:easypodcast/player/player.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:just_audio/just_audio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'fake_server.dart';
+import 'silent_player.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,19 +28,13 @@ void main() {
         final pc = await Device.open(server);
         addTearDown(pc.close);
         await pc.loginAndStart('pc');
-        SharedPreferences.setMockInitialValues({'autoplayQueue': false});
-        final settings = await Settings.load();
-        addTearDown(settings.dispose);
-        final engine = _SilentEngine();
-        final player = EpisodePlayer(
-          library: phone.library,
-          sync: phone.sync,
-          downloads: _NoDownloads(),
-          settings: settings,
-          engine: engine,
+        final engine = SilentEngine();
+        final player = await openSilentPlayer(
+          engine,
+          phone.library,
+          phone.sync,
           clock: clock.call,
         );
-        addTearDown(player.dispose);
 
         await player.play(id);
         phone.api.online = false;
@@ -81,55 +71,4 @@ void main() {
       },
     );
   }
-}
-
-class _NoDownloads extends Fake implements DownloadService {
-  @override
-  String? localFileOf(int episodeId) => null;
-}
-
-class _SilentEngine implements PlaybackEngine {
-  final _changes = StreamController<void>.broadcast(sync: true);
-  @override
-  Stream<void> get changes => _changes.stream;
-  @override
-  Stream<PlaybackInterruption> get interruptions => const Stream.empty();
-  @override
-  Duration position = Duration.zero;
-  @override
-  Duration get bufferedPosition => position;
-  @override
-  Duration get duration => const Duration(hours: 1);
-  @override
-  ProcessingState processingState = ProcessingState.ready;
-  @override
-  bool playing = false;
-
-  void complete() {
-    position = duration;
-    processingState = ProcessingState.completed;
-    _changes.add(null);
-  }
-
-  @override
-  Future<void> prepareToPlay() async {}
-  @override
-  Future<void> load(Uri uri, Duration position) async =>
-      this.position = position;
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> play({
-    required void Function(Object, StackTrace) onError,
-  }) async => playing = true;
-  @override
-  Future<void> pause() async => playing = false;
-  @override
-  Future<void> seek(Duration position) async => this.position = position;
-  @override
-  Future<void> stop() async => playing = false;
-  @override
-  Future<void> releaseFocus() async {}
-  @override
-  Future<void> dispose() => _changes.close();
 }
