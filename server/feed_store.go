@@ -227,14 +227,14 @@ type episodeRecord struct {
 
 func (e episodeRecord) values() []any {
 	return []any{e.GUID, e.Title, e.PublishedAt, e.DurationSeconds, e.EnclosureURL, e.EnclosureType,
-		e.EnclosureLength, e.Link, e.ImageURL, e.Description, e.EstimatedPublication, episodeSearchText(e.Title, e.Description)}
+		e.EnclosureLength, e.Link, e.ImageURL, e.Description, e.EstimatedPublication}
 }
 
 func (e episodeRecord) insert(batch *pgx.Batch, podcastID int64, id *int64) {
 	batch.Queue(`INSERT INTO episodes (guid, title, published_at, duration_s, enclosure_url, enclosure_type,
 		enclosure_length, link, image_url, description, estimated_publication, search_text, podcast_id, removed_from_feed, feed_order)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-		append(e.values(), podcastID, e.RemovedFromFeed, e.FeedOrder)...).
+		append(e.values(), episodeSearchText(e.Title, e.Description), podcastID, e.RemovedFromFeed, e.FeedOrder)...).
 		QueryRow(func(row pgx.Row) error { return row.Scan(id) })
 }
 
@@ -250,7 +250,7 @@ func saveEpisodes(ctx context.Context, tx pgx.Tx, podcastID int64, incoming []fe
 	if err := saveAmbiguousGUIDs(ctx, tx, podcastID, newHashes); err != nil {
 		return err
 	}
-	var batch pgx.Batch
+	var batch, search pgx.Batch
 	live := make([]int64, len(matches))
 	changed := false
 	for i, match := range matches {
@@ -262,18 +262,24 @@ func saveEpisodes(ctx context.Context, tx pgx.Tx, podcastID int64, incoming []fe
 		} else {
 			batch.Queue(`UPDATE episodes SET guid = $1, title = $2, published_at = $3, duration_s = $4,
 				enclosure_url = $5, enclosure_type = $6, enclosure_length = $7, link = $8, image_url = $9,
-				description = $10, estimated_publication = $11, search_text = $12, removed_from_feed = false WHERE id = $13 AND
+				description = $10, estimated_publication = $11, removed_from_feed = false WHERE id = $12 AND
 				(removed_from_feed OR ROW(guid, title, published_at, duration_s, enclosure_url, enclosure_type,
 				enclosure_length, link, image_url, description, estimated_publication) IS DISTINCT FROM
 				ROW($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11))`, append(e.values(), *match.ID)...).
 				Exec(func(tag pgconn.CommandTag) error {
-					changed = changed || tag.RowsAffected() != 0
+					if tag.RowsAffected() != 0 {
+						search.Queue("UPDATE episodes SET search_text = $1 WHERE id = $2", episodeSearchText(e.Title, e.Description), *match.ID)
+						changed = true
+					}
 					return nil
 				})
 			live[i] = *match.ID
 		}
 	}
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
+		return err
+	}
+	if err := tx.SendBatch(ctx, &search).Close(); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE episodes SET removed_from_feed = true, feed_order = NULL

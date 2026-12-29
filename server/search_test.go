@@ -126,10 +126,12 @@ func TestEpisodeSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	result.Document.Episodes[0].Title = "Nový pořad"
 	result.Document.Episodes[1].Description = "Revised show notes"
 	if err := s.applyRefresh(ctx, target, result, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	search(path, "tomas roud", nil)
+	search(path, "novy porad", []int64{items[0].ID})
 	search(path, "revised notes", []int64{items[1].ID})
 }
