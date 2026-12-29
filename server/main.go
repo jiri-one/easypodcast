@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jiri-one/easypodcast/server/feed"
 	"golang.org/x/term"
 )
 
@@ -118,7 +119,7 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("could not open OPML file")
 		}
 		defer file.Close()
-		addresses, err := parseOPML(file)
+		addresses, err := feed.ParseOPML(file)
 		if err != nil {
 			return err
 		}

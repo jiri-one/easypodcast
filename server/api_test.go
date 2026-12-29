@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -16,7 +17,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jiri-one/easypodcast/server/feed"
 )
+
+func fixture(t *testing.T, file string) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
 
 func TestHTTPAPI(t *testing.T) {
 	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
@@ -122,7 +133,7 @@ func TestHTTPAPI(t *testing.T) {
 	if got := call("GET", directoryPath, "", "", "", 404).Body.String(); got != `{"error":"podcast directory is off"}` {
 		t.Fatal(got)
 	}
-	directoryURL, urlErr := feedURL(feeds.URL + "/directory")
+	directoryURL, urlErr := feed.NormalizeURL(feeds.URL + "/directory")
 	if urlErr != nil {
 		t.Fatal(urlErr)
 	}
@@ -158,7 +169,7 @@ func TestHTTPAPI(t *testing.T) {
 		t.Fatalf("unexpected initial snapshot: %+v", emptyState)
 	}
 	call("POST", "/api/podcasts", `{"feed_url":"file:///a"}`, "", "", 422)
-	if got := call("POST", "/api/podcasts", fmt.Sprintf(`{"feed_url":%q}`, feeds.URL+"/bad-json"), "", "", 422).Body.String(); !strings.Contains(got, errUnusableFeed.Error()) {
+	if got := call("POST", "/api/podcasts", fmt.Sprintf(`{"feed_url":%q}`, feeds.URL+"/bad-json"), "", "", 422).Body.String(); !strings.Contains(got, "response is not a usable feed") {
 		t.Fatal(got)
 	}
 	input := fmt.Sprintf(`{"feed_url":%q}`, feeds.URL+"/old")
@@ -205,7 +216,7 @@ func TestHTTPAPI(t *testing.T) {
 	if len(queueOnly) != 1 || queueOnly[0].ID != p.ID || queueOnly[0].Subscribed {
 		t.Fatalf("podcast with only a queued episode was lost: %+v", queueOnly)
 	}
-	if urls, err := parseOPML(call("GET", "/api/opml", "", "", "", 200).Body); err != nil || len(urls) != 0 {
+	if urls, err := feed.ParseOPML(call("GET", "/api/opml", "", "", "", 200).Body); err != nil || len(urls) != 0 {
 		t.Fatalf("unsubscribed podcast was exported: %v, %v", urls, err)
 	}
 	resubscribed := response[podcast](t, call("POST", "/api/podcasts", input, "", "", 200))
@@ -345,7 +356,7 @@ func TestHTTPAPI(t *testing.T) {
 	}
 
 	export := call("GET", "/api/opml", "", "", "", 200)
-	urls, err := parseOPML(export.Body)
+	urls, err := feed.ParseOPML(export.Body)
 	if err != nil || !slices.Equal(urls, []string{p.FeedURL}) {
 		t.Fatalf("OPML export: %v, %v", urls, err)
 	}
@@ -519,7 +530,7 @@ func TestPodcastRefreshInterrupted(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			entered := false
-			r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			r.feeds.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				entered = true
 				if !timeout {
 					cancel()

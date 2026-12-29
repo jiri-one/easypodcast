@@ -1,4 +1,4 @@
-package main
+package feed
 
 import (
 	"errors"
@@ -13,7 +13,7 @@ import (
 
 func fixture(t *testing.T, file string) []byte {
 	t.Helper()
-	data, err := os.ReadFile("testdata/" + file)
+	data, err := os.ReadFile("../testdata/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,12 +28,12 @@ func TestParseFeed(t *testing.T) {
 	}
 	if feed.Title != "Cloudberry Signal" || feed.Author != "Studio Lantern" ||
 		feed.Description != "Notes from the studio (https://example.invalid/studio)." {
-		t.Fatalf("feed metadata: %+v", feed.podcast)
+		t.Fatalf("feed metadata: %+v", feed)
 	}
-	if len(feed.episodes) != 2 {
-		t.Fatalf("got %d episodes", len(feed.episodes))
+	if len(feed.Episodes) != 2 {
+		t.Fatalf("got %d episodes", len(feed.Episodes))
 	}
-	copper, paper := feed.episodes[0], feed.episodes[1]
+	copper, paper := feed.Episodes[0], feed.Episodes[1]
 	if copper.PublishedAt == nil || !copper.PublishedAt.Equal(time.Date(2026, 11, 26, 9, 15, 0, 0, time.UTC)) {
 		t.Fatalf("odd date: %v", copper.PublishedAt)
 	}
@@ -48,7 +48,7 @@ func TestParseFeed(t *testing.T) {
 		t.Fatalf("paper: %+v", paper)
 	}
 	changed, err := parseFeed(t.Context(), fixture(t, "changed.xml"), base)
-	if err != nil || changed.episodes[0].GUID != copper.GUID || changed.episodes[0].EnclosureURL == copper.EnclosureURL {
+	if err != nil || changed.Episodes[0].GUID != copper.GUID || changed.Episodes[0].EnclosureURL == copper.EnclosureURL {
 		t.Fatalf("changed feed: %+v, %v", changed, err)
 	}
 }
@@ -77,7 +77,7 @@ func TestParseFeedLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		body string
-		want feedError
+		want Error
 	}{
 		{"nesting", `<rss xmlns:x="urn:fixture"><channel><title>Fixture</title><x:category>` +
 			strings.Repeat("<x:a>", maxFeedDepth) + strings.Repeat("</x:a>", maxFeedDepth) + "</x:category></channel></rss>", errFeedTooDeep},
@@ -117,8 +117,8 @@ func TestParseAtomHTMLWithoutBase(t *testing.T) {
 			}
 			body.WriteString("</feed>")
 			f, err := parseFeed(t.Context(), []byte(body.String()), base)
-			if err != nil || len(f.episodes) != 100 ||
-				!strings.Contains(f.episodes[99].Description, "notes (https://example.invalid/notes)") {
+			if err != nil || len(f.Episodes) != 100 ||
+				!strings.Contains(f.Episodes[99].Description, "notes (https://example.invalid/notes)") {
 				t.Fatalf("valid Atom HTML feed was not parsed: %v", err)
 			}
 		})
@@ -135,7 +135,7 @@ func TestParseJSONFeedNUL(t *testing.T) {
 	}
 	body := `{"title":"Fixture","items":[{"id":"Episode\\u0000","attachments":[{"url":"/audio.mp3"}]}]}`
 	f, err := parseFeed(t.Context(), []byte(body), base)
-	if err != nil || len(f.episodes) != 1 || f.episodes[0].GUID != `Episode\u0000` {
+	if err != nil || len(f.Episodes) != 1 || f.Episodes[0].GUID != `Episode\u0000` {
 		t.Fatalf("literal backslash in JSON feed was not preserved: %v", err)
 	}
 }
@@ -161,7 +161,7 @@ func BenchmarkParseLargeFeed(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				f, err := parseFeed(b.Context(), body, base)
-				if err != nil || len(f.episodes) != items {
+				if err != nil || len(f.Episodes) != items {
 					b.Fatalf("parse of %d items: %v", items, err)
 				}
 			}
@@ -181,9 +181,9 @@ func TestParseFeedAtomAndJSON(t *testing.T) {
 			"content_html":"<a href=\"/show/notes\">Notes</a>","attachments":[{"url":"/show/audio.mp3","mime_type":"audio/mpeg"}]}]}`,
 	} {
 		f, err := parseFeed(t.Context(), []byte(body), base)
-		if err != nil || len(f.episodes) != 1 ||
-			f.episodes[0].Description != "Notes (https://example.invalid/show/notes)" ||
-			f.episodes[0].EnclosureURL != "https://example.invalid/show/audio.mp3" {
+		if err != nil || len(f.Episodes) != 1 ||
+			f.Episodes[0].Description != "Notes (https://example.invalid/show/notes)" ||
+			f.Episodes[0].EnclosureURL != "https://example.invalid/show/audio.mp3" {
 			t.Fatalf("feed %+v, %v", f, err)
 		}
 	}
@@ -235,7 +235,7 @@ func TestParseFeedSelectsMediaEnclosures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if episodes := f.episodes; len(episodes) != 3 ||
+	if episodes := f.Episodes; len(episodes) != 3 ||
 		episodes[0].EnclosureURL != "https://example.invalid/listen" || episodes[0].DurationSeconds != nil ||
 		episodes[1].EnclosureURL != "https://example.invalid/song.MP3?format=v1" ||
 		episodes[2].EnclosureURL != "https://example.invalid/opaque" || episodes[2].ImageURL != nil {

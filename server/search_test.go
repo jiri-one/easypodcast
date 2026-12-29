@@ -2,27 +2,36 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 func TestEpisodeSearch(t *testing.T) {
 	s := integrationStore(t)
 	ctx := t.Context()
-	base := &url.URL{Scheme: "https", Host: "fixture.invalid", Path: "/test"}
+	const base = "https://fixture.invalid/test"
 	const date = "26 Nov 26 09:15 GMT"
 	const second = `<item><guid>guest</guid><title>The Interview</title><pubDate>` + date + `</pubDate>
 		<description><![CDATA[<p>Tech guys meet <b>Tomáš Roud</b>.</p><script>hidden</script>]]></description>
 		<enclosure url="/guest.mp3"/></item>`
-	doc, err := parseFeed(ctx, []byte(testRSS(testRSSItem("title", "Tech Guys", date, "/title.mp3"), second)), base)
+	client := feed.NewClient("EasyPodcast/test", false)
+	client.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := testRSS(testRSSItem("title", "Tech Guys", date, "/title.mp3"), second)
+		return &http.Response{StatusCode: http.StatusOK, Request: req, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	result, err := client.Fetch(ctx, base, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	podcastID, _, err := s.addFeed(ctx, base.String(), feedResponse{url: base.String(), document: doc}, time.Now())
+	podcastID, _, err := s.addFeed(ctx, base, result, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +147,8 @@ func TestEpisodeSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc.episodes[1].Description = "Revised show notes"
-	if err := s.applyRefresh(ctx, target, feedResponse{url: base.String(), document: doc}, time.Now()); err != nil {
+	result.Document.Episodes[1].Description = "Revised show notes"
+	if err := s.applyRefresh(ctx, target, result, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	search(path, "tomas roud", nil)

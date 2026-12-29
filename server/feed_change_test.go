@@ -101,7 +101,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale, err := r.fetch(ctx, oldTarget)
+	stale, err := r.feeds.Fetch(ctx, oldTarget.URL, oldTarget.ETag, oldTarget.LastModified)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,8 +169,8 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 		{"redirect to other podcast", feeds.URL + "/redirect-to-other", "feed belongs to another podcast"},
 		{"unrelated feed", feeds.URL + "/unrelated", "feed shares no episodes with this podcast"},
 		{"empty feed", feeds.URL + "/empty", "feed shares no episodes with this podcast"},
-		{"unusable feed", feeds.URL + "/invalid", errUnusableFeed.Error()},
-		{"invalid URL", "file:///paper-hills.xml", errInvalidFeedURL.Error()},
+		{"unusable feed", feeds.URL + "/invalid", "response is not a usable feed"},
+		{"invalid URL", "file:///paper-hills.xml", "feed_url must be an HTTP or HTTPS URL without credentials"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := call(t, "PUT", feedPath, body(test.address), 422)

@@ -1,10 +1,9 @@
-package main
+package feed
 
 import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
@@ -22,23 +21,21 @@ import (
 const (
 	thumbnailSide      = 128
 	maxThumbnailSource = 16 << 20
-	// Apple Podcasts caps artwork at 3000 px; a bigger image only costs memory to decode.
+	// Larger artwork costs memory without improving a 128 px thumbnail.
 	maxThumbnailPixels = 4096 * 4096
-	// Each progressive scan decodes the whole image again; encoders write about ten.
+	// Each progressive scan decodes the whole image again.
 	maxJPEGScans        = 64
 	thumbnailCacheBytes = 8 << 20
 	thumbnailTimeout    = 20 * time.Second
 )
 
-var errThumbnailSource = errors.New("episode image unavailable")
+const ErrThumbnailSource = Error("episode image unavailable")
 
-// A podcast's episode list shows episode images at 52 dp, so phones fetch a few
-// kilobytes from here instead of the publisher's full image.
 type thumbnails struct {
-	client    http.Client
+	client    *http.Client
 	userAgent string
 	slots     chan struct{}
-	// A large image takes hundreds of megabytes to decode on a server without swap.
+	// A single decode can take hundreds of megabytes.
 	decoding sync.Mutex
 	mu       sync.Mutex
 	cache    map[string][]byte
@@ -46,9 +43,12 @@ type thumbnails struct {
 	size     int
 }
 
-func newThumbnails(client http.Client, userAgent string) *thumbnails {
-	// Two fetches at a time, so one slow publisher does not hold up the rest.
+func newThumbnails(client *http.Client, userAgent string) *thumbnails {
 	return &thumbnails{client: client, userAgent: userAgent, slots: make(chan struct{}, 2), cache: map[string][]byte{}}
+}
+
+func (c *Client) Thumbnail(ctx context.Context, source string) ([]byte, error) {
+	return c.thumbnails.get(ctx, source)
 }
 
 func (t *thumbnails) get(ctx context.Context, source string) ([]byte, error) {
@@ -79,8 +79,7 @@ func (t *thumbnails) get(ctx context.Context, source string) ([]byte, error) {
 func (t *thumbnails) decode(body []byte) ([]byte, error) {
 	t.decoding.Lock()
 	defer t.decoding.Unlock()
-	// Without this the garbage collector lets a burst of decodes pile up to
-	// twice their size before it returns anything.
+	// A burst of decodes would otherwise retain twice their size.
 	defer debug.FreeOSMemory()
 	return thumbnail(body)
 }
@@ -114,39 +113,45 @@ func (t *thumbnails) fetch(ctx context.Context, source string) ([]byte, error) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return nil, errThumbnailSource
+		return nil, ErrThumbnailSource
 	}
 	req.Header.Set("User-Agent", t.userAgent)
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return nil, errThumbnailSource
+		if IsConnection(feedTransportError(err, ErrThumbnailSource)) {
+			return nil, connectionError{ErrThumbnailSource}
+		}
+		return nil, ErrThumbnailSource
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.ContentLength > maxThumbnailSource {
-		return nil, errThumbnailSource
+		return nil, ErrThumbnailSource
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxThumbnailSource+1))
-	if err != nil || len(body) > maxThumbnailSource {
-		return nil, errThumbnailSource
+	if err != nil {
+		return nil, connectionError{ErrThumbnailSource}
+	}
+	if len(body) > maxThumbnailSource {
+		return nil, ErrThumbnailSource
 	}
 	return body, nil
 }
 
 func thumbnail(body []byte) ([]byte, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxThumbnailPixels {
-		return nil, errThumbnailSource
+	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > maxThumbnailPixels/config.Height {
+		return nil, ErrThumbnailSource
 	}
 	var exif []byte
 	if format == "jpeg" {
 		var scans int
 		if exif, scans = jpegHeader(body); scans > maxJPEGScans {
-			return nil, errThumbnailSource
+			return nil, ErrThumbnailSource
 		}
 	}
 	source, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
-		return nil, errThumbnailSource
+		return nil, ErrThumbnailSource
 	}
 	// Rows crop covers to a square, so cropping here keeps wide images sharp.
 	bounds := source.Bounds()
@@ -166,9 +171,7 @@ func thumbnail(body []byte) ([]byte, error) {
 	return bytes.Clone(out.Bytes()), nil
 }
 
-// Viewers, Flutter's decoder among them, turn a JPEG by its EXIF orientation;
-// Go's decoder does not. Scans are counted only after the metadata, which may
-// hold any bytes.
+// JPEG metadata can contain arbitrary bytes that look like scans.
 func jpegHeader(body []byte) (exif []byte, scans int) {
 	i := 2
 	for i+4 <= len(body) && body[i] == 0xff {
@@ -179,7 +182,7 @@ func jpegHeader(body []byte) (exif []byte, scans int) {
 		}
 		length := int(binary.BigEndian.Uint16(body[i+2:]))
 		end := i + 2 + length
-		// 00 and d0–d9 have no length, so skipping one could hide scans; da starts them.
+		// Skipping a lengthless marker could hide a scan.
 		if marker == 0 || marker >= 0xd0 && marker <= 0xda || length < 2 || end > len(body) {
 			break
 		}
@@ -217,8 +220,7 @@ func tiffOrientation(tiff []byte) int {
 	return 1
 }
 
-// The middle square of the stored image is also the middle square of the
-// turned one, so the thumbnail can be turned after scaling.
+// The middle square stays centered after rotation.
 func oriented(square *image.RGBA, orientation int) *image.RGBA {
 	if orientation < 2 || orientation > 8 {
 		return square

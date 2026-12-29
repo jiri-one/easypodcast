@@ -1,4 +1,4 @@
-package main
+package feed
 
 import (
 	"bytes"
@@ -10,10 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
-	"time"
 )
 
 func TestFeedURLCanonicalizesHostAndPort(t *testing.T) {
@@ -24,15 +25,14 @@ func TestFeedURLCanonicalizesHostAndPort(t *testing.T) {
 		"https://[2001:DB8::A]:443/feed":                         "https://[2001:db8::a]/feed",
 		"http://[FE80::1%25TestNet]:8080/feed":                   "http://[fe80::1%25TestNet]:8080/feed",
 	} {
-		u, err := feedURL(input)
+		u, err := NormalizeURL(input)
 		if err != nil || u.String() != want {
-			t.Errorf("feedURL(%q) = %v, %v, want %s", input, u, err, want)
+			t.Errorf("NormalizeURL(%q) = %v, %v, want %s", input, u, err, want)
 		}
 	}
 }
 
 func TestFetchDecompressedFeedSizeLimit(t *testing.T) {
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
 	const capBytes = 64 << 20
 	feed := fixture(t, "first.xml")
 	padding := bytes.Repeat([]byte(" "), 64<<10)
@@ -68,12 +68,12 @@ func TestFetchDecompressedFeedSizeLimit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	doc, err := r.fetch(t.Context(), feedTarget{URL: server.URL})
-	if err != nil || doc.document == nil || len(doc.document.episodes) != 2 {
+	r := NewClient("EasyPodcast/test", true)
+	doc, err := r.Fetch(t.Context(), server.URL, "", "")
+	if err != nil || doc.Document == nil || len(doc.Document.Episodes) != 2 {
 		t.Fatalf("64 MiB feed was not accepted: %v", err)
 	}
-	if _, err := r.fetch(t.Context(), feedTarget{URL: server.URL + "/over"}); err != errFeedTooLarge {
+	if _, err := r.Fetch(t.Context(), server.URL+"/over", "", ""); err != errFeedTooLarge {
 		t.Fatalf("oversized decompressed feed: %v", err)
 	}
 }
@@ -97,7 +97,6 @@ func TestPublicFeedAddress(t *testing.T) {
 }
 
 func TestFetchChecksResolvedAddressesOnRedirect(t *testing.T) {
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "false")
 	feed := fixture(t, "first.xml")
 	var requests atomic.Int32
 	private := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -110,8 +109,8 @@ func TestFetchChecksResolvedAddressesOnRedirect(t *testing.T) {
 		http.Redirect(w, req, privateHost, http.StatusFound)
 	}))
 	defer redirector.Close()
-	r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	transport := r.client.Transport.(*http.Transport)
+	r := NewClient("EasyPodcast/test", false)
+	transport := r.HTTP.Transport.(*http.Transport)
 	defer transport.CloseIdleConnections()
 	guarded := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -121,16 +120,15 @@ func TestFetchChecksResolvedAddressesOnRedirect(t *testing.T) {
 		return guarded(ctx, network, addr)
 	}
 	for _, target := range []string{private.URL, privateHost, "http://publisher.invalid/redirect"} {
-		if _, err := r.fetch(t.Context(), feedTarget{URL: target}); !errors.Is(err, errPrivateFeed) {
+		if _, err := r.Fetch(t.Context(), target, "", ""); !errors.Is(err, errPrivateFeed) {
 			t.Errorf("fetch %s: %v, want %v", target, err, errPrivateFeed)
 		}
 	}
 	if requests.Load() != 0 {
 		t.Fatal("private feed was contacted")
 	}
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
-	allowed := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	if res, err := allowed.fetch(t.Context(), feedTarget{URL: private.URL}); err != nil || res.document == nil {
+	allowed := NewClient("EasyPodcast/test", true)
+	if res, err := allowed.Fetch(t.Context(), private.URL, "", ""); err != nil || res.Document == nil {
 		t.Fatalf("private test feed with opt-out: %+v, %v", res, err)
 	}
 }
@@ -141,27 +139,81 @@ func (r feedBodyError) Read([]byte) (int, error) { return 0, r.err }
 func (r feedBodyError) Close() error             { return nil }
 
 func TestFetchRetainsBodyReadTimeout(t *testing.T) {
-	r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	r := NewClient("EasyPodcast/test", true)
+	r.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body:       feedBodyError{err: fmt.Errorf("reading fixture-secret: %w", context.DeadlineExceeded)},
 			Request:    req,
 		}, nil
 	})
-	if _, err := r.fetch(t.Context(), feedTarget{URL: "http://feed.invalid"}); err != errFeedTimeout {
+	if _, err := r.Fetch(t.Context(), "http://feed.invalid", "", ""); !errors.Is(err, ErrTimeout) || !IsConnection(err) {
 		t.Fatalf("feed body timeout: %v", err)
 	}
 }
 
 func TestFetchRetainsTLSFailure(t *testing.T) {
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
 	publisher := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		_, _ = io.WriteString(w, "<rss/>")
 	}))
 	defer publisher.Close()
-	r := newRefresher(store{}, "EasyPodcast/test", time.Hour)
-	if _, err := r.fetch(t.Context(), feedTarget{URL: publisher.URL}); err != feedError("feed TLS certificate not accepted") {
+	r := NewClient("EasyPodcast/test", true)
+	if _, err := r.Fetch(t.Context(), publisher.URL, "", ""); err != Error("feed TLS certificate not accepted") {
 		t.Fatalf("feed TLS verification: %v", err)
+	}
+}
+
+type feedRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn feedRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+func TestFeedTransportErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want Error
+	}{
+		{context.DeadlineExceeded, ErrTimeout},
+		{&net.DNSError{IsNotFound: true}, "feed host not found"},
+		{&net.DNSError{}, "feed DNS lookup failed"},
+		{syscall.ECONNRESET, "feed connection reset"},
+		{errInvalidRedirect, errInvalidRedirect},
+		{io.ErrUnexpectedEOF, "could not read feed"},
+	} {
+		err := &url.Error{Op: "Get", URL: "https://feed.invalid/?token=fixture-secret", Err: tc.err}
+		if got := feedTransportError(err, "could not read feed"); !errors.Is(got, tc.want) {
+			t.Errorf("for %T got %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestConnectionErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err        error
+		connection bool
+	}{
+		{context.DeadlineExceeded, true}, {context.Canceled, true},
+		{&net.DNSError{}, true}, {syscall.ECONNRESET, true}, {syscall.ECONNREFUSED, true},
+		{&net.OpError{Op: "dial", Err: syscall.ENETUNREACH}, true},
+		{io.ErrUnexpectedEOF, true}, {errInvalidRedirect, false}, {errPrivateFeed, false},
+		{&net.AddrError{Err: "invalid port"}, false},
+	} {
+		got := feedTransportError(&url.Error{Op: "Get", Err: tc.err}, "feed request failed")
+		var problem Error
+		if IsConnection(got) != tc.connection || !errors.As(got, &problem) || got.Error() != problem.Error() {
+			t.Errorf("%v became %v (connection %t)", tc.err, got, IsConnection(got))
+		}
+	}
+}
+
+func TestFetchInvalidRedirect(t *testing.T) {
+	for _, location := range []string{"ftp://fixture.invalid/feed", "http://%"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", location)
+			w.WriteHeader(http.StatusFound)
+		}))
+		t.Cleanup(server.Close)
+		if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", ""); err == nil || IsConnection(err) {
+			t.Errorf("redirect to %q: %v", location, err)
+		}
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 func testRSS(items ...string) string {
@@ -32,6 +32,12 @@ func testRSSItem(guid, title, date, file string) string {
 }
 
 func TestRefreshRejectsLimitedFeedWithoutChangingHistory(t *testing.T) {
+	const (
+		maxFeedItems          = 10_000
+		maxFeedDepth          = 256
+		maxStoredFeedEpisodes = 50_000
+		errStoredEpisodeLimit = "podcast has reached the stored episode limit"
+	)
 	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
 	s := integrationStore(t)
 	var mode atomic.Int32
@@ -76,7 +82,7 @@ func TestRefreshRejectsLimitedFeedWithoutChangingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	episodeCount := int64(1)
-	for i, want := range []feedError{errTooManyItems, errFeedTooDeep, errStoredEpisodeLimit, errUnusableFeed} {
+	for i, want := range []string{"feed has too many items", "feed is nested too deeply", errStoredEpisodeLimit, "response is not a usable feed"} {
 		if want == errStoredEpisodeLimit {
 			testExec(t, s.db, `INSERT INTO episodes (podcast_id, guid, title, enclosure_url, removed_from_feed, description, search_text)
 				SELECT $1, '', 'Archived episode', '/archive/' || n, true, '', 'archived episode '
@@ -86,7 +92,7 @@ func TestRefreshRejectsLimitedFeedWithoutChangingHistory(t *testing.T) {
 		mode.Store(int32(i + 1))
 		r.refreshDue(t.Context(), true)
 		row, err := s.podcast(t.Context(), p.ID)
-		if err != nil || row.LastError == nil || *row.LastError != want.Error() ||
+		if err != nil || row.LastError == nil || *row.LastError != want ||
 			row.EpisodesVersion != p.EpisodesVersion || row.EpisodeCount != episodeCount || row.PlayedCount != 1 {
 			t.Fatalf("rejected feed: %+v, %v", row, err)
 		}
@@ -339,7 +345,7 @@ func TestCanceledRefreshRestoresSchedule(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			entered := make(chan struct{})
-			r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			r.feeds.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				close(entered)
 				<-req.Context().Done()
 				return nil, req.Context().Err()
@@ -401,7 +407,7 @@ func TestSubscribeHasSlotDuringBackgroundRefresh(t *testing.T) {
 		SELECT 'https://feed.invalid/slow/' || n FROM generate_series(1,4) n`)
 	r := newRefresher(s, "EasyPodcast/test", time.Hour)
 	entered := make(chan struct{}, 4)
-	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	r.feeds.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(req.URL.Path, "/slow/") {
 			entered <- struct{}{}
 			<-req.Context().Done()
@@ -476,7 +482,7 @@ func TestFeedWritersLeaveConnectionsForAPI(t *testing.T) {
 	waiters := make(chan error, 4)
 	for i := range cap(waiters) {
 		go func() {
-			waiters <- s.applyRefresh(ctx, feedTarget{ID: int64(i + 1)}, feedResponse{}, time.Now())
+			waiters <- s.applyRefresh(ctx, feedTarget{ID: int64(i + 1)}, feed.Response{}, time.Now())
 		}()
 	}
 	for range cap(waiters) {
@@ -507,7 +513,7 @@ func TestRefreshRecordsSafeFailureAndSchedulesBackoff(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
-	r.client.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	r.feeds.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var failures int
 		var next time.Time
 		err := s.db.QueryRow(req.Context(), "SELECT failures, next_refresh_at FROM podcasts WHERE id = 1").Scan(&failures, &next)
@@ -523,25 +529,6 @@ func TestRefreshRecordsSafeFailureAndSchedulesBackoff(t *testing.T) {
 	}
 	if log := logs.String(); strings.Contains(log, "fixture-secret") || !strings.Contains(log, "feed connection refused") {
 		t.Fatalf("unexpected log %s", log)
-	}
-}
-
-func TestFeedTransportErrors(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		want feedError
-	}{
-		{context.DeadlineExceeded, errFeedTimeout},
-		{&net.DNSError{IsNotFound: true}, "feed host not found"},
-		{&net.DNSError{}, "feed DNS lookup failed"},
-		{syscall.ECONNRESET, "feed connection reset"},
-		{errInvalidRedirect, errInvalidRedirect},
-		{io.ErrUnexpectedEOF, "could not read feed"},
-	} {
-		err := &url.Error{Op: "Get", URL: "https://feed.invalid/?token=fixture-secret", Err: tc.err}
-		if got := feedTransportError(err, "could not read feed"); got != tc.want {
-			t.Errorf("for %T got %q, want %q", tc.err, got, tc.want)
-		}
 	}
 }
 

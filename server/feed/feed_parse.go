@@ -1,4 +1,4 @@
-package main
+package feed
 
 import (
 	"bytes"
@@ -23,11 +23,11 @@ const (
 	maxFeedElements = 250_000
 	maxAtomHTMLWork = 16 << 20
 
-	errUnusableFeed = feedError("response is not a usable feed")
-	errFeedTooLarge = feedError("feed is too large")
-	errFeedTooDeep  = feedError("feed is nested too deeply")
-	errTooManyItems = feedError("feed has too many items")
-	errAtomMarkup   = feedError("Atom feed contains too much HTML markup")
+	errUnusableFeed = Error("response is not a usable feed")
+	errFeedTooLarge = Error("feed is too large")
+	errFeedTooDeep  = Error("feed is nested too deeply")
+	errTooManyItems = Error("feed has too many items")
+	errAtomMarkup   = Error("Atom feed contains too much HTML markup")
 )
 
 func boundedFeed(ctx context.Context, body []byte) (*gofeed.Feed, error) {
@@ -76,7 +76,7 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 			return nil, errUnusableFeed
 		}
 	case bytes.HasPrefix(prefix, []byte("<")):
-		// Match the control-byte filter used by gofeed before tokenizing XML.
+		// The XML limits must see the same control bytes as gofeed.
 		if i := bytes.IndexFunc(body, invalidXMLControl); i >= 0 {
 			clean := append(make([]byte, 0, len(body)), body[:i]...)
 			for _, b := range body[i:] {

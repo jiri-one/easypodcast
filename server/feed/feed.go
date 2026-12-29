@@ -1,4 +1,4 @@
-package main
+package feed
 
 import (
 	"bytes"
@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -23,33 +22,53 @@ import (
 	"github.com/mmcdole/gofeed"
 )
 
+const FetchSlots = 4
+const fetchTimeout = 60 * time.Second
 const maxFeedBytes = 64 << 20
 const largeFeedBytes = 8 << 20
 
 const (
-	errInvalidFeedURL  = feedError("feed_url must be an HTTP or HTTPS URL without credentials")
-	errInvalidRedirect = feedError("invalid feed redirect")
-	errPrivateFeed     = feedError("feed address is not public")
-	errFeedTimeout     = feedError("feed request timed out")
+	errInvalidFeedURL  = Error("feed_url must be an HTTP or HTTPS URL without credentials")
+	errInvalidRedirect = Error("invalid feed redirect")
+	errPrivateFeed     = Error("feed address is not public")
+	ErrTimeout         = Error("feed request timed out")
 )
 
-type feedError string
+type Error string
 
-func (e feedError) Error() string { return string(e) }
+func (e Error) Error() string { return string(e) }
 
-type feedDocument struct {
-	podcast
-	episodes []episodeDetail
+type Document struct {
+	Title       string
+	Author      string
+	Description string
+	ImageURL    *string
+	Link        *string
+	Episodes    []Episode
 }
 
-type feedResponse struct {
-	url          string
-	etag         string
-	lastModified string
-	document     *feedDocument
+type Episode struct {
+	GUID            string
+	Title           string
+	PublishedAt     *time.Time
+	DurationSeconds *int64
+	EnclosureURL    string
+	EnclosureType   *string
+	EnclosureLength *int64
+	Link            *string
+	ImageURL        *string
+	Description     string
 }
 
-func feedURL(raw string) (*url.URL, error) {
+type Response struct {
+	URL          string
+	ETag         string
+	LastModified string
+	Document     *Document
+	Large        bool
+}
+
+func NormalizeURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return nil, errInvalidFeedURL
@@ -76,27 +95,28 @@ func feedURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func feedHTTPClient() http.Client {
+type Client struct {
+	HTTP       http.Client
+	userAgent  string
+	slots      chan struct{}
+	large      chan struct{}
+	thumbnails *thumbnails
+}
+
+func NewClient(userAgent string, allowPrivate bool) *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	dialer := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	if os.Getenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS") != "true" {
+	if !allowPrivate {
 		dialer.Control = publicFeedAddress
 	}
 	transport.DialContext = dialer.DialContext
-	return http.Client{Transport: transport}
-}
-
-var nonPublicFeedNetworks = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2002::/16"),
+	client := &Client{
+		HTTP: http.Client{Transport: transport}, userAgent: userAgent,
+		slots: make(chan struct{}, FetchSlots), large: make(chan struct{}, 1),
+	}
+	client.thumbnails = newThumbnails(&client.HTTP, userAgent)
+	return client
 }
 
 func publicFeedAddress(_, address string, _ syscall.RawConn) error {
@@ -108,6 +128,18 @@ func publicFeedAddress(_, address string, _ syscall.RawConn) error {
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
 		return errPrivateFeed
 	}
+	nonPublicFeedNetworks := []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+		netip.MustParsePrefix("::/96"),
+		netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("64:ff9b:1::/48"),
+		netip.MustParsePrefix("2002::/16"),
+	}
+
 	for _, network := range nonPublicFeedNetworks {
 		if network.Contains(ip) {
 			return errPrivateFeed
@@ -116,8 +148,20 @@ func publicFeedAddress(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-func feedTransportError(err error, fallback feedError) feedError {
+type connectionError struct{ problem Error }
+
+func (e connectionError) Error() string { return e.problem.Error() }
+func (e connectionError) Unwrap() error { return e.problem }
+
+func IsConnection(err error) bool {
+	var connection connectionError
+	return errors.As(err, &connection) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func feedTransportError(err error, fallback Error) error {
 	var network net.Error
+	var address *net.AddrError
+	var request *url.Error
 	var dns *net.DNSError
 	var cert *tls.CertificateVerificationError
 	var hostname x509.HostnameError
@@ -129,37 +173,45 @@ func feedTransportError(err error, fallback feedError) feedError {
 	case errors.Is(err, errPrivateFeed):
 		return errPrivateFeed
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &network) && network.Timeout():
-		return errFeedTimeout
+		return connectionError{ErrTimeout}
 	case errors.As(err, &dns):
 		if dns.IsNotFound {
-			return "feed host not found"
+			return connectionError{"feed host not found"}
 		}
-		return "feed DNS lookup failed"
+		return connectionError{"feed DNS lookup failed"}
 	case errors.As(err, &cert), errors.As(err, &hostname), errors.As(err, &unknownCA), errors.As(err, &invalidCert):
-		return "feed TLS certificate not accepted"
+		return Error("feed TLS certificate not accepted")
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return "feed connection refused"
+		return connectionError{"feed connection refused"}
 	case errors.Is(err, syscall.ECONNRESET):
-		return "feed connection reset"
-	default:
+		return connectionError{"feed connection reset"}
+	case errors.Is(err, context.Canceled):
+		return connectionError{fallback}
+	case fallback == errUnusableFeed, errors.As(err, &address):
 		return fallback
+	// net/http reports a malformed Location before calling CheckRedirect.
+	case errors.As(err, &request) && (strings.HasPrefix(request.Err.Error(), "failed to parse Location header") ||
+		request.Err.Error() == "stopped after 10 redirects" || strings.HasPrefix(request.Err.Error(), "unsupported protocol scheme")):
+		return fallback
+	default:
+		return connectionError{fallback}
 	}
 }
 
-func (r *refresher) fetch(ctx context.Context, target feedTarget) (feedResponse, error) {
+func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string) (Response, error) {
 	select {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
 	case <-ctx.Done():
-		return feedResponse{}, feedTransportError(ctx.Err(), "feed request canceled")
+		return Response{}, feedTransportError(ctx.Err(), "feed request canceled")
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	canonical := target.URL
+	canonical := address
 	permanent := true
-	client := r.client
+	client := r.HTTP
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		u, err := feedURL(req.URL.String())
+		u, err := NormalizeURL(req.URL.String())
 		if len(via) >= 10 || err != nil {
 			return errInvalidRedirect
 		}
@@ -170,69 +222,71 @@ func (r *refresher) fetch(ctx context.Context, target feedTarget) (feedResponse,
 		}
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.URL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return feedResponse{}, feedError("invalid feed URL")
+		return Response{}, Error("invalid feed URL")
 	}
 	req.Header.Set("User-Agent", r.userAgent)
-	if target.ETag != "" {
-		req.Header.Set("If-None-Match", target.ETag)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
 	}
-	if target.LastModified != "" {
-		req.Header.Set("If-Modified-Since", target.LastModified)
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return feedResponse{}, feedTransportError(err, "feed request failed")
+		return Response{}, feedTransportError(err, "feed request failed")
 	}
 	defer resp.Body.Close()
-	result := feedResponse{url: canonical, etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified")}
-	if resp.StatusCode == http.StatusNotModified && (target.ETag != "" || target.LastModified != "") {
-		if result.etag == "" {
-			result.etag = target.ETag
+	result := Response{URL: canonical, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	if resp.StatusCode == http.StatusNotModified && (etag != "" || lastModified != "") {
+		if result.ETag == "" {
+			result.ETag = etag
 		}
-		if result.lastModified == "" {
-			result.lastModified = target.LastModified
+		if result.LastModified == "" {
+			result.LastModified = lastModified
 		}
 		return result, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return feedResponse{}, feedError(fmt.Sprintf("feed returned HTTP %d", resp.StatusCode))
+		return Response{}, Error(fmt.Sprintf("feed returned HTTP %d", resp.StatusCode))
 	}
-	result.document, err = r.parseFeedBody(ctx, resp)
+	err = r.parseFeedBody(ctx, resp, &result)
 	return result, err
 }
 
-func (r *refresher) parseFeedBody(ctx context.Context, resp *http.Response) (*feedDocument, error) {
+func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result *Response) error {
 	if resp.ContentLength > maxFeedBytes {
-		return nil, errFeedTooLarge
+		return errFeedTooLarge
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, largeFeedBytes+1))
 	if err != nil {
-		return nil, feedTransportError(err, "could not read feed")
+		return feedTransportError(err, "could not read feed")
 	}
 	if len(body) > largeFeedBytes {
+		result.Large = true
 		select {
 		case r.large <- struct{}{}:
 			defer func() { <-r.large }()
 		case <-ctx.Done():
-			return nil, feedTransportError(ctx.Err(), "feed request canceled")
+			return feedTransportError(ctx.Err(), "feed request canceled")
 		}
 		buffer := bytes.NewBuffer(body)
 		if _, err := buffer.ReadFrom(io.LimitReader(resp.Body, int64(maxFeedBytes+1-len(body)))); err != nil {
-			return nil, feedTransportError(err, "could not read feed")
+			return feedTransportError(err, "could not read feed")
 		}
 		body = buffer.Bytes()
 	}
-	return parseFeed(ctx, body, resp.Request.URL)
+	result.Document, err = parseFeed(ctx, body, resp.Request.URL)
+	return err
 }
 
-func parseFeed(ctx context.Context, body []byte, base *url.URL) (*feedDocument, error) {
+func parseFeed(ctx context.Context, body []byte, base *url.URL) (*Document, error) {
 	f, err := boundedFeed(ctx, body)
 	if err != nil {
 		return nil, err
 	}
-	result := &feedDocument{}
+	result := &Document{}
 	result.Title = strings.TrimSpace(f.Title)
 	result.Description = plainText(f.Description, base)
 	result.Link = resolveLink(base, f.Link)
@@ -254,18 +308,18 @@ func parseFeed(ctx context.Context, body []byte, base *url.URL) (*feedDocument, 
 		if item.Content != "" {
 			description = item.Content
 		}
-		e := episodeDetail{episode: episode{
-			GUID: strings.TrimSpace(item.GUID), Title: item.Title, PublishedAt: nullableTimestamp(item.PublishedParsed),
+		e := Episode{
+			GUID: strings.TrimSpace(item.GUID), Title: item.Title, PublishedAt: item.PublishedParsed,
 			EnclosureURL: address, EnclosureType: nonempty(enclosure.Type),
 			EnclosureLength: nonnegativeInt(enclosure.Length), Link: resolveLink(base, item.Link),
-		}, Description: plainText(description, base)}
+			Description: plainText(description, base)}
 		if item.Image != nil {
 			e.ImageURL = resolveLink(base, item.Image.URL)
 		}
 		if item.ITunesExt != nil {
 			e.DurationSeconds = durationSeconds(item.ITunesExt.Duration)
 		}
-		result.episodes = append(result.episodes, e)
+		result.Episodes = append(result.Episodes, e)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, feedTransportError(err, "feed request canceled")

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 func TestOPMLImportUsesFourWorkersAndReportsDeadline(t *testing.T) {
@@ -35,7 +37,7 @@ func TestOPMLImportUsesFourWorkersAndReportsDeadline(t *testing.T) {
 		t.Fatalf("%d requests started before the deadline, want 4", got)
 	}
 	for i, failure := range result.Failed {
-		want := errFeedTimeout.Error()
+		want := feed.ErrTimeout.Error()
 		if i >= 4 {
 			want = "not imported in time, import the file again"
 		}

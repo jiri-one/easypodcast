@@ -5,16 +5,16 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
-	"net/http"
 	"net/url"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 const (
-	fetchTimeout         = 60 * time.Second
 	feedOperationTimeout = 80 * time.Second
 	maxBackoff           = 24 * time.Hour
 )
@@ -38,24 +38,18 @@ type refresher struct {
 	manualMu     sync.Mutex
 	manual       refreshStatus
 	store        store
-	client       http.Client
-	userAgent    string
+	feeds        *feed.Client
 	interval     time.Duration
 	directoryURL *url.URL
 	youradioURL  *url.URL
-	thumbnails   *thumbnails
-	slots        chan struct{}
-	large        chan struct{}
 	force        chan struct{}
 }
 
 func newRefresher(s store, userAgent string, interval time.Duration) *refresher {
-	r := &refresher{
-		store: s, client: feedHTTPClient(), userAgent: userAgent, interval: interval,
-		slots: make(chan struct{}, 4), large: make(chan struct{}, 1), force: make(chan struct{}, 1),
+	return &refresher{
+		store: s, feeds: feed.NewClient(userAgent, os.Getenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS") == "true"),
+		interval: interval, force: make(chan struct{}, 1),
 	}
-	r.thumbnails = newThumbnails(r.client, userAgent)
-	return r
 }
 
 func (r *refresher) requestRefresh() refreshStatus {
@@ -123,7 +117,7 @@ func (r *refresher) refreshDue(ctx context.Context, force bool) {
 		r.manualMu.Unlock()
 	}
 	// Keep a slot available when background hosts are slow.
-	runWorkers(ctx, len(targets), cap(r.slots)-1, func(i int) {
+	runWorkers(ctx, len(targets), feed.FetchSlots-1, func(i int) {
 		target := targets[i]
 		if err := r.refresh(ctx, target); err != nil && ctx.Err() == nil {
 			logFeedRefreshFailure(target.ID, refreshProblem(err))
@@ -179,7 +173,7 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr e
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	result, err := r.fetch(ctx, target)
+	result, err := r.feeds.Fetch(ctx, target.URL, target.ETag, target.LastModified)
 	if err == nil {
 		err = r.store.applyRefresh(ctx, target, result, time.Now().Add(r.delay(0)))
 	}
@@ -196,12 +190,12 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr e
 	return err
 }
 
-func logFeedRefreshFailure(id int64, problem feedError) {
+func logFeedRefreshFailure(id int64, problem feed.Error) {
 	slog.Warn("Feed refresh failed", "podcast_id", id, "reason", problem)
 }
 
-func refreshProblem(err error) feedError {
-	var problem feedError
+func refreshProblem(err error) feed.Error {
+	var problem feed.Error
 	if errors.As(err, &problem) {
 		return problem
 	}
@@ -223,7 +217,7 @@ func (r *refresher) delay(failures int) time.Duration {
 }
 
 func (r *refresher) subscribe(ctx context.Context, raw string) (podcast, bool, error) {
-	u, err := feedURL(raw)
+	u, err := feed.NormalizeURL(raw)
 	if err != nil {
 		return podcast{}, false, err
 	}
@@ -238,7 +232,7 @@ func (r *refresher) subscribe(ctx context.Context, raw string) (podcast, bool, e
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return podcast{}, false, err
 	}
-	result, err := r.fetch(ctx, feedTarget{URL: address})
+	result, err := r.feeds.Fetch(ctx, address, "", "")
 	if err != nil {
 		return podcast{}, false, err
 	}
@@ -251,7 +245,7 @@ func (r *refresher) subscribe(ctx context.Context, raw string) (podcast, bool, e
 }
 
 func (r *refresher) changeFeed(ctx context.Context, id int64, raw string) (podcast, error) {
-	u, err := feedURL(raw)
+	u, err := feed.NormalizeURL(raw)
 	if err != nil {
 		return podcast{}, err
 	}
@@ -261,7 +255,7 @@ func (r *refresher) changeFeed(ctx context.Context, id int64, raw string) (podca
 		return podcast{}, err
 	}
 	address := u.String()
-	result, err := r.fetch(ctx, feedTarget{URL: address})
+	result, err := r.feeds.Fetch(ctx, address, "", "")
 	if err != nil {
 		return podcast{}, err
 	}

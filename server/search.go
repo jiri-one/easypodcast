@@ -4,24 +4,13 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/text/unicode/norm"
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
-func normalizeSearchText(text string) string {
-	folded := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
-			return -1
-		}
-		return unicode.ToLower(r)
-	}, norm.NFD.String(text))
-	return norm.NFC.String(folded)
-}
-
 func episodeSearchText(title, description string) string {
-	return normalizeSearchText(title + " " + description)
+	return feed.NormalizeSearchText(title + " " + description)
 }
 
 func backfillEpisodeSearch(ctx context.Context, tx pgx.Tx) error {
@@ -95,7 +84,7 @@ func (s store) searchAllEpisodes(ctx context.Context, words []string, played *bo
 		if err := rows.Scan(&id, &title); err != nil {
 			return nil, err
 		}
-		title = normalizeSearchText(title)
+		title = feed.NormalizeSearchText(title)
 		if slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(title, word) }) {
 			ids = append(ids, id)
 		}

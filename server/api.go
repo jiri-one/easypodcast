@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 const maxRequestBytes = 1 << 20
@@ -301,7 +302,7 @@ func (a *api) subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, added, err := a.refresh.subscribe(r.Context(), input.FeedURL)
-	var issue feedError
+	var issue feed.Error
 	switch {
 	case errors.As(err, &issue):
 		apiError(w, http.StatusUnprocessableEntity, issue.Error())
@@ -338,7 +339,7 @@ func (a *api) changeFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := a.refresh.changeFeed(r.Context(), id, input.FeedURL)
-	var issue feedError
+	var issue feed.Error
 	switch {
 	case errors.As(err, &issue):
 		apiError(w, http.StatusUnprocessableEntity, issue.Error())
@@ -360,7 +361,7 @@ func (a *api) refreshPodcast(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = a.refresh.refresh(ctx, target)
 	}
-	var problem feedError
+	var problem feed.Error
 	switch {
 	case errors.Is(r.Context().Err(), context.Canceled):
 		return
@@ -426,7 +427,7 @@ func (a *api) searchEpisodes(w http.ResponseWriter, r *http.Request) {
 		value := values[0] == "true"
 		played = &value
 	}
-	query := strings.TrimSpace(normalizeSearchText(params.Get("q")))
+	query := strings.TrimSpace(feed.NormalizeSearchText(params.Get("q")))
 	if utf8.RuneCountInString(query) < 2 {
 		apiError(w, http.StatusBadRequest, "q must contain at least two characters")
 		return
@@ -472,9 +473,9 @@ func (a *api) episodeThumbnail(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "episode has no such image")
 		return
 	}
-	data, err := a.refresh.thumbnails.get(r.Context(), *detail.ImageURL)
+	data, err := a.refresh.feeds.Thumbnail(r.Context(), *detail.ImageURL)
 	if err != nil {
-		apiError(w, http.StatusBadGateway, errThumbnailSource.Error())
+		apiError(w, http.StatusBadGateway, feed.ErrThumbnailSource.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
@@ -621,7 +622,11 @@ func (a *api) exportOPML(w http.ResponseWriter, r *http.Request) {
 		storeError(w, r, err)
 		return
 	}
-	data, err := exportOPML(podcasts)
+	subscriptions := make([]feed.Subscription, len(podcasts))
+	for i, p := range podcasts {
+		subscriptions[i] = feed.Subscription{Title: p.Title, FeedURL: p.FeedURL, Link: p.Link}
+	}
+	data, err := feed.ExportOPML(subscriptions)
 	if err != nil {
 		storeError(w, r, err)
 		return
@@ -631,7 +636,7 @@ func (a *api) exportOPML(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) importOPML(w http.ResponseWriter, r *http.Request) {
-	addresses, err := parseOPML(r.Body)
+	addresses, err := feed.ParseOPML(r.Body)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
