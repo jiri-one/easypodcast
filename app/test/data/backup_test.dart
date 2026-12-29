@@ -105,6 +105,19 @@ void main() {
       await store.db.close();
     });
   });
+  test('a restore holds the library while awaiting confirmation', () async {
+    final restored = await sync.restoreBackup(file, (_, _) async {
+      await expectLater(
+        sync.restoreBackup(file, (_, _) async => false),
+        throwsStateError,
+      );
+      return false;
+    });
+    expect(restored, isFalse);
+    expect(await dump(store.db), original);
+    expect(await sync.restoreBackup(file, confirm), isTrue);
+  });
+
   test('restoring twice preserves the documents, queue and search with fresh IDs each time', () async {
     final rows = decode(file);
     expect(rows, hasLength(4));

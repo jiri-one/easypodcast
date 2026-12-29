@@ -362,7 +362,9 @@ Sign-in from the Server page defaults to moving the library. Turning that off re
 and replaces the library with the server copy. In both cases the local client remains active and
 the new token stays in memory until the app has fetched the server's podcasts and episode lists.
 
-During a move, automatic refresh pauses. The app imports each locally listed podcast in requests
+Automatic refresh pauses during a move or restore, including backup validation and confirmation.
+The app checks for due feeds again when the operation ends, even on failure or cancellation.
+During a move it imports each locally listed podcast in requests
 under 900 KiB, current episodes before archived ones and each group in ascending ID order. It
 keeps the returned ID mapping and rechecks for additions or changes before fetching the server
 copy. An unsubscribed show may stay hidden on the server until its first state push. The app gets

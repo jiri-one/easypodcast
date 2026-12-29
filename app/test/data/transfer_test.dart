@@ -360,6 +360,23 @@ void main() {
     expect(sync.isLocal, isTrue);
   });
 
+  test('a failed move immediately refreshes due feeds', () async {
+    await sync.start();
+    await sync.whenIdle();
+    items = '<item><title>Latest</title><enclosure url="/a"/></item>';
+    await store.db.update('local_podcasts', {'next_refresh_at': 0});
+    final refreshed = Completer<void>();
+    library.addListener(() {
+      if (!refreshed.isCompleted && library.episode(first)?.title == 'Latest') {
+        refreshed.complete();
+      }
+    });
+    server.fail = 'import';
+    await expectLater(connect(), throwsA(isA<TransferFailed>()));
+    await refreshed.future.timeout(const Duration(seconds: 3));
+    expect(sync.isLocal, isTrue);
+  });
+
   test('a failed transaction rolls everything back', () async {
     await store.db.execute(
       "CREATE TRIGGER broken BEFORE INSERT ON episodes BEGIN SELECT RAISE(ABORT, 'full'); END",

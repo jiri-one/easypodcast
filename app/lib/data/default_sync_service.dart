@@ -232,8 +232,6 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   ) async {
     if (_moving) throw const TransferFailed();
     _moving = true;
-    final local = _local!;
-    final previous = _api.serverUrl;
     LoginResult? login;
     try {
       transfer.check();
@@ -255,12 +253,12 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       });
     } finally {
       _api.transferAbort = null;
-      if (identical(local, _local) && login != null) {
+      if (isLocal && login != null) {
         _api.token = login.token;
         await _revoke();
-        _api.serverUrl = previous;
       }
       _moving = false;
+      _startSessionWork();
     }
   }
 
@@ -309,15 +307,11 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   @override
   Future<bool> restoreBackup(Uint8List bytes, ConfirmRestore confirm) async {
-    final local = _local;
-    if (local == null || _moving) throw StateError('No local library');
-    final info = await checkBackup(bytes);
-    if (!await confirm(info.created, info.count)) return false;
-    if (!identical(local, _local) || _moving) {
-      throw StateError('Library changed');
-    }
+    if (!isLocal || _moving) throw StateError('No local library');
     _moving = true;
     try {
+      final info = await checkBackup(bytes);
+      if (!await confirm(info.created, info.count)) return false;
       await stopPlayer?.call();
       await _replaceLocal(
         ids: const {},
@@ -327,7 +321,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       return true;
     } finally {
       _moving = false;
-      if (_started && !identical(local, _local)) unawaited(_refreshDue());
+      _startSessionWork();
     }
   }
 
@@ -348,14 +342,13 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       await old.close();
     } finally {
       _identityReset = null;
-      _startSessionWork();
     }
   }
 
   void _startSessionWork() {
     _updateStatus();
-    if (_started) {
-      _startPullTimer();
+    if (_started && isLoggedIn) {
+      _updatePullTimer(restart: true);
       _request(pull: true, force: true);
       unawaited(_refreshDue());
       _updateLive();
@@ -406,21 +399,13 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _networkSub ??= _networkUp?.listen((_) {
       if (!isLoggedIn) return;
-      if (isLocal) {
-        unawaited(_refreshDue());
-        return;
-      }
-      // Android reports every capability change, so a running wait is kept;
-      // requests that still fail on the old network retry at once.
+      // Android reports every capability change. Keep a running wait.
       _catalogue.force();
       _request(force: true);
       _live.force();
       _updateLive();
+      unawaited(_refreshDue());
     });
-    if (!isLoggedIn) {
-      _updateStatus();
-      return;
-    }
     _startSessionWork();
   }
 
@@ -479,14 +464,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   @override
   void setPlayingEpisode(int? episodeId) {
     _library.playingEpisodeId = episodeId;
-    if (isLocal && _started && !_foreground) {
-      if (episodeId == null) {
-        _pullTimer?.cancel();
-        _pullTimer = null;
-      } else if (_pullTimer == null) {
-        _startPullTimer();
-      }
-    }
+    _updatePullTimer();
   }
 
   @override
@@ -497,18 +475,14 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         _foreground = true;
         _waitUnsupported = false;
         if (!_started || !isLoggedIn) return;
-        _startPullTimer();
-        _request(pull: !isLocal, force: true);
-        unawaited(_refreshDue());
+        _updatePullTimer(restart: true);
+        _lookForNews(force: true);
         _updateLive();
       case AppLifecycleState.paused ||
           AppLifecycleState.hidden ||
           AppLifecycleState.detached:
         _foreground = false;
-        if (!isLocal || _library.playingEpisodeId == null) {
-          _pullTimer?.cancel();
-          _pullTimer = null;
-        }
+        _updatePullTimer();
         _stopLive();
         if (_started && isLoggedIn && _library.hasPending) {
           _request(force: true);
@@ -873,7 +847,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     if (loginUrl == null && session == _session) {
       _endSessionWork();
-      _startPullTimer();
+      _updatePullTimer(restart: true);
       _request(pull: true);
       _updateLive();
     }
@@ -902,16 +876,24 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     operation.retry = Timer(operation.backoff!, retry ?? _kick);
   }
 
-  void _startPullTimer() {
-    _pullTimer?.cancel();
-    if (!_foreground && !(isLocal && _library.playingEpisodeId != null)) return;
-    _pullTimer = Timer.periodic(pullInterval, (_) {
-      if (isLocal) {
-        unawaited(_refreshDue());
-      } else {
-        _request(pull: true);
-      }
-    });
+  bool get _timerWanted =>
+      _started &&
+      isLoggedIn &&
+      (_foreground || isLocal && _library.playingEpisodeId != null);
+
+  void _updatePullTimer({bool restart = false}) {
+    if (restart || !_timerWanted) {
+      _pullTimer?.cancel();
+      _pullTimer = null;
+    }
+    if (_timerWanted) {
+      _pullTimer ??= Timer.periodic(pullInterval, (_) => _lookForNews());
+    }
+  }
+
+  void _lookForNews({bool force = false}) {
+    _request(pull: !isLocal, force: force);
+    unawaited(_refreshDue());
   }
 
   Future<void> _refreshDue() async {
