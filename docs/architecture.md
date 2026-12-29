@@ -241,7 +241,9 @@ gets 413.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
 - `server/feed` handles feed requests, parsing, directory search, text normalization, OPML and
-  thumbnails. Its pure `MatchEpisodes` takes stored identities in live then archived order, known
+  thumbnails. Both the server and the app export subscriptions without a title as OPML outlines
+  with `xmlUrl` and no `text` attribute.
+  The pure function `MatchEpisodes` takes stored identities in live then archived order, known
   ambiguous GUID hashes and the incoming items. The server stores its decisions and new hashes in
   the feed transaction, archives missing episodes and updates feed order and version. Scheduling,
   configuration, logging and the HTTP API stay in the server.
@@ -406,9 +408,10 @@ The methods are `normalize_url`, `fetch`, `match`, `normalize_texts`, `search_di
 `parse_opml`, `export_opml` and `thumbnail`. Each runs in `Isolate.run`, including UTF-8 JSON
 encoding, the blocking `easypodcast_call(method, request)`, decoding, `easypodcast_free(reply)`
 and construction of the typed result. A reply contains a result or a connection, feed or internal
-error. The local C API uses Unix milliseconds. `easypodcast_cancel()` runs directly and cancels all
-current calls. The device uses its environment proxy, allows private addresses and disables HTTP
-keep-alives.
+error. The library reports invalid UTF-8 or JSON, unknown methods, malformed GUID hashes and
+recovered panics as internal errors. The local C API uses Unix milliseconds.
+`easypodcast_cancel()` runs directly and cancels all current calls. The device uses its environment
+proxy, allows private addresses and disables HTTP keep-alives.
 
 App CI installs Go from `server/go.mod` for tests and builds. It runs on changes to the app, both
 Go packages and the module files, and checks for the library in the Linux bundle and all three
