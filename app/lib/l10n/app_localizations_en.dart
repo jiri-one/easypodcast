@@ -39,6 +39,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'This app fetches the feeds itself. Your subscriptions and listening history are only on this device.';
 
   @override
+  String get disconnectServer => 'Disconnect and use without a server';
+
+  @override
+  String get disconnectServerHelp =>
+      'Your subscriptions, episodes and listening history stay on this device, and this app fetches the feeds itself. Nothing is deleted on the server, but later changes are no longer shared.';
+
+  @override
+  String get disconnect => 'Disconnect';
+
+  @override
+  String get disconnecting => 'Disconnecting…';
+
+  @override
+  String get disconnectFailed =>
+      'Couldn\'t disconnect. Nothing changed. Try again.';
+
+  @override
   String get directoryNoNetwork =>
       'Search works only with an internet connection.';
 

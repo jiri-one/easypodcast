@@ -131,6 +131,7 @@ class Episode {
   const Episode({
     required this.id,
     required this.podcastId,
+    this.guid = '',
     required this.title,
     required this.enclosureUrl,
     this.publishedAt,
@@ -142,6 +143,7 @@ class Episode {
 
   final int id;
   final int podcastId;
+  final String guid;
   final String title;
   final String enclosureUrl;
   final DateTime? publishedAt;
@@ -155,6 +157,7 @@ class Episode {
   factory Episode.fromJson(Map<String, Object?> json) => Episode(
     id: json['id'] as int,
     podcastId: json['podcast_id'] as int,
+    guid: json['guid'] as String? ?? '',
     title: json['title'] as String? ?? '',
     enclosureUrl: json['enclosure_url'] as String,
     publishedAt: _time(json['published_at']),

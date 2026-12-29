@@ -165,13 +165,14 @@ void main() {
     },
   );
 
-  test('a fresh device session clears the previous copy and keeps offline edits and bulk dismissal', () async {
+  test('a device session keeps the previous copy and supports offline edits and bulk dismissal', () async {
     await open(local: false);
     addTearDown(close);
     expect(sync.isLoggedIn, isFalse);
     expect(sync.api, same(server));
     expect(library.podcasts, hasLength(1));
     expect(library.hasPending, isTrue);
+    connection = ConnectivityResult.none;
     await sync.useWithoutServer();
     await sync.whenIdle();
     expect(sync.api, same(client));
@@ -184,7 +185,7 @@ void main() {
         ),
       ),
     );
-    expect(library.podcasts, isEmpty);
+    expect(library.podcasts.single.title, 'Old');
     expect(library.hasPending, isFalse);
     final url = await serve(
       (r) => send(
@@ -213,8 +214,8 @@ void main() {
     expect(library.inProgress.single.id, ids[3]);
     expect(library.stateOf(ids[4]).isPlayed, isTrue);
     expect(library.stateOf(ids[5]).isDismissed, isTrue);
-    expect(library.podcasts.single.playedCount, 1);
-    expect(library.podcasts.single.showInNewEpisodes, isFalse);
+    expect(library.podcast(p.id)!.playedCount, 1);
+    expect(library.podcast(p.id)!.showInNewEpisodes, isFalse);
     expect(await library.description(ids.first), 'Notes 0');
     expect(library.hasPending, isFalse);
     expect(server.pushCalls, 0);
@@ -289,13 +290,14 @@ void main() {
         deviceName: 'Fixture',
       );
       await until(() => server.episodesCalls[7] == 1);
+      connection = ConnectivityResult.none;
       sync.handleUnauthorized();
       await sync.useWithoutServer();
       await sync.whenIdle();
       gate.complete();
       await settle();
       expect(library.episode(episode), isNull);
-      expect(library.podcasts, isEmpty);
+      expect(library.podcasts.single.title, 'Previous');
       expect((await store.load()).episodes, isEmpty);
       expect(store.meta(MetaKey.token), isNull);
       expect(sync.isLocal, isTrue);
@@ -303,7 +305,7 @@ void main() {
   );
 
   test(
-    'identity replacement during an automatic pass discards the old result',
+    'choosing local mode again leaves a running refresh and its library alone',
     () async {
       await open();
       addTearDown(close);
@@ -322,9 +324,10 @@ void main() {
       await sync.whenIdle();
       gate.complete();
       await until(() => old.finished == 2);
-      expect(client.pulls, 1);
-      expect(library.podcasts, isEmpty);
-      expect(await store.db.query('local_episodes'), isEmpty);
+      await sync.whenIdle();
+      expect(client, same(old));
+      expect(library.podcasts.single.feedUrl, url);
+      expect(await store.db.query('local_episodes'), hasLength(1));
     },
   );
 

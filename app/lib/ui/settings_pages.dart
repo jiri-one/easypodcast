@@ -339,11 +339,38 @@ class ServerPage extends StatefulWidget {
 }
 
 class _ServerPageState extends State<ServerPage> {
+  bool _disconnecting = false;
+  bool _disconnectFailed = false;
   bool _loggingOut = false;
+
+  Future<void> _disconnect() async {
+    if (_disconnecting || _loggingOut) return;
+    final strings = context.strings;
+    final confirmed = await confirmAction(
+      context,
+      title: strings.disconnectServer,
+      message: strings.disconnectServerHelp,
+      action: strings.disconnect,
+    );
+    if (!mounted || !confirmed) return;
+    setState(() {
+      _disconnecting = true;
+      _disconnectFailed = false;
+      _failed = false;
+    });
+    try {
+      await widget.services.sync.useWithoutServer();
+    } on Object {
+      _disconnectFailed = true;
+    } finally {
+      if (mounted) setState(() => _disconnecting = false);
+    }
+  }
+
   bool _failed = false;
 
   Future<void> _logout() async {
-    if (_loggingOut) return;
+    if (_loggingOut || _disconnecting) return;
     setState(() {
       _loggingOut = true;
       _failed = false;
@@ -389,8 +416,17 @@ class _ServerPageState extends State<ServerPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: EinkButton(
             _loggingOut ? strings.loggingOut : strings.logout,
-            onPressed: _logout,
+            onPressed: _disconnecting ? null : _logout,
             alternatives: [strings.loggingOut, strings.logout],
+          ),
+        ),
+        if (_disconnectFailed) EinkError(strings.disconnectFailed, inset: true),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: EinkButton(
+            _disconnecting ? strings.disconnecting : strings.disconnectServer,
+            onPressed: _loggingOut || _disconnecting ? null : _disconnect,
+            alternatives: [strings.disconnectServer, strings.disconnecting],
           ),
         ),
       ],

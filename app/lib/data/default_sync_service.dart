@@ -50,6 +50,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     this.pullInterval = const Duration(minutes: 15),
     this.freshStateTimeout = const Duration(seconds: 2),
     this.queueRefreshTimeout = const Duration(seconds: 2),
+    this.disconnectTimeout = const Duration(seconds: 10),
     this.logoutSendTimeout = const Duration(seconds: 2),
     this._clock = nowUtc,
   }) {
@@ -85,6 +86,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   final Duration freshStateTimeout;
   final Duration queueRefreshTimeout;
   final Duration logoutSendTimeout;
+  final Duration disconnectTimeout;
+  bool _disconnecting = false;
 
   late final ValueNotifier<SyncStatus> _status;
   DateTime? get _lastSuccess {
@@ -127,23 +130,49 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       _localClient?.call() ??
       LocalApiClient(_store, settings: _settings, clock: _clock);
 
-  @override
-  Future<void> useWithoutServer() async {
-    if (_identityReset case final reset?) await reset;
-    _endSessionWork();
+  String _libraryId() {
     final random = Random.secure();
-    final id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replaceAllMapped(
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replaceAllMapped(
       RegExp('[xy]'),
       (match) => (match[0] == 'x' ? random.nextInt(16) : 8 + random.nextInt(4))
           .toRadixString(16),
     );
+  }
+
+  Future<void> _revoke() async {
     try {
-      await (_identityReset = _library.clear(id, local: true));
-      _local = _newLocalClient();
+      await _api.logout(timeout: logoutSendTimeout).timeout(logoutSendTimeout);
+    } on Object {
+      // The server may already be gone.
+    }
+  }
+
+  Future<void> _lastPull(int session) async {
+    await sendPending(timeout: disconnectTimeout);
+    if (_inSession(session)) await _attempt(_catalogue, _pull);
+  }
+
+  @override
+  Future<void> useWithoutServer() async {
+    if (isLocal || _disconnecting) return;
+    _disconnecting = true;
+    try {
+      if (_identityReset case final reset?) await reset;
+      final connected = isLoggedIn;
+      if (connected) {
+        _cancelTimers();
+        await _lastPull(_session).timeout(disconnectTimeout, onTimeout: () {});
+      }
+      _endSessionWork();
+      await (_identityReset = _library.disconnect(_libraryId(), () {
+        _local = _newLocalClient();
+      }));
+      if (connected) unawaited(_revoke());
     } finally {
       _identityReset = null;
+      _disconnecting = false;
+      _startSessionWork();
     }
-    _startSessionWork();
   }
 
   @override
@@ -215,7 +244,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   /// The server rejected the token: the user has to log in again, local changes stay.
   void handleUnauthorized() {
-    if (!isLoggedIn || isLocal) return;
+    if (!isLoggedIn || isLocal || _disconnecting) return;
     _endSessionWork();
     unawaited(_store.setMeta(MetaKey.token, null));
     _updateStatus();
@@ -366,7 +395,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   }
 
   void _kick() {
-    if (_identityReset != null) return;
+    if (_identityReset != null || _disconnecting) return;
     if (!_started || !isLoggedIn || _loggingOut) {
       _updateStatus();
       return;
@@ -619,6 +648,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         isLocal ||
         !isLoggedIn ||
         _loggingOut ||
+        _disconnecting ||
         _identityReset != null ||
         !(_settings?.liveUpdates ?? false)) {
       _stopLive();
@@ -678,6 +708,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     if (loginUrl == null && !_inSession(session)) return false;
     final previous = _store.meta(MetaKey.serverId);
     if (previous == serverId) return true;
+    if (_disconnecting && previous != null) return false;
     final previousUrl = _store.meta(MetaKey.serverUrl);
     final urlChanged =
         loginUrl != null && previousUrl != null && loginUrl != previousUrl;

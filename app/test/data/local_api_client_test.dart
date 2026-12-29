@@ -653,6 +653,7 @@ void main() {
     );
     final old = LocalStore(legacy);
     await old.setMeta(MetaKey.podcastsEtag, 'saved');
+    await old.setMeta(MetaKey.stateEtag, 'state');
     await old.setMeta(MetaKey.serverId, 'server');
     await old.replacePodcasts([
       Podcast(id: 1, title: 'Show', feedUrl: base, showInNewEpisodes: false),
@@ -687,7 +688,16 @@ void main() {
     final upgraded = await LocalStore.open(databaseFactoryFfi, path);
     expect(await upgraded.getVersion(), 6);
     for (final entry in before.entries) {
-      expect(await upgraded.query(entry.key), entry.value);
+      final expected = switch (entry.key) {
+        'episodes' => [
+          for (final row in entry.value) {...row, 'guid': ''},
+        ],
+        'episode_lists' => [],
+        'meta' =>
+          entry.value.where((r) => r['key'] == MetaKey.serverId).toList(),
+        _ => entry.value,
+      };
+      expect(await upgraded.query(entry.key), expected);
     }
     final fresh = LocalStore(upgraded);
     await fresh.clearLibrary('device', local: true);

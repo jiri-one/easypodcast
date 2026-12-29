@@ -113,8 +113,9 @@ void main() {
       final columns = await db.rawQuery('PRAGMA table_info(episodes)');
       expect(
         columns.map((row) => row['name']),
-        isNot(anyElement(isIn(['guid', 'link', 'enclosure_type']))),
+        isNot(anyElement(isIn(['link', 'enclosure_type']))),
       );
+      expect(columns.map((row) => row['name']), contains('guid'));
       expect(snapshot.pendingStates, {7});
       final state = snapshot.states.single;
       expect(state.episodeId, 7);

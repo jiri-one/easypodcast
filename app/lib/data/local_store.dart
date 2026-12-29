@@ -113,6 +113,9 @@ class LocalStore {
 
   static Future<void> _createCatalogue(Database db) async {
     final batch = db.batch()
+      ..execute("ALTER TABLE episodes ADD COLUMN guid TEXT NOT NULL DEFAULT ''")
+      ..delete('episode_lists')
+      ..delete('meta', where: "key IN ('podcasts_etag', 'state_etag')")
       ..execute('''CREATE TABLE local_podcasts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, feed_url TEXT NOT NULL,
         title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
@@ -181,7 +184,10 @@ class LocalStore {
 
   Future<LocalSnapshot> load() async {
     final podcastRows = await db.query('podcasts');
-    final episodeRows = await db.query('episodes', orderBy: 'podcast_id, sort');
+    final episodeRows = await db.rawQuery('''
+      SELECT id, podcast_id, title, enclosure_url, published_at, duration_s,
+        enclosure_length, image_url, removed_from_feed
+      FROM episodes ORDER BY podcast_id, sort''');
     final stateRows = await db.query('episode_states');
     final queueRows = await db.query('queue');
     final listRows = await db.query('episode_lists');
@@ -282,12 +288,15 @@ class LocalStore {
 
   Future<void> upsertPodcast(Podcast podcast) async {
     // With the old list version kept, a list restored by another device would answer 304.
-    await setMeta(MetaKey.podcastsEtag, null);
-    await db.insert(
-      'podcasts',
-      _podcastRow(podcast),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    _meta.remove(MetaKey.podcastsEtag);
+    final batch = db.batch()
+      ..delete('meta', where: 'key = ?', whereArgs: [MetaKey.podcastsEtag])
+      ..insert(
+        'podcasts',
+        _podcastRow(podcast),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    await batch.commit(noResult: true);
   }
 
   Future<void> replaceEpisodes(
@@ -398,43 +407,59 @@ class LocalStore {
         : ConflictAlgorithm.ignore,
   );
 
-  Future<void> clearLibrary(String serverId, {bool local = false}) async {
-    final keys = [
-      MetaKey.podcastsEtag,
-      MetaKey.stateEtag,
-      MetaKey.lastSync,
-      MetaKey.localMode,
-      if (local) MetaKey.token,
-    ];
-    final batch = db.batch();
-    for (final table in const [
-      'podcasts',
-      'episodes',
-      'episode_states',
-      'queue',
-      'descriptions',
-      'episode_lists',
-      'local_podcasts',
-      'local_episodes',
-      'local_feed_aliases',
-      'local_ambiguous_guids',
-    ]) {
-      batch.delete(table);
+  Future<void> clearLibrary(String serverId, {bool local = false}) =>
+      installLibrary(serverId, local: local, populate: (_) async {});
+
+  Future<void> installLibrary(
+    String serverId, {
+    required bool local,
+    required Future<void> Function(Transaction) populate,
+    bool keepCopy = false,
+    Map<String, String> login = const {},
+  }) async {
+    final meta = <String, String?>{
+      MetaKey.podcastsEtag: null,
+      MetaKey.stateEtag: null,
+      MetaKey.lastSync: null,
+      MetaKey.localMode: local ? '1' : null,
+      MetaKey.serverId: serverId,
+      if (local) MetaKey.token: null,
+      ...login,
+    };
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final table in [
+        if (!keepCopy) ...['podcasts', 'episodes', 'episode_states', 'queue'],
+        'episode_lists',
+        'local_podcasts',
+        'local_episodes',
+        'local_feed_aliases',
+        'local_ambiguous_guids',
+      ]) {
+        batch.delete(table);
+      }
+      for (final entry in meta.entries) {
+        if (entry.value == null) {
+          batch.delete('meta', where: 'key = ?', whereArgs: [entry.key]);
+        } else {
+          batch.insert('meta', {
+            'key': entry.key,
+            'value': entry.value,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      await batch.commit(noResult: true);
+      await populate(txn);
+      await txn.delete('descriptions');
+    });
+    for (final entry in meta.entries) {
+      final value = entry.value;
+      if (value == null) {
+        _meta.remove(entry.key);
+      } else {
+        _meta[entry.key] = value;
+      }
     }
-    for (final key in keys) {
-      batch.delete('meta', where: 'key = ?', whereArgs: [key]);
-    }
-    if (local) {
-      batch.insert('meta', {'key': MetaKey.localMode, 'value': '1'});
-    }
-    batch.insert('meta', {
-      'key': MetaKey.serverId,
-      'value': serverId,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-    await batch.commit(noResult: true);
-    keys.forEach(_meta.remove);
-    if (local) _meta[MetaKey.localMode] = '1';
-    _meta[MetaKey.serverId] = serverId;
   }
 
   static DateTime _fromMs(int ms) =>
@@ -493,6 +518,7 @@ class LocalStore {
     'id': e.id,
     'podcast_id': e.podcastId,
     'sort': sort,
+    if (e.guid.isNotEmpty) 'guid': e.guid,
     'title': e.title,
     'enclosure_url': e.enclosureUrl,
     'published_at': e.publishedAt?.millisecondsSinceEpoch,

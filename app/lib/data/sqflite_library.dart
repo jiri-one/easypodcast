@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../core/api.dart';
 import '../core/library.dart';
 import '../core/models.dart';
+import 'library_copy.dart';
 import 'local_store.dart';
 
 class SqfliteLibrary extends Library {
@@ -38,6 +39,11 @@ class SqfliteLibrary extends Library {
   QueueState? _queue;
   final _queueEdits = <void Function(List<int>)>[];
   bool _clearing = false;
+  bool _disconnecting = false;
+  int _generation = 0;
+
+  bool _current(int generation) =>
+      !_clearing && !_disconnecting && generation == _generation;
   Future<void> _queueCommands = Future.value();
 
   Map<int, int>? _playedCounts;
@@ -250,7 +256,9 @@ class SqfliteLibrary extends Library {
 
   @override
   Future<String> description(int episodeId) async {
+    final generation = _generation;
     final cached = await _store.description(episodeId);
+    if (!_current(generation)) return cached?.text ?? '';
     String? version() =>
         _podcasts[_episodes[episodeId]?.podcastId]?.episodesVersion;
     final requestedVersion = version();
@@ -265,6 +273,7 @@ class SqfliteLibrary extends Library {
       if (cached == null) rethrow;
       return cached.text;
     }
+    if (!_current(generation)) return text;
     await _store.setDescription(
       episodeId,
       text,
@@ -276,10 +285,13 @@ class SqfliteLibrary extends Library {
 
   @override
   Future<Podcast> subscribe(String feedUrl) async {
+    final generation = _generation;
     final podcast = await _api.subscribe(feedUrl);
+    if (!_current(generation)) throw ApiException(409, 'library changed');
     await _store.upsertPodcast(podcast);
     _podcasts[podcast.id] = podcast;
     _changed();
+    if (!_current(generation)) return podcast;
     try {
       await refreshEpisodes(podcast);
     } on OfflineException {
@@ -290,7 +302,9 @@ class SqfliteLibrary extends Library {
 
   @override
   Future<void> unsubscribe(int podcastId) async {
+    final generation = _generation;
     await _api.unsubscribe(podcastId);
+    if (!_current(generation)) throw ApiException(409, 'library changed');
     final p = _podcasts[podcastId];
     if (p == null) return;
     final updated = p.copyWith(subscribed: false);
@@ -301,7 +315,9 @@ class SqfliteLibrary extends Library {
 
   @override
   Future<void> setShowInNewEpisodes(int podcastId, bool show) async {
+    final generation = _generation;
     await _api.setShowInNewEpisodes(podcastId, show);
+    if (!_current(generation)) throw ApiException(409, 'library changed');
     final p = _podcasts[podcastId];
     if (p == null) return;
     final updated = p.copyWith(showInNewEpisodes: show);
@@ -577,6 +593,10 @@ class SqfliteLibrary extends Library {
     bool notify = true,
   }) async {
     if (_clearing) return;
+    if (_disconnecting) {
+      states = states.where((s) => _episodes.containsKey(s.episodeId)).toList();
+      queue = queue?.where(_episodes.containsKey).toList();
+    }
     final finished = <int>[];
     for (final state in states) {
       final before = stateOf(state.episodeId).status;
@@ -831,10 +851,11 @@ class SqfliteLibrary extends Library {
     Podcast podcast, {
     bool Function()? isCurrent,
   }) async {
+    final generation = _generation;
     final stored = _episodeLists[podcast.id];
     if (stored != null && stored.version == podcast.episodesVersion) return;
     final fetched = await _api.episodes(podcast.id, ifNoneMatch: stored?.etag);
-    if (isCurrent != null && !isCurrent()) return;
+    if (!_current(generation) || (isCurrent != null && !isCurrent())) return;
     if (fetched == null) {
       final info = EpisodeListInfo(podcast.episodesVersion, stored?.etag);
       await _store.setEpisodeListInfo(podcast.id, info);
@@ -854,7 +875,31 @@ class SqfliteLibrary extends Library {
     _changed();
   }
 
+  Future<void> disconnect(String libraryId, void Function() activate) async {
+    _generation++;
+    _disconnecting = true;
+    try {
+      await keepServerCopy(_store, libraryId);
+      _episodeLists.clear();
+      _states.removeWhere((id, _) => !_episodes.containsKey(id));
+      _pending.removeWhere((id) => id != null && !_episodes.containsKey(id));
+      _clockRejections.removeWhere((id, _) => !_pending.contains(id));
+      if (_queue case final queue?) {
+        _queue = QueueState(
+          episodeIds: queue.episodeIds.where(_episodes.containsKey).toList(),
+          updatedAt: queue.updatedAt,
+        );
+      }
+      activate();
+    } finally {
+      _generation++;
+      _disconnecting = false;
+    }
+    _changed();
+  }
+
   Future<void> clear(String serverId, {bool local = false}) async {
+    _generation++;
     _positionTimer?.cancel();
     _positionTimer = null;
     _clearing = true;

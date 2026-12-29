@@ -72,7 +72,7 @@ class _StartPageState extends State<StartPage> {
         ),
         const SizedBox(height: 8),
         Text(strings.withoutServerHelp, style: detailStyle),
-        if (_failed) EinkError(strings.actionFailed),
+        if (_failed) EinkError(strings.disconnectFailed),
         const SizedBox(height: 24),
         EinkButton(
           strings.connectServer,

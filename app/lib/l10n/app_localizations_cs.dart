@@ -39,6 +39,23 @@ class AppLocalizationsCs extends AppLocalizations {
       'Feedy stahuje přímo tahle aplikace. Odběry i historie poslechu jsou jen v tomto zařízení.';
 
   @override
+  String get disconnectServer => 'Odpojit a používat bez serveru';
+
+  @override
+  String get disconnectServerHelp =>
+      'Odběry, díly i historie poslechu zůstanou v tomto zařízení a feedy bude stahovat přímo tahle aplikace. Na serveru se nic nesmaže, ale další změny se už nesdílejí.';
+
+  @override
+  String get disconnect => 'Odpojit';
+
+  @override
+  String get disconnecting => 'Odpojuji…';
+
+  @override
+  String get disconnectFailed =>
+      'Odpojit se nepodařilo. Nic se nezměnilo, zkus to znovu.';
+
+  @override
   String get directoryNoNetwork => 'Hledat jde jen s připojením k internetu.';
 
   @override

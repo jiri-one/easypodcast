@@ -144,6 +144,36 @@ abstract class AppLocalizations {
   /// **'This app fetches the feeds itself. Your subscriptions and listening history are only on this device.'**
   String get noServerHelp;
 
+  /// No description provided for @disconnectServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect and use without a server'**
+  String get disconnectServer;
+
+  /// No description provided for @disconnectServerHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Your subscriptions, episodes and listening history stay on this device, and this app fetches the feeds itself. Nothing is deleted on the server, but later changes are no longer shared.'**
+  String get disconnectServerHelp;
+
+  /// No description provided for @disconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get disconnect;
+
+  /// No description provided for @disconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnecting…'**
+  String get disconnecting;
+
+  /// No description provided for @disconnectFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t disconnect. Nothing changed. Try again.'**
+  String get disconnectFailed;
+
   /// No description provided for @directoryNoNetwork.
   ///
   /// In en, this message translates to:
