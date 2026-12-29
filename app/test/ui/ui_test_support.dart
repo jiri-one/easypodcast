@@ -11,6 +11,7 @@ import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_queue.dart';
+import 'package:easypodcast/ui/episode_text.dart';
 import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/playback_position.dart';
 import 'package:easypodcast/ui/player_views.dart';
@@ -492,6 +493,16 @@ ui.Image blackImage(int width, [int? height]) {
 
 typedef VisitScreen = Future<void> Function(String name);
 
+Future<void> _tourDirectoryPreview(UiHarness app, VisitScreen visit) async {
+  final page = find.byType(AddPodcastPage);
+  await app.scrollToRow('Papírová letadla', page);
+  await visit(app.desktop ? 'pc-directory-preview' : '39-directory-preview');
+  await app.scrollTo(find.text('Závody papírových vlaštovek'), page);
+  await app.tester.pumpAndSettle();
+  await visit(app.desktop ? 'pc-directory-episodes' : '40-directory-episodes');
+  await app.back();
+}
+
 Future<void> tourPhone(UiHarness app, VisitScreen visit) async {
   app.services.settings.showSpeedAndSleep = true;
   final l = app.strings;
@@ -591,6 +602,7 @@ Future<void> tourPhone(UiHarness app, VisitScreen visit) async {
   app.tester.view.resetViewInsets();
   await app.tap(find.widgetWithText(EinkButton, l.search));
   await visit('31-directory-results');
+  await _tourDirectoryPreview(app, visit);
   await app.back();
   await app.scrollToRow(
     app.services.library.podcast(1)!.title,
@@ -648,11 +660,7 @@ Future<void> tourPhone(UiHarness app, VisitScreen visit) async {
   await visit('17-login-error');
 }
 
-Future<void> tourDesktop(
-  UiHarness app,
-  VisitScreen visit, {
-  bool allScreens = true,
-}) async {
+Future<void> tourDesktop(UiHarness app, VisitScreen visit) async {
   app.services.settings.showSpeedAndSleep = true;
   final l = app.strings;
   final tester = app.tester;
@@ -666,14 +674,11 @@ Future<void> tourDesktop(
   );
   await app.openEpisode(204);
   await visit('15-pc');
-  if (!allScreens) return;
 
   await app.tapText(l.dismiss);
   await visit('pc-dismiss');
   await app.dialog(l.cancel);
-  await app.tapText(
-    l.desktopSpeed(l.speedValue(l.localeName == 'cs' ? '1,0' : '1.0')),
-  );
+  await app.tapText(l.desktopSpeed(speedText(l, app.services.player.speed)));
   await visit('pc-speed');
   await app.dialog(l.close);
   await app.section(LibrarySection.queue);
@@ -703,6 +708,7 @@ Future<void> tourDesktop(
   await tester.enterText(find.byType(TextField).first, 'noční vlak');
   await app.tap(find.widgetWithText(EinkButton, l.search));
   await visit('pc-directory-results');
+  await _tourDirectoryPreview(app, visit);
   await app.back();
   await app.scrollToRow(
     app.services.library.podcast(1)!.title,

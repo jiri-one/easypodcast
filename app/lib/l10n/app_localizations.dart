@@ -1146,12 +1146,6 @@ abstract class AppLocalizations {
   /// **'Add podcast'**
   String get addPodcast;
 
-  /// No description provided for @subscribeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Add podcast?'**
-  String get subscribeTitle;
-
   /// No description provided for @addingPodcast.
   ///
   /// In en, this message translates to:
@@ -1253,6 +1247,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'About podcast'**
   String get aboutPodcast;
+
+  /// No description provided for @latestEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest episodes ({count} in total)'**
+  String latestEpisodes(int count);
+
+  /// No description provided for @previewFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the podcast\'s details.'**
+  String get previewFailed;
 
   /// No description provided for @showInNewEpisodes.
   ///

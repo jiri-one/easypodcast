@@ -187,7 +187,6 @@
   "yesterday": "Yesterday",
   "noDate": "No date",
   "addPodcast": "Add podcast",
-  "subscribeTitle": "Add podcast?",
   "addingPodcast": "Adding…",
   "directorySearch": "Find a new podcast",
   "searching": "Searching…",
@@ -205,6 +204,13 @@
   "feedUnavailable": "Couldn't fetch the feed.",
   "feedStatus": "Feed status",
   "aboutPodcast": "About podcast",
+  "latestEpisodes": "Latest episodes ({count} in total)",
+  "@latestEpisodes": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "previewFailed": "Couldn't load the podcast's details.",
   "showInNewEpisodes": "Show in New episodes",
   "unsubscribe": "Unsubscribe",
   "unsubscribeTitle": "Unsubscribe?",

@@ -573,9 +573,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addPodcast => 'Add podcast';
 
   @override
-  String get subscribeTitle => 'Add podcast?';
-
-  @override
   String get addingPodcast => 'Adding…';
 
   @override
@@ -631,6 +628,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutPodcast => 'About podcast';
+
+  @override
+  String latestEpisodes(int count) {
+    return 'Latest episodes ($count in total)';
+  }
+
+  @override
+  String get previewFailed => 'Couldn\'t load the podcast\'s details.';
 
   @override
   String get showInNewEpisodes => 'Show in New episodes';

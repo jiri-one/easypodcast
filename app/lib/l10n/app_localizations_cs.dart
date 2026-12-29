@@ -570,9 +570,6 @@ class AppLocalizationsCs extends AppLocalizations {
   String get addPodcast => 'Přidat podcast';
 
   @override
-  String get subscribeTitle => 'Přidat podcast?';
-
-  @override
   String get addingPodcast => 'Přidávám…';
 
   @override
@@ -628,6 +625,14 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get aboutPodcast => 'O podcastu';
+
+  @override
+  String latestEpisodes(int count) {
+    return 'Nejnovější díly (celkem $count)';
+  }
+
+  @override
+  String get previewFailed => 'Informace o podcastu se nepodařilo načíst.';
 
   @override
   String get showInNewEpisodes => 'Zobrazovat v Nových dílech';

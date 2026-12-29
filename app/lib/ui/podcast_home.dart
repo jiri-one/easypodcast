@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
 import '../l10n/app_localizations.dart';
@@ -83,6 +84,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   int? _searchPodcastId;
   final _searchTitles = <String, String>{};
   String _directoryQuery = '';
+  DirectoryPodcast? _preview;
 
   // An empty library without a server starts where a podcast can be added.
   late LibrarySection _section =
@@ -151,6 +153,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
     setState(() {
       if (_menuOpen) {
         _menuOpen = false;
+      } else if (_pages.lastOrNull?.screen == _Screen.add && _preview != null) {
+        _preview = null;
       } else if (_pages.lastOrNull case final page?) {
         if (!_closePodcastSearchOn(page)) _pages.removeLast();
       } else if (_section == LibrarySection.search) {
@@ -269,6 +273,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   void _openPodcast(Podcast podcast) => setState(() {
     _closePodcastSearch();
     _podcastCursor = podcast.id;
+    _preview = null;
     // Keeps the player on top when an add finishes under it.
     final add = _pages.indexWhere((page) => page.screen == _Screen.add);
     _pages.removeWhere((page) => page.screen == _Screen.add);
@@ -279,6 +284,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
   });
 
   void _openAddPodcast(String query) {
+    _preview = null;
     _directoryQuery = query;
     _open(_Screen.add);
   }
@@ -1015,7 +1021,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
         null => strings.player,
       },
       _Screen.about => strings.aboutPodcast,
-      _Screen.add => strings.addPodcast,
+      _Screen.add =>
+        _preview == null ? strings.addPodcast : strings.aboutPodcast,
       _Screen.settings => strings.settings,
       _Screen.server => strings.server,
       _Screen.feeds => strings.feedStatus,
@@ -1260,6 +1267,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
           key: ValueKey(_directoryQuery),
           services: services,
           onAdded: _openPodcast,
+          preview: _preview,
+          onPreview: (result) => setState(() => _preview = result),
           query: _directoryQuery,
         );
       case _Screen.settings:

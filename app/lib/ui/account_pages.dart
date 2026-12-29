@@ -10,6 +10,7 @@ import '../core/sync.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'library_views.dart' show CoverThumbnail, rowError;
+import 'podcast_preview.dart';
 import 'theme.dart';
 
 class StartPage extends StatefulWidget {
@@ -382,11 +383,15 @@ class AddPodcastPage extends StatefulWidget {
     super.key,
     required this.services,
     required this.onAdded,
+    required this.preview,
+    required this.onPreview,
     this.query = '',
   });
 
   final AppServices services;
   final ValueChanged<Podcast> onAdded;
+  final DirectoryPodcast? preview;
+  final ValueChanged<DirectoryPodcast> onPreview;
   final String query;
 
   @override
@@ -461,22 +466,16 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
     await _subscribe(url);
   }
 
-  Future<void> _addResult(DirectoryPodcast result) => guardAction(() async {
-    if (_busy) return;
-    final strings = context.strings;
-    if (!result.subscribed) {
-      final confirmed = await confirmAction(
-        context,
-        title: strings.subscribeTitle,
-        message: result.author.isEmpty
-            ? result.title
-            : '${result.title}\n${result.author}',
-        action: strings.addPodcast,
-      );
-      if (!mounted || !confirmed) return;
-    }
-    await _subscribe(result.feedUrl, fromDirectory: true);
-  });
+  Future<void> _selectResult(DirectoryPodcast result, {bool add = false}) =>
+      guardAction(() async {
+        if (_busy) return;
+        if (add || result.subscribed) {
+          await _subscribe(result.feedUrl, fromDirectory: true);
+        } else {
+          _releaseField();
+          widget.onPreview(result);
+        }
+      });
 
   Future<void> _subscribe(String url, {bool fromDirectory = false}) async {
     final strings = context.strings;
@@ -525,7 +524,27 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Visibility(
+        visible: widget.preview == null,
+        maintainState: true,
+        child: _resultsPage(context),
+      ),
+      if (widget.preview case final result?)
+        PodcastPreviewPage(
+          key: ValueKey(result.feedUrl),
+          api: widget.services.api,
+          result: result,
+          adding: _addingResult == result.feedUrl,
+          addError: _resultErrors[result.feedUrl],
+          onAdd: () => _selectResult(result, add: true),
+        ),
+    ],
+  );
+
+  Widget _resultsPage(BuildContext context) {
     final strings = context.strings;
     final statusStyle = detailStyle.copyWith(fontWeight: FontWeight.w700);
     return PageList(
@@ -576,15 +595,7 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
               if (_resultErrors[result.feedUrl] case final String error)
                 rowError(error),
             ],
-            trailing: result.subscribed
-                ? null
-                : Icon(
-                    Icons.add,
-                    size: 24,
-                    applyTextScaling: true,
-                    semanticLabel: strings.addPodcast,
-                  ),
-            onPressed: () => _addResult(result),
+            onPressed: () => _selectResult(result),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),

@@ -34,14 +34,14 @@ class DemoApiClient implements ApiClient {
         feedUrl: podcast.feedUrl,
         title: podcast.title,
         author: podcast.author,
-        imageUrl: 'https://podcast.example/1/cover.png',
+        imageUrl: null,
         subscribed: podcast.subscribed,
       ),
       const (
         feedUrl: 'https://paper-planes.example/feed.xml',
         title: 'Papírová letadla',
         author: 'Tereza Vichrová',
-        imageUrl: null,
+        imageUrl: 'https://podcast.example/1/cover.png',
         subscribed: false,
       ),
       const (
@@ -61,9 +61,9 @@ class DemoApiClient implements ApiClient {
   }) async => PodcastPreview(
     description:
         'Kdo vymýšlí tvary křídel a proč některá letadla létají tak potichu? '
-        'Každou středu vyrážíme z malé dílny u letiště za lidmi, kteří staví modely, '
-        'opravují staré větroně nebo se teprve učí létat. Na konci každého dílu '
-        'si spolu složíme jedno letadlo z papíru a vyzkoušíme, jak daleko doletí.',
+        'Každou středu vyrážíme z dílny u letiště za lidmi, kteří staví modely, '
+        'opravují větroně nebo se učí létat. Na konci dílu si spolu složíme '
+        'letadlo z papíru a vyzkoušíme, jak daleko doletí.',
     link: 'https://paper-planes.example',
     episodeCount: 148,
     episodes: [

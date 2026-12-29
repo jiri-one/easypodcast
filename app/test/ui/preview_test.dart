@@ -7,7 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'ui_test_support.dart';
 
 const _out = String.fromEnvironment('PREVIEW_OUT');
-const _palmaDetails = {'03-episode', '35-add-podcast-keyboard'};
+const _palmaDetails = {
+  '03-episode',
+  '35-add-podcast-keyboard',
+  '39-directory-preview',
+  '40-directory-episodes',
+};
+const _desktopDetails = {
+  'pc-home',
+  '15-pc',
+  'pc-directory-preview',
+  'pc-directory-episodes',
+};
 
 void main() {
   if (_out.isEmpty) {
@@ -101,7 +112,9 @@ void main() {
     try {
       await app.services.player.setSpeed(1.2);
       await tester.pumpAndSettle();
-      await tourDesktop(app, (name) => write(app, name), allScreens: false);
+      await tourDesktop(app, (name) async {
+        if (_desktopDetails.contains(name)) await write(app, name);
+      });
     } finally {
       await app.finish();
     }
