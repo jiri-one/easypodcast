@@ -21,6 +21,7 @@ type Match struct {
 	ID                   *int64
 	GUID                 string
 	EstimatedPublication *time.Time
+	RepeatedIndexes      []int
 }
 
 // The first address match wins, so callers put live episodes before archived ones, each by ID.
@@ -55,7 +56,7 @@ func MatchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]
 		}
 	}
 	estimates := estimatedPublications(incoming)
-	seen := make(map[*Identity]bool)
+	seen := make(map[*Identity]int)
 	matches := make([]Match, 0, len(incoming))
 	added := 0
 	for i, e := range incoming {
@@ -70,7 +71,8 @@ func MatchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]
 				match = guidlessByURL[e.EnclosureURL]
 			}
 		}
-		if seen[match] {
+		if first, ok := seen[match]; ok {
+			matches[first].RepeatedIndexes = append(matches[first].RepeatedIndexes, i)
 			continue
 		}
 		if e.GUID == "" && match != nil {
@@ -86,8 +88,8 @@ func MatchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]
 		} else {
 			id = &match.ID
 		}
+		seen[match] = len(matches)
 		matches = append(matches, Match{Index: i, ID: id, GUID: e.GUID, EstimatedPublication: estimates[i]})
-		seen[match] = true
 		match.GUID = e.GUID
 		byURL[e.EnclosureURL] = match
 		if e.GUID == "" {
@@ -121,7 +123,7 @@ func ambiguousGUIDs(hashes [][]byte, counts map[string]int) (map[string]bool, []
 			newHashes = append(newHashes, hash[:])
 		}
 	}
-	if len(newHashes) > 0 && len(known)+len(newHashes) > maxStoredFeedEpisodes {
+	if len(known)+len(newHashes) > maxStoredFeedEpisodes {
 		return nil, nil, Error("podcast has reached the ambiguous GUID limit")
 	}
 	slices.SortFunc(newHashes, bytes.Compare)

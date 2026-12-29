@@ -29,36 +29,36 @@ func TestMatchEpisodes(t *testing.T) {
 			name:     "GUID first even when the new address matches another episode",
 			existing: []Identity{{1, "a", "old"}, {2, "", "new"}},
 			incoming: []Episode{item("a", "new"), item("", "new"), item("b", "new")},
-			want:     []Match{{0, &one, "a", nil}, {2, &two, "b", nil}},
+			want:     []Match{{Index: 0, ID: &one, GUID: "a", RepeatedIndexes: []int{1}}, {Index: 2, ID: &two, GUID: "b"}},
 		},
 		{
 			name:     "address takes over stored GUID",
 			existing: []Identity{{1, "a", "x"}, {2, "", "y"}},
 			incoming: []Episode{item("", "x"), item("", "y"), item("a", "z")},
-			want:     []Match{{0, &one, "a", nil}, {1, &two, "", nil}},
+			want:     []Match{{Index: 0, ID: &one, GUID: "a", RepeatedIndexes: []int{2}}, {Index: 1, ID: &two}},
 		},
 		{
 			name:     "first GUID for stored address",
 			existing: []Identity{{1, "", "x"}},
 			incoming: []Episode{item("a", "x"), item("b", "x"), item("", "x")},
-			want:     []Match{{0, &one, "a", nil}, {1, nil, "b", nil}},
+			want:     []Match{{Index: 0, ID: &one, GUID: "a"}, {Index: 1, GUID: "b", RepeatedIndexes: []int{2}}},
 		},
 		{
 			name:     "same GUID and address repeated",
 			incoming: []Episode{item("dup", "x"), item("dup", "x"), item("dup", "x")},
-			want:     []Match{{0, nil, "dup", nil}},
+			want:     []Match{{Index: 0, GUID: "dup", RepeatedIndexes: []int{1, 2}}},
 		},
 		{
 			name:     "several distinct addresses for one GUID",
 			existing: []Identity{{1, "old", "x"}, {2, "dup", "old"}},
 			incoming: []Episode{item("dup", "x"), item("dup", "x"), item("dup", "y")},
-			want:     []Match{{0, &one, "old", nil}, {2, nil, "", nil}},
+			want:     []Match{{Index: 0, ID: &one, GUID: "old", RepeatedIndexes: []int{1}}, {Index: 2}},
 			hashes:   known,
 		},
 		{
 			name:     "new hashes in stable order",
 			incoming: []Episode{item("a", "1"), item("a", "2"), item("b", "3"), item("b", "4")},
-			want:     []Match{{0, nil, "", nil}, {1, nil, "", nil}, {2, nil, "", nil}, {3, nil, "", nil}},
+			want:     []Match{{Index: 0}, {Index: 1}, {Index: 2}, {Index: 3}},
 			hashes:   [][]byte{hashB[:], hashA[:]},
 		},
 		{
@@ -66,24 +66,27 @@ func TestMatchEpisodes(t *testing.T) {
 			existing: []Identity{{1, "dup", "old"}, {2, "", "y"}},
 			known:    known,
 			incoming: []Episode{item("dup", "y")},
-			want:     []Match{{0, &two, "", nil}},
+			want:     []Match{{Index: 0, ID: &two}},
 		},
 		{
 			name:     "new guidless item matched twice",
 			incoming: []Episode{item("", "x"), item("", "x"), item("later", "x"), item("", "y")},
-			want:     []Match{{0, nil, "", nil}, {3, nil, "", nil}},
+			want:     []Match{{Index: 0, RepeatedIndexes: []int{1, 2}}, {Index: 3}},
 		},
 		{
 			name:     "archived episode returns but live address wins",
 			existing: []Identity{{3, "live", "x"}, {1, "archived", "x"}, {2, "", "x"}},
 			incoming: []Episode{item("", "x"), item("archived", "new"), item("other", "x")},
-			want:     []Match{{0, &three, "live", nil}, {1, &one, "archived", nil}, {2, &two, "other", nil}},
+			want:     []Match{{Index: 0, ID: &three, GUID: "live"}, {Index: 1, ID: &one, GUID: "archived"}, {Index: 2, ID: &two, GUID: "other"}},
 		},
 		{
 			name: "estimates include dates of skipped items and prefer a following date",
 			incoming: []Episode{item("", "a"), {EnclosureURL: "b", PublishedAt: &newer}, item("", "c"),
 				{EnclosureURL: "a", PublishedAt: &older}, item("", "d")},
-			want: []Match{{0, nil, "", &newer}, {1, nil, "", nil}, {2, nil, "", &older}, {4, nil, "", &older}},
+			want: []Match{
+				{Index: 0, EstimatedPublication: &newer, RepeatedIndexes: []int{3}}, {Index: 1},
+				{Index: 2, EstimatedPublication: &older}, {Index: 4, EstimatedPublication: &older},
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -106,6 +109,13 @@ func TestMatchEpisodeLimits(t *testing.T) {
 		existing[i] = Identity{ID: int64(i + 1), EnclosureURL: fmt.Sprint(i)}
 		hash := sha256.Sum256([]byte(existing[i].EnclosureURL))
 		known[i] = hash[:]
+	}
+	if _, _, err := MatchEpisodes(nil, append(known, known[0]), nil); err != nil {
+		t.Fatal(err)
+	}
+	extra := sha256.Sum256([]byte("extra"))
+	if _, _, err := MatchEpisodes(nil, append(known, extra[:]), nil); !errors.Is(err, Error("podcast has reached the ambiguous GUID limit")) {
+		t.Fatalf("too many known GUIDs: %v", err)
 	}
 	duplicate := []Episode{{GUID: "dup", EnclosureURL: "0"}, {GUID: "dup", EnclosureURL: "new"}}
 	for _, tc := range []struct {
