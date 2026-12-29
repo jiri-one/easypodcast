@@ -84,7 +84,10 @@ void main() {
       expect(document.link, '$base/show');
       expect(document.imageUrl, '$base/podcast.jpg');
       expect(document.episodes, hasLength(2));
+      final fingerprint = document.episodes.first.fingerprint;
+      expect(fingerprint, matches(RegExp(r'^[0-9a-f]{16}$')));
       expect(document.episodes.first, (
+        fingerprint: fingerprint,
         guid: 'pták 🪶',
         title: 'Ptačí zpěv',
         publishedAt: DateTime.utc(2026, 11, 26, 9, 15),

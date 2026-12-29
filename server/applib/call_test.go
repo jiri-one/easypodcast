@@ -61,6 +61,7 @@ func TestMethods(t *testing.T) {
 	}))
 	defer server.Close()
 	url := server.URL
+	digest := sha256.Sum256([]byte(`{"guid":"","title":"Ráno 🫖","published_at":60000,"duration_s":null,"enclosure_url":"` + url + `/a.mp3","enclosure_type":null,"enclosure_length":null,"link":null,"image_url":null,"description":"Řeka","search_title":"rano 🫖","search_description":"reka"}`))
 	hash := sha256.Sum256([]byte("dup"))
 	known := sha256.Sum256([]byte("old"))
 	for _, tc := range []struct{ method, request, want string }{
@@ -69,7 +70,7 @@ func TestMethods(t *testing.T) {
 			"document":{"title":"Čaj","author":"","image_url":null,"description":"","link":null,
 			"episodes":[{"guid":"","title":"Ráno 🫖","published_at":60000,"duration_s":null,"enclosure_url":"` + url + `/a.mp3",
 			"enclosure_type":null,"enclosure_length":null,"link":null,"image_url":null,"description":"Řeka",
-			"search_title":"rano 🫖","search_description":"reka"}]}}`},
+			"search_title":"rano 🫖","search_description":"reka","fingerprint":"` + fmt.Sprintf("%x", digest[:8]) + `"}]}}`},
 		{"fetch", `{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday"}`,
 			`{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday","document":null}`},
 		{"normalize_texts", `{"texts":["Čaj 🍵","nOČNí",""]}`, `{"texts":["caj 🍵","nocni",""]}`},

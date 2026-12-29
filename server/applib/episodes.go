@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"time"
 
 	"github.com/jiri-one/easypodcast/server/feed"
@@ -28,6 +29,7 @@ type episode struct {
 	Description       string  `json:"description"`
 	SearchTitle       string  `json:"search_title"`
 	SearchDescription string  `json:"search_description"`
+	Fingerprint       string  `json:"fingerprint,omitempty"`
 }
 
 func fetchResult(f feed.Response) map[string]any {
@@ -41,6 +43,9 @@ func fetchResult(f feed.Response) map[string]any {
 				Link: e.Link, ImageURL: e.ImageURL, Description: e.Description,
 				SearchTitle: feed.NormalizeSearchText(e.Title), SearchDescription: feed.NormalizeSearchText(e.Description),
 			}
+			data, _ := json.Marshal(episodes[i])
+			digest := sha256.Sum256(data)
+			episodes[i].Fingerprint = hex.EncodeToString(digest[:8])
 		}
 		result["document"] = map[string]any{
 			"title": d.Title, "author": d.Author, "description": d.Description, "image_url": d.ImageURL, "link": d.Link, "episodes": episodes,

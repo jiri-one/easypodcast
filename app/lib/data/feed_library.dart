@@ -58,6 +58,7 @@ typedef FeedEpisode = ({
   String description,
   String searchTitle,
   String searchDescription,
+  String fingerprint,
 });
 
 typedef StoredEpisode = ({int id, String guid, String enclosureUrl});
@@ -130,6 +131,7 @@ FeedDocument _document(_Json data) => (
         description: e['description'] as String,
         searchTitle: e['search_title'] as String,
         searchDescription: e['search_description'] as String,
+        fingerprint: e['fingerprint'] as String,
       ),
     ),
   ),
