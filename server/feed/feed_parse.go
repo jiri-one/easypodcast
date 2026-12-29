@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -77,10 +78,10 @@ func parseBoundedFeed(ctx context.Context, body []byte) (parsed *gofeed.Feed, re
 		}
 	case bytes.HasPrefix(prefix, []byte("<")):
 		// The XML limits must see the same control bytes as gofeed.
-		if i := bytes.IndexFunc(body, invalidXMLControl); i >= 0 {
+		if i := slices.IndexFunc(body, invalidXMLControl); i >= 0 {
 			clean := append(make([]byte, 0, len(body)), body[:i]...)
 			for _, b := range body[i:] {
-				if !invalidXMLControl(rune(b)) {
+				if !invalidXMLControl(b) {
 					clean = append(clean, b)
 				}
 			}
@@ -131,7 +132,7 @@ func parseFeedType(kind gofeed.FeedType, r io.Reader) (*gofeed.Feed, error) {
 	return translator.Translate(feed)
 }
 
-func invalidXMLControl(r rune) bool {
+func invalidXMLControl(r byte) bool {
 	return r < 0x20 && r != '\t' && r != '\n' && r != '\r'
 }
 
