@@ -468,13 +468,13 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
 
   Future<void> _openResult(DirectoryPodcast result) => guardAction(() async {
     if (_busy) return;
+    // A hidden row passes its focus back, even to the window's close button.
     _releaseField();
     widget.onPreview(result);
   });
 
   Future<void> _addResult(DirectoryPodcast result) => guardAction(() async {
-    if (_busy) return;
-    await _subscribe(result.feedUrl, fromDirectory: true);
+    if (!_busy) await _subscribe(result.feedUrl, fromDirectory: true);
   });
 
   Future<void> _subscribe(String url, {bool fromDirectory = false}) async {

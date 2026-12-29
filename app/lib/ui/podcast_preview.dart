@@ -33,9 +33,12 @@ class _PodcastPreviewPageState extends State<PodcastPreviewPage> {
   Future<PodcastPreview>? _preview;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: _preview ??= widget.api.previewPodcast(widget.result.feedUrl),
-    builder: _body,
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    child: FutureBuilder(
+      future: _preview ??= widget.api.previewPodcast(widget.result.feedUrl),
+      builder: _body,
+    ),
   );
 
   Widget _body(BuildContext context, AsyncSnapshot<PodcastPreview> snapshot) {

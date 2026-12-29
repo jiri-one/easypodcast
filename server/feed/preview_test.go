@@ -2,6 +2,7 @@ package feed
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -32,5 +33,24 @@ func TestPreview(t *testing.T) {
 	}
 	if got := NewPreview(&Document{}, asTime); got.EpisodeCount != 0 || got.Episodes == nil || len(got.Episodes) != 0 {
 		t.Fatalf("empty: %+v", got)
+	}
+}
+
+func TestPreviewKeepsFeedOrderOfTies(t *testing.T) {
+	older, newer := new(time.Unix(1, 0)), new(time.Unix(2, 0))
+	var d Document
+	// An unstable sort would keep the order of up to 12 episodes.
+	for i := range 20 {
+		e := Episode{Title: strconv.Itoa(i), PublishedAt: newer}
+		if i%7 == 3 {
+			e.PublishedAt = older
+		}
+		d.Episodes = append(d.Episodes, e)
+	}
+	preview := NewPreview(&d, func(t *time.Time) *time.Time { return t })
+	for i, want := range []string{"0", "1", "2", "4", "5"} {
+		if got := preview.Episodes[i].Title; got != want {
+			t.Fatalf("episode %d: got %s, want %s", i, got, want)
+		}
 	}
 }

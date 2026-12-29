@@ -344,6 +344,7 @@ void main() {
         api.previews.last.response.complete(_empty);
         await tester.pumpAndSettle();
         expect(find.text(l.podcastEmpty), findsOneWidget);
+        expect(find.byType(PlainLinks), findsNothing);
         expect(find.text(l.latestEpisodes(0)), findsNothing);
         api.previews.first.response.complete(
           await DemoApiClient(library).previewPodcast(_railway.feedUrl),
@@ -415,6 +416,8 @@ void main() {
       library.adds.single.response.complete();
       await tester.pumpAndSettle();
       expect(find.widgetWithText(EinkHeader, 'planes.example'), findsWidgets);
+      await app.back();
+      expect(find.byType(PodcastList), findsOneWidget);
     } finally {
       await app.finish();
     }
@@ -585,6 +588,31 @@ void main() {
     },
   );
 
+  testWidgets('the keyboard alone opens details and adds the podcast', (
+    tester,
+  ) async {
+    final (app, api, library) = await _open(tester, desktopFont: font);
+    final row = find.widgetWithText(EinkRow, _railway.title);
+    bool rowFocused() =>
+        FocusManager.instance.primaryFocus!.context!
+            .findAncestorWidgetOfExactType<EinkRow>() ==
+        row.evaluate().single.widget;
+    try {
+      await _showResults(app, api, [_railway]);
+      for (var i = 0; i < 30 && !rowFocused(); i++) {
+        await app.press(LogicalKeyboardKey.tab);
+      }
+      await app.press(LogicalKeyboardKey.enter);
+      expect(_preview, findsOneWidget);
+      await tester.pump(doubleTapGuard);
+      await app.press(LogicalKeyboardKey.tab);
+      await app.press(LogicalKeyboardKey.enter);
+      expect(library.adds.single.feedUrl, _railway.feedUrl);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('the preview fits 250 logical pixels at 180% text', (
     tester,
   ) async {
@@ -748,13 +776,15 @@ void main() {
     final l = app.strings;
     try {
       const address = 'https://pasted.example/feed.xml';
+      await _showResults(app, api, [_railway]);
       await tester.enterText(_fields.last, '  $address ');
       await app.tap(_button(l.addPodcast), within: _page);
       expect(tester.testTextInput.isVisible, isFalse);
       expect(library.adds.single.feedUrl, address);
       expect(_button(l.addingPodcast), findsOneWidget);
-      expect(api.searches, isEmpty);
-      expect(api.previews, isEmpty);
+      await tester.pump(doubleTapGuard);
+      await app.row(_railway.title);
+      expect(_preview, findsNothing);
       library.adds.single.response.complete();
       await tester.pumpAndSettle();
       expect(_page, findsNothing);
