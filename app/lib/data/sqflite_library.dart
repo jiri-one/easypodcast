@@ -657,14 +657,7 @@ class SqfliteLibrary extends Library {
     if (id == null) {
       _queue = QueueState(episodeIds: _queue!.episodeIds, updatedAt: now);
     } else {
-      final state = _states[id]!;
-      _states[id] = EpisodeState(
-        episodeId: id,
-        positionMs: state.positionMs,
-        status: state.status,
-        durationMs: state.durationMs,
-        updatedAt: now,
-      );
+      _states[id] = _states[id]!.copyWith(updatedAt: now);
     }
     return true;
   }

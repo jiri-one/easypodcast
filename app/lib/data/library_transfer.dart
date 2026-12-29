@@ -151,13 +151,7 @@ class ServerTransfer {
         if (states[id] case final previous?) {
           if (!state.isNewerThan(previous)) continue;
         }
-        states[id] = EpisodeState(
-          episodeId: id,
-          positionMs: state.positionMs,
-          status: state.status,
-          durationMs: state.durationMs,
-          updatedAt: state.updatedAt,
-        );
+        states[id] = state.copyWith(episodeId: id);
       }
       if (library.queueState case final q?) {
         queue = QueueState(
@@ -177,34 +171,13 @@ class ServerTransfer {
       },
       verify: transfer.move ? verify : null,
       populate: (txn) async {
-        await store.replacePodcasts(_podcasts, {}, transaction: txn);
-        for (final p in _podcasts) {
-          await LocalStore.writeEpisodes(
-            txn,
-            p.id,
-            _lists[p.id]!,
-            EpisodeListInfo(p.episodesVersion, null),
-          );
-        }
         await store.writeStates(
           states.values,
           queue: queue,
           pending: {...states.keys, if (queue != null) null},
           transaction: txn,
         );
-        return LocalSnapshot(
-          podcasts: _podcasts,
-          episodes: _lists.values.expand((list) => list).toList(),
-          states: states.values.toList(),
-          pendingStates: states.keys.toSet(),
-          clockRejections: const {},
-          queue: queue,
-          queuePending: queue != null,
-          episodeLists: {
-            for (final p in _podcasts)
-              p.id: EpisodeListInfo(p.episodesVersion, null),
-          },
-        );
+        return store.installCopy(txn, _podcasts, (p) => _lists[p.id]!);
       },
     );
   }

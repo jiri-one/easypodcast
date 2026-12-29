@@ -597,13 +597,7 @@ ChangeStep _stampUndo(ChangeStep step, DateTime now) {
   final restore = step.after as EpisodeState? ?? EpisodeState.initial(step.id!);
   return step.withValues(
     before,
-    EpisodeState(
-      episodeId: restore.episodeId,
-      positionMs: restore.positionMs,
-      status: restore.status,
-      durationMs: restore.durationMs,
-      updatedAt: stampAfter(before.updatedAt, now),
-    ),
+    restore.copyWith(updatedAt: stampAfter(before.updatedAt, now)),
   );
 }
 

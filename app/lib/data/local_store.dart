@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -302,6 +303,23 @@ class LocalStore {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     await batch.commit(noResult: true);
+  }
+
+  Future<LocalSnapshot> installCopy(
+    Transaction txn,
+    List<Podcast> podcasts,
+    FutureOr<List<Episode>> Function(Podcast) episodes,
+  ) async {
+    await replacePodcasts(podcasts, {}, transaction: txn);
+    for (final p in podcasts) {
+      await writeEpisodes(
+        txn,
+        p.id,
+        await episodes(p),
+        EpisodeListInfo(p.episodesVersion, null),
+      );
+    }
+    return readSnapshot(txn);
   }
 
   Future<void> replaceEpisodes(

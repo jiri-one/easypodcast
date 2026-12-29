@@ -228,6 +228,14 @@ class EpisodeState {
   /// Equal times keep the stored record, the same rule the server applies.
   bool isNewerThan(EpisodeState other) => updatedAt.isAfter(other.updatedAt);
 
+  EpisodeState copyWith({int? episodeId, DateTime? updatedAt}) => EpisodeState(
+    episodeId: episodeId ?? this.episodeId,
+    positionMs: positionMs,
+    status: status,
+    durationMs: durationMs,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
   factory EpisodeState.fromJson(Map<String, Object?> json) => EpisodeState(
     episodeId: json['episode_id'] as int,
     positionMs: json['position_ms'] as int? ?? 0,

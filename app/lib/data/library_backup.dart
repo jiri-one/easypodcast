@@ -95,10 +95,10 @@ Future<Uint8List> _compress(
   QueueState? queue,
   Future<Object?> Function(Object?) database,
 ) => _worker((db) async {
-  late Uint8List output;
+  final output = BytesBuilder(copy: false);
   final sink = gzip.encoder.startChunkedConversion(
-    ByteConversionSink.withCallback(
-      (data) => output = Uint8List.fromList(data),
+    ChunkedConversionSink<List<int>>.withCallback(
+      (chunks) => chunks.forEach(output.add),
     ),
   );
   void line(Object value) {
@@ -129,7 +129,7 @@ Future<Uint8List> _compress(
     },
   });
   sink.close();
-  return output;
+  return output.takeBytes();
 }, database);
 
 Stream<_Json> _lines(Uint8List bytes) async* {
@@ -138,7 +138,8 @@ Stream<_Json> _lines(Uint8List bytes) async* {
       Uint8List.sublistView(bytes, i, min(i + 8192, bytes.length)),
   ]);
   final line = BytesBuilder(copy: false);
-  _Json decode() => jsonDecode(utf8.decode(line.takeBytes())) as _Json;
+  final decoder = utf8.decoder.fuse(json.decoder);
+  _Json decode() => decoder.convert(line.takeBytes()) as _Json;
   await for (final chunk in gzip.decoder.bind(input)) {
     var start = 0;
     while (start < chunk.length) {
@@ -332,16 +333,7 @@ Future<LocalSnapshot> restoreLibrary(
         final QueueState? queue,
       )) {
         await store.writeStates(
-          [
-            for (final s in states)
-              EpisodeState(
-                episodeId: ids[s.episodeId]!,
-                positionMs: s.positionMs,
-                status: s.status,
-                durationMs: s.durationMs,
-                updatedAt: s.updatedAt,
-              ),
-          ],
+          [for (final s in states) s.copyWith(episodeId: ids[s.episodeId]!)],
           queue: queue == null
               ? null
               : QueueState(
@@ -371,24 +363,20 @@ Future<LocalSnapshot> restoreLibrary(
         });
         orders[podcast] = {};
         var batch = txn.batch();
-        for (final alias in [url, ...doc['aliases'] as List]) {
-          batch.insert('local_feed_aliases', {
-            'url': alias,
-            'podcast_id': podcast,
-          });
-          if (batch.length >= 128) {
-            await batch.commit(noResult: true);
-            batch = txn.batch();
-          }
-        }
-        for (final hash in doc['ambiguous_guids'] as List) {
-          batch.insert('local_ambiguous_guids', {
-            'guid_hash': hash,
-            'podcast_id': podcast,
-          });
-          if (batch.length >= 128) {
-            await batch.commit(noResult: true);
-            batch = txn.batch();
+        for (final (table, column, values) in [
+          ('local_feed_aliases', 'url', [url, ...doc['aliases'] as List]),
+          (
+            'local_ambiguous_guids',
+            'guid_hash',
+            doc['ambiguous_guids'] as List,
+          ),
+        ]) {
+          for (final value in values) {
+            batch.insert(table, {column: value, 'podcast_id': podcast});
+            if (batch.length >= 128) {
+              await batch.commit(noResult: true);
+              batch = txn.batch();
+            }
           }
         }
         await batch.commit(noResult: true);
@@ -452,17 +440,10 @@ Future<LocalSnapshot> restoreLibrary(
         whereArgs: [entry.key],
       );
     }
-    final podcasts = await LocalCatalogue.listed(txn);
-    await store.replacePodcasts(podcasts, {}, transaction: txn);
-    for (final p in podcasts) {
-      final list = await LocalCatalogue.episodeList(txn, p.id, null);
-      await LocalStore.writeEpisodes(
-        txn,
-        p.id,
-        list!.value,
-        EpisodeListInfo(p.episodesVersion, null),
-      );
-    }
-    return LocalStore.readSnapshot(txn);
+    return store.installCopy(
+      txn,
+      await LocalCatalogue.listed(txn),
+      (p) async => (await LocalCatalogue.episodeList(txn, p.id, null))!.value,
+    );
   },
 );
