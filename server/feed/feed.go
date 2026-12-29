@@ -221,8 +221,8 @@ func feedTransportError(err error, fallback Error) error {
 	}
 }
 
-// Only the app keeps a body hash. Pass an empty string on its first fetch.
-func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, previousHash ...*string) (Response, error) {
+// Only the app keeps a body hash; on its first fetch it is empty.
+func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, bodyHash *string) (Response, error) {
 	select {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
@@ -268,10 +268,7 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, 
 		return Response{}, feedTransportError(err, "feed request failed")
 	}
 	defer resp.Body.Close()
-	result := Response{URL: canonical, ETag: storable(resp.Header.Get("ETag")), LastModified: storable(resp.Header.Get("Last-Modified"))}
-	if len(previousHash) > 0 {
-		result.BodyHash = previousHash[0]
-	}
+	result := Response{URL: canonical, ETag: storable(resp.Header.Get("ETag")), LastModified: storable(resp.Header.Get("Last-Modified")), BodyHash: bodyHash}
 	if resp.StatusCode == http.StatusNotModified && (etag != "" || lastModified != "") {
 		if result.ETag == "" {
 			result.ETag = etag
@@ -327,9 +324,6 @@ func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result 
 		body = buffer.Bytes()
 	}
 	if result.BodyHash != nil {
-		if len(body) > maxFeedBytes {
-			return errFeedTooLarge
-		}
 		// Relative links depend on the final URL, even after a temporary redirect.
 		h := sha256.New()
 		io.WriteString(h, resp.Request.URL.String()+"\x00")

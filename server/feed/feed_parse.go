@@ -170,6 +170,8 @@ func (*jsonItemLimit) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+var xmlBase = xml.Name{Space: "http://www.w3.org/XML/1998/namespace", Local: "base"}
+
 func checkFeedXML(reader io.Reader) (gofeed.FeedType, error) {
 	d := xml.NewDecoder(reader)
 	d.Strict = false
@@ -209,7 +211,7 @@ func checkFeedXML(reader io.Reader) (gofeed.FeedType, error) {
 			}
 			inherited[depth] = inherited[depth-1]
 			for _, attr := range tag.Attr {
-				if attr.Name.Local == "base" {
+				if attr.Name == xmlBase {
 					inherited[depth] += len(attr.Value)
 					baseSeen = baseSeen || isAtom || depth == 1
 				} else if attr.Name.Space == "xmlns" || attr.Name.Local == "xmlns" {

@@ -317,7 +317,9 @@ change another library.
 
 The app uses the bundled SQLite in a worker isolate on both platforms. Android enables
 write-ahead logging with full synchronization. Linux keeps the default rollback journal so a
-read-only MCP session can open a closed database without creating files.
+read-only MCP session can open a closed database without creating files. The worker outlives a
+Flutter engine that Android destroys, so it then closes the file and rolls back an open
+transaction. The app refuses a file from a newer version.
 
 SQLite schema 6 adds `local_podcasts` (including validators, refresh schedule, feed order and
 episode-list version), `local_feed_aliases`, `local_episodes` (including descriptions and normalized
@@ -340,7 +342,8 @@ a second for the interrupted feeds to be saved as due.
 
 The device saves a SHA-256 digest of the final response URL and decompressed feed body in
 `local_podcasts`. A matching digest skips parsing and episode matching while updating the HTTP
-validators and refresh schedule.
+validators and refresh schedule. A release that parses feeds differently must clear the digests and
+validators, otherwise unchanged feeds keep their old content.
 
 Each attempt commits the next failure count and backoff before making the request. Success schedules
 another fetch in one hour with ±10% jitter. Failures double the delay with up to 10% subtracted,
@@ -437,7 +440,9 @@ error. The library reports invalid UTF-8 or JSON, unknown methods, malformed GUI
 recovered panics as internal errors. The local C API uses Unix milliseconds.
 `easypodcast_cancel()` runs directly and cancels all current calls. The device uses its environment
 proxy, allows private addresses and disables HTTP keep-alives. Go collects garbage more often above
-256 MiB, and the library returns its memory to the system when the last running call ends.
+256 MiB, and the library returns its memory to the system when the last running call ends. The
+linker flag for that on Android names a variable of the Go runtime and does nothing if a new Go
+renames it, so check the app's memory after a Go upgrade.
 
 App CI installs Go from `server/go.mod` for tests and builds. It runs on changes to the app, both
 Go packages and the module files, and checks for the library in the Linux bundle and all three

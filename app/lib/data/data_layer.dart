@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:path/path.dart' as p;
@@ -16,18 +17,38 @@ import 'sqflite_library.dart';
 
 typedef DataLayer = ({Library library, SyncService sync});
 
+/// Android can destroy the Flutter engine in the middle of a transaction. The
+/// database isolate outlives it and would keep the file locked.
+SqfliteFfiInit _closeWithEngine(String path, SendPort ready) => () {
+  final engineGone = ReceivePort();
+  ready.send(engineGone.sendPort);
+  engineGone.first.then((_) async {
+    await (await databaseFactoryFfiNoIsolate.openDatabase(path)).close();
+    Isolate.current.kill();
+  });
+};
+
+Future<Database> openLibraryDatabase(String path) {
+  final ready = ReceivePort();
+  ready.first.then(
+    (port) => Isolate.current.addOnExitListener(port as SendPort),
+  );
+  return LocalStore.open(
+    createDatabaseFactoryFfi(ffiInit: _closeWithEngine(path, ready.sendPort)),
+    path,
+    // A read-only MCP session on Linux would create WAL files.
+    wal: Platform.isAndroid,
+  );
+}
+
 Future<(LocalStore, SqfliteLibrary)> _openLibrary(HttpApiClient api) async {
   sqfliteFfiInit();
   final directory = await getApplicationSupportDirectory();
   await directory.create(recursive: true);
   await protectDataDirectory(directory);
-  final db = await LocalStore.open(
-    databaseFactoryFfi,
-    p.join(directory.path, 'easypodcast.db'),
-    // A read-only MCP session on Linux would create WAL files.
-    wal: Platform.isAndroid,
+  final store = LocalStore(
+    await openLibraryDatabase(p.join(directory.path, 'easypodcast.db')),
   );
-  final store = LocalStore(db);
   return (store, await SqfliteLibrary.open(store, api));
 }
 

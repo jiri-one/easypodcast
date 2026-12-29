@@ -173,7 +173,7 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget, feeds *feed.
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	result, err := feeds.Fetch(ctx, target.URL, target.ETag, target.LastModified)
+	result, err := feeds.Fetch(ctx, target.URL, target.ETag, target.LastModified, nil)
 	if err == nil {
 		err = r.store.applyRefresh(ctx, target, result, time.Now().Add(r.delay(0)))
 	}
@@ -232,7 +232,7 @@ func (r *refresher) subscribe(ctx context.Context, raw string) (podcast, bool, e
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return podcast{}, false, err
 	}
-	result, err := r.feeds.Fetch(ctx, address, "", "")
+	result, err := r.feeds.Fetch(ctx, address, "", "", nil)
 	if err != nil {
 		return podcast{}, false, err
 	}
@@ -255,7 +255,7 @@ func (r *refresher) changeFeed(ctx context.Context, id int64, raw string) (podca
 		return podcast{}, err
 	}
 	address := u.String()
-	result, err := r.feeds.Fetch(ctx, address, "", "")
+	result, err := r.feeds.Fetch(ctx, address, "", "", nil)
 	if err != nil {
 		return podcast{}, err
 	}

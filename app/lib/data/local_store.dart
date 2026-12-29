@@ -71,6 +71,8 @@ class LocalStore {
     options: OpenDatabaseOptions(
       version: schemaVersion,
       onConfigure: (db) async {
+        // The isolate of a destroyed engine can hold its lock a little longer.
+        await db.rawQuery('PRAGMA busy_timeout = 5000');
         if (!wal) return;
         await db.rawQuery('PRAGMA journal_mode = WAL');
         // A whole-library restore would otherwise keep its WAL until exit.
@@ -116,14 +118,21 @@ class LocalStore {
         }
         if (oldVersion < 6) await _createCatalogue(db);
       },
+      onDowngrade: onDatabaseVersionChangeError,
     ),
   );
 
   static Future<void> _createCatalogue(Database db) async {
+    await db.delete('episode_lists');
+    await db.delete('meta', where: "key IN ('podcasts_etag', 'state_etag')");
+    // An older app lowers the file's version but leaves these tables in it.
+    final tables = await db.query(
+      'sqlite_master',
+      where: "name = 'local_podcasts'",
+    );
+    if (tables.isNotEmpty) return;
     final batch = db.batch()
       ..execute("ALTER TABLE episodes ADD COLUMN guid TEXT NOT NULL DEFAULT ''")
-      ..delete('episode_lists')
-      ..delete('meta', where: "key IN ('podcasts_etag', 'state_etag')")
       ..execute('''CREATE TABLE local_podcasts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, feed_url TEXT NOT NULL,
         title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',

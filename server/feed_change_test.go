@@ -83,7 +83,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale, err := c.refresh.feeds.Fetch(ctx, oldTarget.URL, oldTarget.ETag, oldTarget.LastModified)
+	stale, err := c.refresh.feeds.Fetch(ctx, oldTarget.URL, oldTarget.ETag, oldTarget.LastModified, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

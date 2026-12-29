@@ -207,7 +207,7 @@ func TestFetchDeadlineIncludesSlot(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	for range feed.FetchSlots {
-		go l.client().Fetch(ctx, server.URL, "", "")
+		go l.client().Fetch(ctx, server.URL, "", "", nil)
 	}
 	for range feed.FetchSlots {
 		select {

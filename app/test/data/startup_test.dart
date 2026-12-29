@@ -103,6 +103,10 @@ void main() {
       );
       expect((await db.rawQuery('PRAGMA synchronous')).single.values.single, 2);
       expect(
+        (await db.rawQuery('PRAGMA busy_timeout')).single.values.single,
+        5000,
+      );
+      expect(
         (await db.rawQuery('PRAGMA journal_size_limit')).single.values.single,
         4 * 1024 * 1024,
       );
@@ -150,6 +154,50 @@ void main() {
       expect(updated.pendingStates, {7});
     },
   );
+
+  test('a library opened by an older app in between opens again', () async {
+    final directory = await Directory.systemTemp.createTemp('easypodcast-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/easypodcast.db';
+    var db = await LocalStore.open(databaseFactoryFfi, path);
+    final id = await db.insert('local_podcasts', {'feed_url': '/feed'});
+    await db.close();
+
+    db = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(version: 5),
+    );
+    await db.insert('episode_lists', {'podcast_id': 1, 'episodes_version': ''});
+    await db.insert('meta', {'key': MetaKey.podcastsEtag, 'value': 'old'});
+    await db.close();
+
+    db = await LocalStore.open(databaseFactoryFfi, path);
+    addTearDown(db.close);
+    expect(await db.getVersion(), LocalStore.schemaVersion);
+    expect(await db.query('episode_lists'), isEmpty);
+    expect(await db.query('meta'), isEmpty);
+    expect((await db.query('local_podcasts')).single['id'], id);
+  });
+
+  test('a library from a newer app is refused unchanged', () async {
+    final directory = await Directory.systemTemp.createTemp('easypodcast-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/easypodcast.db';
+    const newer = LocalStore.schemaVersion + 1;
+    await (await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(version: newer),
+    )).close();
+
+    await expectLater(
+      LocalStore.open(databaseFactoryFfi, path),
+      throwsArgumentError,
+    );
+
+    final db = await databaseFactoryFfi.openDatabase(path);
+    addTearDown(db.close);
+    expect(await db.getVersion(), newer);
+  });
 
   test(
     'prepending one episode writes only that row and the list version',

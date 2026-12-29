@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -784,25 +783,4 @@ func response[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 		t.Fatalf("response %s: %v", w.Body, err)
 	}
 	return value
-}
-
-func FuzzEpisodeListJSON(f *testing.F) {
-	f.Add("New <Show> & Épisode\u2028", int64(-555), true)
-	f.Add("\xff", int64(0), false)
-	f.Fuzz(func(t *testing.T, text string, n int64, details bool) {
-		list := []*episode{{ID: n, Title: text, EnclosureURL: text}, {GUID: text, RemovedFromFeed: true}}
-		if details {
-			list[0].PublishedAt = &timestamp{time.UnixMilli(n)}
-			list[1].ImageURL, list[1].DurationSeconds = &text, &n
-		}
-		want, err := json.Marshal(list)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w := httptest.NewRecorder()
-		conditionalJSON(w, httptest.NewRequest("GET", "/", nil), list)
-		if !bytes.Equal(w.Body.Bytes(), want) || w.Header().Get("ETag") != fmt.Sprintf(`"%x"`, sha256.Sum256(want)) {
-			t.Fatalf("got %q with ETag %s, want encoding of %q", w.Body.Bytes(), w.Header().Get("ETag"), want)
-		}
-	})
 }

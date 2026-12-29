@@ -69,11 +69,11 @@ func TestFetchDecompressedFeedSizeLimit(t *testing.T) {
 	}))
 	defer server.Close()
 	r := NewClient("EasyPodcast/test", true)
-	doc, err := r.Fetch(t.Context(), server.URL, "", "")
+	doc, err := r.Fetch(t.Context(), server.URL, "", "", nil)
 	if err != nil || doc.Document == nil || len(doc.Document.Episodes) != 2 {
 		t.Fatalf("64 MiB feed was not accepted: %v", err)
 	}
-	if _, err := r.Fetch(t.Context(), server.URL+"/over", "", ""); err != errFeedTooLarge {
+	if _, err := r.Fetch(t.Context(), server.URL+"/over", "", "", nil); err != errFeedTooLarge {
 		t.Fatalf("oversized decompressed feed: %v", err)
 	}
 }
@@ -120,7 +120,7 @@ func TestFetchChecksResolvedAddressesOnRedirect(t *testing.T) {
 		return guarded(ctx, network, addr)
 	}
 	for _, target := range []string{private.URL, privateHost, "http://publisher.invalid/redirect"} {
-		if _, err := r.Fetch(t.Context(), target, "", ""); !errors.Is(err, errPrivateFeed) {
+		if _, err := r.Fetch(t.Context(), target, "", "", nil); !errors.Is(err, errPrivateFeed) {
 			t.Errorf("fetch %s: %v, want %v", target, err, errPrivateFeed)
 		}
 	}
@@ -128,7 +128,7 @@ func TestFetchChecksResolvedAddressesOnRedirect(t *testing.T) {
 		t.Fatal("private feed was contacted")
 	}
 	allowed := NewClient("EasyPodcast/test", true)
-	if res, err := allowed.Fetch(t.Context(), private.URL, "", ""); err != nil || res.Document == nil {
+	if res, err := allowed.Fetch(t.Context(), private.URL, "", "", nil); err != nil || res.Document == nil {
 		t.Fatalf("private test feed with opt-out: %+v, %v", res, err)
 	}
 }
@@ -147,7 +147,7 @@ func TestFetchRetainsBodyReadTimeout(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	if _, err := r.Fetch(t.Context(), "http://feed.invalid", "", ""); !errors.Is(err, ErrTimeout) || !IsConnection(err) {
+	if _, err := r.Fetch(t.Context(), "http://feed.invalid", "", "", nil); !errors.Is(err, ErrTimeout) || !IsConnection(err) {
 		t.Fatalf("feed body timeout: %v", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestFetchRetainsTLSFailure(t *testing.T) {
 	}))
 	defer publisher.Close()
 	r := NewClient("EasyPodcast/test", true)
-	if _, err := r.Fetch(t.Context(), publisher.URL, "", ""); err != Error("feed TLS certificate not accepted") {
+	if _, err := r.Fetch(t.Context(), publisher.URL, "", "", nil); err != Error("feed TLS certificate not accepted") {
 		t.Fatalf("feed TLS verification: %v", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestFetchInvalidRedirect(t *testing.T) {
 			w.WriteHeader(http.StatusFound)
 		}))
 		t.Cleanup(server.Close)
-		if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", ""); err == nil || IsConnection(err) {
+		if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", "", nil); err == nil || IsConnection(err) {
 			t.Errorf("redirect to %q: %v", location, err)
 		}
 	}
@@ -223,7 +223,7 @@ func TestFetchBrokenFeedIsNotConnection(t *testing.T) {
 		_, _ = io.WriteString(w, "<rss><channel><title>Fixture</channel>")
 	}))
 	defer server.Close()
-	if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", ""); err != errUnusableFeed || IsConnection(err) {
+	if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", "", nil); err != errUnusableFeed || IsConnection(err) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestRedirectsKeepAddressPrivate(t *testing.T) {
 	defer server.Close()
 	client := NewClient("EasyPodcast/test", true)
 	private := server.URL + "/?auth=fixture-secret"
-	_, _ = client.Fetch(t.Context(), private, "", "")
+	_, _ = client.Fetch(t.Context(), private, "", "", nil)
 	_, _ = client.Thumbnail(t.Context(), private)
 	address, _ := url.Parse(private)
 	_ = client.fetchDirectory(t.Context(), *address, nil, nil)
@@ -258,7 +258,7 @@ func TestRedirectLoop(t *testing.T) {
 	}))
 	defer server.Close()
 	client := NewClient("EasyPodcast/test", true)
-	if _, err := client.Fetch(t.Context(), server.URL, "", ""); err != errInvalidRedirect || requests.Load() != 10 {
+	if _, err := client.Fetch(t.Context(), server.URL, "", "", nil); err != errInvalidRedirect || requests.Load() != 10 {
 		t.Errorf("feed: %v after %d requests", err, requests.Load())
 	}
 	if _, err := client.Thumbnail(t.Context(), server.URL); err == nil || IsConnection(err) || requests.Load() != 20 {
@@ -281,7 +281,7 @@ func TestFetchDropsUnstorableValues(t *testing.T) {
 	defer server.Close()
 	client := NewClient("EasyPodcast/test", true)
 	for query, want := range map[string]string{"a": "/feed?a", long: "/moved?" + long, "\xff": "/moved?\xff"} {
-		got, err := client.Fetch(t.Context(), server.URL+"/moved?"+query, "", "")
+		got, err := client.Fetch(t.Context(), server.URL+"/moved?"+query, "", "", nil)
 		if err != nil || got.URL != server.URL+want || got.ETag != "" || got.LastModified != "" || got.Document == nil {
 			t.Errorf("%.10q: %.60q, %v", query, got.URL, err)
 		}
@@ -318,7 +318,7 @@ func TestFetchHashUsesBodyAndFinalAddress(t *testing.T) {
 		moved.Document.Episodes[0].EnclosureURL != server.URL+"/two/ep.mp3" {
 		t.Fatalf("new base: %+v, %v", moved, err)
 	}
-	full, err := client.Fetch(t.Context(), url, "", "")
+	full, err := client.Fetch(t.Context(), url, "", "", nil)
 	if err != nil || full.Document == nil || full.BodyHash != nil {
 		t.Fatalf("unconditional: %+v, %v", full, err)
 	}

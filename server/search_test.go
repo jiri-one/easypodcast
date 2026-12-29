@@ -25,7 +25,7 @@ func TestEpisodeSearch(t *testing.T) {
 		body := testRSS(testRSSItem("title", "Tech Guys", date, "/title.mp3"), second)
 		return &http.Response{StatusCode: http.StatusOK, Request: req, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	result, err := client.Fetch(ctx, base, "", "")
+	result, err := client.Fetch(ctx, base, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

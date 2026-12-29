@@ -110,11 +110,11 @@ func TestParseFeedLimits(t *testing.T) {
 
 func TestParseFeedShortensFields(t *testing.T) {
 	base, _ := url.Parse("https://example.invalid/feed")
-	long, address := strings.Repeat("ě", 5000), "/"+strings.Repeat("a", 10_000)
+	long, address := "a"+strings.Repeat("ě", 5000), "/"+strings.Repeat("a", 10_000)
 	siblings := strings.Repeat(`<x:a xmlns:x="urn:fixture" xml:base="/feed/"/>`, 200)
 	f, err := parseFeed(t.Context(), []byte(`<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>`+siblings+
 		`<title>`+long+`</title><itunes:author>`+long+`</itunes:author><link>`+address+`</link>
-		<item><title>`+long+`</title><guid>`+long+`</guid><link>`+address+`</link><enclosure url="/1.mp3" type="audio/`+long+`"/></item>
+		<item><title>`+long+`</title><guid>`+long+`</guid><link>`+address+`</link><enclosure url="/1.mp3" base="`+address+`" type="audio/`+long+`"/></item>
 		<item><enclosure url="`+address+`.mp3"/></item></channel></rss>`), base)
 	if err != nil || len(f.Episodes) != 1 {
 		t.Fatalf("got %+v, %v", f, err)
