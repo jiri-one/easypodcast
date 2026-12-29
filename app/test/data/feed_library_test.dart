@@ -5,17 +5,7 @@ import 'dart:io';
 import 'package:easypodcast/data/feed_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<String> serve(void Function(HttpRequest) handle) async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  addTearDown(() => server.close(force: true));
-  server.listen(handle);
-  return 'http://127.0.0.1:${server.port}';
-}
-
-void send(HttpRequest request, String body) {
-  request.response.add(utf8.encode(body));
-  request.response.close();
-}
+import 'local_test_support.dart';
 
 Matcher failsWith(FeedErrorKind kind) => throwsA(
   isA<FeedLibraryException>()
@@ -283,9 +273,7 @@ void main() {
       library.parseOpml('<broken>'),
       failsWith(FeedErrorKind.feed),
     );
-    final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final url = 'http://127.0.0.1:${closed.port}';
-    await closed.close(force: true);
+    final url = await refusedUrl();
     await expectLater(library.fetch(url), failsWith(FeedErrorKind.connection));
     await expectLater(
       library.thumbnail(url),
@@ -323,30 +311,4 @@ void main() {
       expect((await library.fetch('$base/later')).document!.title, 'Later');
     },
   );
-
-  test('the test isolate ticks while a large feed is processed', () async {
-    const size = 10000;
-    final xml = StringBuffer('<rss><channel><title>Příběhy</title>');
-    for (var i = 0; i < size; i++) {
-      xml.write(
-        '<item><title>Číslo $i 🌊</title><enclosure url="/$i.mp3"/></item>',
-      );
-    }
-    xml.write('</channel></rss>');
-    final body = xml.toString();
-    var ticks = 0;
-    final base = await serve((request) {
-      send(request, body);
-      ticks = 0;
-    });
-    final timer = Timer.periodic(
-      const Duration(milliseconds: 2),
-      (_) => ticks++,
-    );
-    addTearDown(timer.cancel);
-    final episodes = (await library.fetch(base)).document!.episodes;
-    expect(episodes, hasLength(size));
-    expect(episodes.last.searchTitle, 'cislo 9999 🌊');
-    expect(ticks, greaterThan(1));
-  });
 }

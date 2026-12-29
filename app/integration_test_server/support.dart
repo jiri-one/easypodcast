@@ -1,17 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:easypodcast/core/sync.dart';
 import 'package:easypodcast/data/data_layer.dart';
 import 'package:easypodcast/data/default_sync_service.dart';
 import 'package:easypodcast/data/http_api_client.dart';
+import 'package:easypodcast/data/local_api_client.dart';
 import 'package:easypodcast/data/local_store.dart';
 import 'package:easypodcast/data/sqflite_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-const serverUrl = 'http://127.0.0.1:18080';
+const serverUrl = String.fromEnvironment(
+  'PARITY_SERVER',
+  defaultValue: 'http://127.0.0.1:18080',
+);
 const fixtureServer = 'http://127.0.0.1:18081';
 const feedUrl = '$fixtureServer/feed.xml';
 const username = 'e2e';
@@ -117,6 +122,7 @@ class Device {
     String name,
     DateTime Function() clock, {
     String? databasePath,
+    bool local = false,
   }) async {
     final wire = WireClient(name);
     final api = HttpApiClient(serverUrl: serverUrl, client: wire);
@@ -133,32 +139,49 @@ class Device {
       store: store,
       observeLifecycle: false,
       clock: clock,
+      localClient: () => LocalApiClient(
+        store,
+        clock: clock,
+        network: () async => [ConnectivityResult.none],
+      ),
     );
     api.onUnauthorized = sync.handleUnauthorized;
     final device = Device((library: library, sync: sync), store, wire);
-    addTearDown(device.close);
-    if (!sync.isLoggedIn) {
-      await sync.login(
-        serverUrl: serverUrl,
-        username: username,
-        password: password,
-        deviceName: name,
-      );
+    addTearDown(() => device.close(logout: true));
+    if (local) {
+      await sync.useWithoutServer();
+    } else if (!sync.isLoggedIn) {
+      await device.connect();
     }
     await sync.start();
-    await device.waitForSync();
+    await device.idle();
+    return device;
+  }
+
+  Future<void> connect() async {
+    await sync.login(
+      serverUrl: serverUrl,
+      username: username,
+      password: password,
+      deviceName: wire.name,
+    );
+    await idle();
+  }
+
+  Future<void> idle() async {
+    await waitForSync();
     expect(
       sync.status.value.phase,
       SyncPhase.idle,
       reason: sync.status.value.error,
     );
-    return device;
   }
 
-  Future<void> close() async {
+  Future<void> close({bool logout = false}) async {
     if (_closed) return;
     _closed = true;
     await sync.stop();
+    if (logout && !sync.isLocal && sync.isLoggedIn) await sync.logout();
     sync.dispose();
     data.library.dispose();
     await store.db.close();

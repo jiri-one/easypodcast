@@ -10,8 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'fake_server.dart';
-import 'feed_library_test.dart' show serve, send;
-import 'local_api_client_test.dart' show feed;
+import 'local_test_support.dart';
 
 void main() {
   setUpAll(sqfliteFfiInit);
@@ -33,9 +32,7 @@ void main() {
       <item><title>D</title><guid>same</guid><enclosure url="/4"/></item>'''),
       ),
     );
-    store = LocalStore(
-      await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath),
-    );
+    store = await openTestStore(local: false);
     final server = FakeServer(TestClock(nowUtc()));
     api = FakeApiClient(server)..token = 'session';
     await store.setMeta(MetaKey.token, api.token);

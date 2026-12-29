@@ -11,12 +11,9 @@ import 'package:easypodcast/data/local_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../test/data/local_test_support.dart';
 import 'support.dart';
 
-const _server = String.fromEnvironment(
-  'PARITY_SERVER',
-  defaultValue: serverUrl,
-);
 typedef _Item = (String, String, String, int?);
 
 String _rss(List<_Item> items) =>
@@ -188,22 +185,17 @@ void main() {
     addTearDown(wire.close);
     http = HttpApiClient(client: wire);
     await http.login(
-      serverUrl: _server,
+      serverUrl: serverUrl,
       username: username,
       password: password,
       deviceName: 'Parity',
     );
     addTearDown(http.logout);
-    store = LocalStore(
-      await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath),
-    );
+    store = await openTestStore();
     addTearDown(store.db.close);
-    await store.clearLibrary('device', local: true);
     local = LocalApiClient(store);
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    pair = _Parity('http://127.0.0.1:${server.port}', wire, http, store, local);
-    server.listen(pair.serve);
+    final base = await serve((request) => pair.serve(request));
+    pair = _Parity(base, wire, http, store, local);
     addTearDown(() async {
       for (final id in pair.shows.keys) {
         await http.unsubscribe(id);

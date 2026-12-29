@@ -2,95 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:easypodcast/core/library.dart';
 import 'package:easypodcast/core/models.dart';
-import 'package:easypodcast/core/sync.dart';
-import 'package:easypodcast/data/default_sync_service.dart';
 import 'package:easypodcast/data/http_api_client.dart';
-import 'package:easypodcast/data/local_api_client.dart';
-import 'package:easypodcast/data/local_store.dart';
-import 'package:easypodcast/data/sqflite_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'support.dart' show username, password, serverUrl;
+import '../test/data/local_test_support.dart';
+import 'support.dart';
 
-const _server = String.fromEnvironment(
-  'PARITY_SERVER',
-  defaultValue: serverUrl,
-);
-
-class _Device {
-  _Device(this.store, this.library, this.sync, this.name);
-
-  final LocalStore store;
-  final SqfliteLibrary library;
-  final DefaultSyncService sync;
-  final String name;
-
-  static Future<_Device> open(
-    String name,
-    DateTime Function() clock, {
-    bool local = false,
-  }) async {
-    final store = LocalStore(
-      await LocalStore.open(
-        databaseFactoryFfi,
-        'file:transitions-$name?mode=memory',
-      ),
-    );
-    final api = HttpApiClient();
-    final library = await SqfliteLibrary.open(store, api, clock: clock);
-    final sync = DefaultSyncService(
-      api: api,
-      store: store,
-      library: library,
-      observeLifecycle: false,
-      clock: clock,
-      localClient: () => LocalApiClient(
-        store,
-        clock: clock,
-        network: () async => [ConnectivityResult.none],
-      ),
-    );
-    api.onUnauthorized = sync.handleUnauthorized;
-    final device = _Device(store, library, sync, name);
-    addTearDown(() async {
-      await sync.stop();
-      if (!sync.isLocal && sync.isLoggedIn) await sync.logout();
-      sync.dispose();
-      library.dispose();
-      await store.db.close();
-    });
-    if (local) {
-      await sync.useWithoutServer();
-    } else {
-      await device.connect();
-    }
-    await sync.start();
-    await device.idle();
-    return device;
-  }
-
-  Future<void> idle() async {
-    // ignore: invalid_use_of_visible_for_testing_member
-    await sync.whenIdle();
-    expect(
-      sync.status.value.phase,
-      SyncPhase.idle,
-      reason: sync.status.value.error,
-    );
-  }
-
-  Future<void> connect() async {
-    await sync.login(
-      serverUrl: _server,
-      username: username,
-      password: password,
-      deviceName: name,
-    );
-    await idle();
-  }
+extension on Device {
+  Library get library => data.library;
 
   Podcast show(String url) =>
       library.podcasts.singleWhere((p) => p.feedUrl == url);
@@ -169,7 +91,7 @@ void main() {
     sqfliteFfiInit();
     final api = HttpApiClient();
     await api.login(
-      serverUrl: _server,
+      serverUrl: serverUrl,
       username: username,
       password: password,
       deviceName: 'clock',
@@ -183,26 +105,22 @@ void main() {
   });
 
   setUp(() async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    final prefix =
-        'http://127.0.0.1:${server.port}/${DateTime.now().microsecondsSinceEpoch}';
-    url = '$prefix/show';
-    alias = '$prefix/old';
     show = _Show();
-    server.listen((request) async {
+    final base = await serve((request) async {
       if (show.redirect && request.uri.path.endsWith('/old')) {
         await request.response.redirect(Uri.parse(url), status: 301);
       } else {
-        request.response.add(utf8.encode(show.feed));
-        await request.response.close();
+        send(request, show.feed);
       }
     });
+    final prefix = '$base/${DateTime.now().microsecondsSinceEpoch}';
+    url = '$prefix/show';
+    alias = '$prefix/old';
     clock = stampAfter(clock, nowUtc());
   });
 
   test('an empty destination takes the archive, ambiguous GUIDs, notes and queue, then a round trip preserves IDs', () async {
-    final device = await _Device.open('moving', now, local: true);
+    final device = await Device.open('moving', now, local: true);
     final lib = device.library;
     await lib.subscribe(alias);
     await lib.setShowInNewEpisodes(device.show(url).id, false);
@@ -247,8 +165,8 @@ void main() {
   });
 
   test('the server alias wins, newer states on each side survive, and an existing server copy can move back', () async {
-    final server = await _Device.open('staying', now);
-    final local = await _Device.open('joining', now, local: true);
+    final server = await Device.open('staying', now);
+    final local = await Device.open('joining', now, local: true);
     final p = await server.library.subscribe(alias);
     show.redirect = false;
     await local.library.subscribe(alias);
@@ -283,7 +201,7 @@ void main() {
   test(
     'an unsubscribed show in the queue is visible before the first push',
     () async {
-      final device = await _Device.open('unsubscribed', now, local: true);
+      final device = await Device.open('unsubscribed', now, local: true);
       final library = device.library;
       final p = await library.subscribe(url);
       await library.enqueue(device.episode(url, 4).id);
@@ -307,8 +225,8 @@ void main() {
       'seed $seed keeps a moving device equal to a connected device',
       () async {
         final random = Random(seed);
-        final reference = await _Device.open('reference', now);
-        final moving = await _Device.open('traveller', now);
+        final reference = await Device.open('reference', now);
+        final moving = await Device.open('traveller', now);
         final p = await reference.library.subscribe(url);
         await moving.sync.syncNow();
         final stable = <String, int>{};

@@ -13,20 +13,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'feed_library_test.dart' show serve, send;
-import 'local_api_client_test.dart' show feed;
+import 'local_test_support.dart';
 
 typedef Json = Map<String, dynamic>;
-
-Future<Map<String, Object?>> dump(Database db) async => {
-  for (final row in await db.rawQuery(
-    "SELECT name FROM sqlite_master WHERE type = 'table'",
-  ))
-    row['name'] as String: await db.query(
-      row['name'] as String,
-      orderBy: 'rowid',
-    ),
-};
 
 class _Server {
   final calls = <String>[];
@@ -117,10 +106,7 @@ void main() {
 
   setUp(() async {
     stops = 0;
-    store = LocalStore(
-      await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath),
-    );
-    await store.clearLibrary('device', local: true);
+    store = await openTestStore();
     server = _Server();
     final api = HttpApiClient(client: MockClient(server.reply));
     library = await SqfliteLibrary.open(store, api);

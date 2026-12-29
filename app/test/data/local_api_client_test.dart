@@ -13,28 +13,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'feed_library_test.dart' show serve, send;
+import 'local_test_support.dart';
 
 Matcher status(int code) =>
     throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', code));
 final offline = throwsA(isA<OfflineException>());
 
-String feed([
-  String items = '<item><title>Čaj</title><enclosure url="/a"/></item>',
-]) =>
-    '<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Studio</title>$items</channel></rss>';
-
-Future<void> until(bool Function() ready) async {
-  while (!ready()) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
-
-Future<void> waitForPass(LocalApiClient api) async {
-  while ((await api.refreshStatus()).running) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-}
+Future<void> waitForPass(LocalApiClient api) =>
+    until(() async => !(await api.refreshStatus()).running);
 
 void main() {
   setUpAll(sqfliteFfiInit);
@@ -49,10 +35,9 @@ void main() {
   late int requests;
 
   setUp(() async {
-    db = await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath);
+    store = await openTestStore();
+    db = store.db;
     addTearDown(db.close);
-    store = LocalStore(db);
-    await store.clearLibrary('device', local: true);
     now = DateTime.utc(2026, 12, 4);
     jitter = 0.5;
     network = ConnectivityResult.wifi;
@@ -81,17 +66,6 @@ void main() {
     expect(values['failures'], failures);
     expect(values['next_refresh_at'], now.add(expected).millisecondsSinceEpoch);
   }
-
-  test('SQLite version used by the catalogue', () async {
-    final version = (await db.rawQuery('SELECT sqlite_version()'))
-        .single
-        .values
-        .single;
-    const expected = String.fromEnvironment('EXPECTED_SQLITE');
-    if (expected.isNotEmpty) expect(version, expected);
-    // ignore: avoid_print
-    print('SQLite $version');
-  });
 
   test(
     'subscription, conditional lists, details and retained subscriptions',
@@ -166,9 +140,7 @@ void main() {
       await expectLater(api.subscribe('not a url'), status(422));
       handle = (r) => send(r, 'no feed');
       await expectLater(api.subscribe(base), status(422));
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final url = 'http://127.0.0.1:${server.port}';
-      await server.close();
+      final url = await refusedUrl();
       await expectLater(api.subscribe(url), offline);
       expect((await api.podcasts())!.value, isEmpty);
     },
@@ -443,9 +415,7 @@ void main() {
       await checkDelay(p.id, 1, const Duration(minutes: 114));
       final single = api.refreshPodcast(p.id);
       expect((await api.refresh()).running, isTrue);
-      while ((await api.refreshStatus()).total == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
+      await until(() async => (await api.refreshStatus()).total != 0);
       expect(await api.refresh(), (running: true, done: 0, total: 1));
       gate.complete();
       await single;
@@ -506,9 +476,7 @@ void main() {
         r.response.close();
       };
       await api.refreshPodcast(p.id);
-      final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final url = 'http://127.0.0.1:${closed.port}';
-      await closed.close();
+      final url = await refusedUrl();
       handle = (r) => r.response.redirect(Uri.parse(url));
       await expectLater(api.refreshPodcast(p.id), offline);
       expect((await row(p.id))['last_error'], contains('refused'));
@@ -531,9 +499,7 @@ void main() {
       await api.subscribe('$base/$name');
     }
     final gate = Completer<void>();
-    final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final url = 'http://127.0.0.1:${closed.port}';
-    await closed.close();
+    final url = await refusedUrl();
     handle = (r) async {
       switch (r.uri.path) {
         case '/working':
@@ -547,9 +513,7 @@ void main() {
       }
     };
     await api.refresh();
-    while ((await api.refreshStatus()).done != 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
+    await until(() async => (await api.refreshStatus()).done == 2);
     expect(await api.refresh(), (running: true, done: 2, total: 3));
     gate.complete();
     await waitForPass(api);
@@ -735,15 +699,18 @@ void main() {
   test('10,000 episodes and one new item keep the UI isolate responsive', () async {
     final items = [
       for (var i = 0; i < 10000; i++)
-        '<item><guid>ep$i</guid><title>News $i</title><description>Notes for episode $i</description><enclosure url="/audio/$i"/></item>',
+        '<item><guid>ep$i</guid><title>Číslo $i 🌊</title><description>Notes for episode $i</description><enclosure url="/audio/$i"/></item>',
     ];
     var body = feed(items.join());
-    handle = (r) => send(r, body);
+    var ticks = 0;
+    handle = (r) {
+      send(r, body);
+      ticks = 0;
+    };
     Future<T> measure<T>(String name, Future<T> Function() action) async {
       final watch = Stopwatch()..start();
       var last = Duration.zero;
       var longest = Duration.zero;
-      var ticks = 0;
       void tick() {
         final time = watch.elapsed;
         if (time - last > longest) longest = time - last;
@@ -770,6 +737,13 @@ void main() {
 
     final p = await measure('subscribe', () => api.subscribe(base));
     expect(p.episodeCount, 10000);
+    final last = await db.query(
+      'local_episodes',
+      columns: ['search_title'],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    expect(last.single['search_title'], 'cislo 9999 🌊');
     body = feed(
       '<item><title>Extra</title><enclosure url="/new"/></item>${items.take(9999).join()}',
     );

@@ -15,8 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'fake_server.dart';
-import 'feed_library_test.dart' show serve, send;
-import 'local_api_client_test.dart' show feed, until;
+import 'local_test_support.dart';
 
 class _Client extends LocalApiClient {
   _Client(super.store, {required super.clock, required super.network})
@@ -82,8 +81,9 @@ void main() {
   late _Client client;
 
   Future<void> open({bool local = true, bool withNetwork = true}) async {
-    store = LocalStore(
-      await LocalStore.open(databaseFactoryFfiNoIsolate, inMemoryDatabasePath),
+    store = await openTestStore(
+      factory: databaseFactoryFfiNoIsolate,
+      local: local,
     );
     SharedPreferences.setMockInitialValues({});
     settings = await Settings.load();
@@ -91,9 +91,7 @@ void main() {
     network = StreamController<bool>.broadcast(sync: true);
     connection = ConnectivityResult.wifi;
     server = FakeApiClient(FakeServer(clock));
-    if (local) {
-      await store.clearLibrary('device', local: true);
-    } else {
+    if (!local) {
       await store.replacePodcasts([
         const Podcast(
           id: 1,

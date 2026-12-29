@@ -13,9 +13,7 @@ import 'package:easypodcast/data/sqflite_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'feed_library_test.dart' show serve, send;
-import 'local_api_client_test.dart' show feed;
-import 'transfer_test.dart' show dump;
+import 'local_test_support.dart';
 
 List<Map<String, dynamic>> decode(Uint8List bytes) => const LineSplitter()
     .convert(utf8.decode(gzip.decode(bytes)))
@@ -51,10 +49,7 @@ void main() {
   setUp(() async {
     gate = started = null;
     stops = confirmations = 0;
-    store = LocalStore(
-      await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath),
-    );
-    await store.clearLibrary('device', local: true);
+    store = await openTestStore();
     final server = HttpApiClient();
     library = await SqfliteLibrary.open(store, server);
     sync =
