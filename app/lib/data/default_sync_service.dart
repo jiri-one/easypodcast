@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/sync.dart';
 import 'http_api_client.dart';
+import 'library_transfer.dart';
 import 'local_api_client.dart';
 import 'local_store.dart';
 import 'sqflite_library.dart';
@@ -67,7 +68,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     _library.refreshStatesAndQueue = _refreshStatesAndQueue;
   }
 
-  final ApiClient _api;
+  final HttpApiClient _api;
+  bool _moving = false;
   final LocalApiClient Function()? _localClient;
   LocalApiClient? _local;
   bool _refreshing = false;
@@ -193,7 +195,17 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     required String username,
     required String password,
     required String deviceName,
+    LibraryTransfer? transfer,
   }) async {
+    if (isLocal) {
+      return _connect(
+        serverUrl,
+        username,
+        password,
+        deviceName,
+        transfer ?? LibraryTransfer(),
+      );
+    }
     final result = await api.login(
       serverUrl: serverUrl,
       username: username,
@@ -208,6 +220,86 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     await _store.setMeta(MetaKey.deviceName, deviceName);
     await _store.setMeta(MetaKey.token, result.token);
     _startSessionWork();
+  }
+
+  Future<void> _connect(
+    String address,
+    String username,
+    String password,
+    String deviceName,
+    LibraryTransfer transfer,
+  ) async {
+    if (_moving) throw const TransferFailed();
+    _moving = true;
+    final local = _local!;
+    final previous = _api.serverUrl;
+    LoginResult? login;
+    try {
+      transfer.check();
+      final result = login = await _api.login(
+        serverUrl: address,
+        username: username,
+        password: password,
+        deviceName: deviceName,
+      );
+      transfer.check();
+      _api.transferAbort = transfer.abort;
+      final move = ServerTransfer(_store, _api, transfer);
+      await move.sendChanges();
+      for (var attempt = 0; attempt < 3; attempt++) {
+        await move.sendChanges();
+        await move.fetchCopy();
+        if (!transfer.finishing) {
+          transfer.finishing = true;
+          transfer.onProgress?.call(0, 0);
+          await stopPlayer?.call();
+        }
+        try {
+          await _replaceLocal(
+            ids: move.ids,
+            install: () => move.install(_library, result, deviceName),
+            activate: () => _local = null,
+          );
+          return;
+        } on CatalogueChanged {
+          continue;
+        }
+      }
+      throw const TransferFailed();
+    } on Object catch (error) {
+      if (transfer.abort.isCompleted) throw const TransferCancelled();
+      if (login == null || error is TransferFailed) rethrow;
+      throw const TransferFailed();
+    } finally {
+      _api.transferAbort = null;
+      if (identical(local, _local) && login != null) {
+        _api.token = login.token;
+        await _revoke();
+        _api.serverUrl = previous;
+      }
+      _moving = false;
+    }
+  }
+
+  Future<void> _replaceLocal({
+    required Map<int, int> ids,
+    required Future<LocalSnapshot> Function() install,
+    required void Function() activate,
+  }) async {
+    final old = _local!;
+    _endSessionWork();
+    try {
+      await (_identityReset = _library.replace(
+        ids: ids,
+        downloads: downloads,
+        install: install,
+        activate: activate,
+      ));
+      await old.close();
+    } finally {
+      _identityReset = null;
+      _startSessionWork();
+    }
   }
 
   void _startSessionWork() {
@@ -766,7 +858,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   Future<void> _refreshDue() async {
     final client = _local;
-    if (client == null || _refreshing || _exiting) return;
+    if (client == null || _refreshing || _exiting || _moving) return;
     final session = _session;
     _refreshing = true;
     try {

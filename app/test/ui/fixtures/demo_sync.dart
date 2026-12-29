@@ -34,6 +34,7 @@ class DemoSyncService extends SyncService {
   String deviceName;
   final ValueNotifier<SyncStatus> _status;
   Future<void> Function(int id)? beforePlay;
+  Future<void> Function(LibraryTransfer)? onTransfer;
 
   void setOffline() {
     _status.value = SyncStatus(
@@ -55,6 +56,7 @@ class DemoSyncService extends SyncService {
     required String username,
     required String password,
     required String deviceName,
+    LibraryTransfer? transfer,
   }) async {
     await api.login(
       serverUrl: serverUrl,
@@ -62,6 +64,9 @@ class DemoSyncService extends SyncService {
       password: password,
       deviceName: deviceName,
     );
+    if (transfer != null) await onTransfer?.call(transfer);
+    transfer?.check();
+    isLocal = false;
     this.serverUrl = serverUrl;
     this.deviceName = deviceName;
     _setIdle();

@@ -183,14 +183,6 @@ class LocalStore {
   }
 
   Future<LocalSnapshot> load() async {
-    final podcastRows = await db.query('podcasts');
-    final episodeRows = await db.rawQuery('''
-      SELECT id, podcast_id, title, enclosure_url, published_at, duration_s,
-        enclosure_length, image_url, removed_from_feed
-      FROM episodes ORDER BY podcast_id, sort''');
-    final stateRows = await db.query('episode_states');
-    final queueRows = await db.query('queue');
-    final listRows = await db.query('episode_lists');
     final metaRows = await db.query('meta');
 
     _meta
@@ -199,6 +191,18 @@ class LocalStore {
         for (final row in metaRows)
           row['key'] as String: row['value'] as String,
       });
+    return readSnapshot(db);
+  }
+
+  static Future<LocalSnapshot> readSnapshot(DatabaseExecutor db) async {
+    final podcastRows = await db.query('podcasts');
+    final episodeRows = await db.rawQuery('''
+      SELECT id, podcast_id, title, enclosure_url, published_at, duration_s,
+        enclosure_length, image_url, removed_from_feed
+      FROM episodes ORDER BY podcast_id, sort''');
+    final stateRows = await db.query('episode_states');
+    final queueRows = await db.query('queue');
+    final listRows = await db.query('episode_lists');
     final pending = <int>{};
     final clockRejections = <int?, DateTime>{};
     final states = <EpisodeState>[];
@@ -267,8 +271,12 @@ class LocalStore {
     }
   }
 
-  Future<void> replacePodcasts(List<Podcast> podcasts, Set<int> removed) async {
-    final batch = db.batch();
+  Future<void> replacePodcasts(
+    List<Podcast> podcasts,
+    Set<int> removed, {
+    Transaction? transaction,
+  }) async {
+    final batch = (transaction ?? db).batch();
     if (removed.isNotEmpty) {
       final ids = removed.join(',');
       batch
@@ -303,7 +311,14 @@ class LocalStore {
     int podcastId,
     List<Episode> episodes,
     EpisodeListInfo info,
-  ) => db.transaction((txn) async {
+  ) => db.transaction((txn) => writeEpisodes(txn, podcastId, episodes, info));
+
+  static Future<void> writeEpisodes(
+    Transaction txn,
+    int podcastId,
+    List<Episode> episodes,
+    EpisodeListInfo info,
+  ) async {
     var batch = txn.batch()
       ..delete('episodes', where: 'podcast_id = ?', whereArgs: [podcastId]);
     for (var i = 0; i < episodes.length; i++) {
@@ -323,7 +338,7 @@ class LocalStore {
       'etag': info.etag,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     await batch.commit(noResult: true);
-  });
+  }
 
   Future<void> setEpisodeListInfo(int podcastId, EpisodeListInfo info) =>
       db.insert('episode_lists', {
@@ -338,8 +353,9 @@ class LocalStore {
     Set<int?> pending = const {},
     Map<int?, DateTime> clockRejections = const {},
     DateTime? lastSync,
+    Transaction? transaction,
   }) async {
-    final batch = db.batch();
+    var batch = (transaction ?? db).batch();
     void write(String table, Map<String, Object?> row, int? id, DateTime at) {
       batch.insert(table, {
         ...row,
@@ -361,6 +377,10 @@ class LocalStore {
         state.episodeId,
         state.updatedAt,
       );
+      if (transaction != null && batch.length >= 256) {
+        await batch.commit(noResult: true);
+        batch = transaction.batch();
+      }
     }
     if (queue != null) {
       write(
@@ -410,11 +430,12 @@ class LocalStore {
   Future<void> clearLibrary(String serverId, {bool local = false}) =>
       installLibrary(serverId, local: local, populate: (_) async {});
 
-  Future<void> installLibrary(
+  Future<T> installLibrary<T>(
     String serverId, {
     required bool local,
-    required Future<void> Function(Transaction) populate,
+    required Future<T> Function(Transaction) populate,
     bool keepCopy = false,
+    Future<void> Function(Transaction)? verify,
     Map<String, String> login = const {},
   }) async {
     final meta = <String, String?>{
@@ -426,7 +447,8 @@ class LocalStore {
       if (local) MetaKey.token: null,
       ...login,
     };
-    await db.transaction((txn) async {
+    final result = await db.transaction((txn) async {
+      await verify?.call(txn);
       final batch = txn.batch();
       for (final table in [
         if (!keepCopy) ...['podcasts', 'episodes', 'episode_states', 'queue'],
@@ -449,8 +471,9 @@ class LocalStore {
         }
       }
       await batch.commit(noResult: true);
-      await populate(txn);
+      final value = await populate(txn);
       await txn.delete('descriptions');
+      return value;
     });
     for (final entry in meta.entries) {
       final value = entry.value;
@@ -460,6 +483,7 @@ class LocalStore {
         _meta[entry.key] = value;
       }
     }
+    return result;
   }
 
   static DateTime _fromMs(int ms) =>

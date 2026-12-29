@@ -256,6 +256,72 @@ class EpisodeDownloads extends DownloadService {
   }
 
   @override
+  Future<void> replaceLibrary(
+    Map<int, int> ids,
+    Future<void> Function() replace,
+  ) => _commands.run(() async {
+    await replace();
+    final previous = _entries.entries.toList();
+    _entries.clear();
+    final discarded = <_Download>[];
+    for (final entry in previous) {
+      final id = ids[entry.key];
+      final download = entry.value;
+      if (id == null ||
+          download.completedAt == null ||
+          _entries.containsKey(id)) {
+        discarded.add(download);
+        _manualCopies.remove(download.task.taskId);
+        continue;
+      }
+      final task = download.task.copyWith(
+        metaData: _isAutomatic(download.task) ? '$_autoPrefix$id' : '$id',
+        url: _library.episode(id)?.enclosureUrl,
+      );
+      _entries[id] = _Download(
+        task,
+        download.status,
+        completedAt: download.completedAt,
+      );
+    }
+    final suppressed = [for (final id in _suppressed) ?ids[id]];
+    _suppressed
+      ..clear()
+      ..addAll(suppressed);
+    _window = _queueWindow;
+    _currentEpisodeId = ids[_currentEpisodeId];
+    _notify();
+    // The library has committed. A downloader failure cannot undo the move.
+    for (final download in _entries.values) {
+      await _persistMoved(download);
+    }
+    for (final download in discarded) {
+      try {
+        await _discard(download.task, cancel: download.status.isNotFinalState);
+      } on Object {
+        // Startup also removes obsolete tasks.
+      }
+    }
+    try {
+      await _saveSuppressed();
+      await _prefs.setStringList(_manualCopiesKey, _manualCopies.toList());
+    } on Object {
+      debugPrint('Could not save queue download preferences.');
+    }
+    background(_commands.run(_reconcile));
+  });
+
+  Future<void> _persistMoved(_Download download) async {
+    try {
+      await _downloader.database.updateRecord(
+        TaskRecord(download.task, TaskStatus.complete, 1, -1),
+      );
+    } on Object {
+      debugPrint('Could not update a saved download.');
+    }
+  }
+
+  @override
   Future<void> download(int episodeId) => _commands.run(() async {
     final episode = _library.episode(episodeId);
     if (episode == null || _library.stateOf(episodeId).isDismissed) return;
@@ -541,6 +607,9 @@ class EpisodeDownloads extends DownloadService {
     final previous = _entries[id];
     if (previous?.task.taskId != task.taskId) {
       if (update is TaskStatusUpdate && update.status.isFinalState) {
+        for (final moved in _entries.values) {
+          if (moved.task.taskId == task.taskId) return _persistMoved(moved);
+        }
         await _discard(task, cancel: false);
       }
       return;

@@ -191,6 +191,11 @@ class FakeApiClient implements HttpApiClient {
   @override
   String? token;
   @override
+  Completer<void>? transferAbort;
+  @override
+  Future<List<int>> importPodcast(Uint8List document) async =>
+      throw UnimplementedError();
+  @override
   String serverUrl = 'https://podcasts.example.test';
   @override
   final timeout = const Duration(seconds: 10);

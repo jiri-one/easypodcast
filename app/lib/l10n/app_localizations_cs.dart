@@ -56,6 +56,48 @@ class AppLocalizationsCs extends AppLocalizations {
       'Odpojit se nepodařilo. Nic se nezměnilo, zkus to znovu.';
 
   @override
+  String get transferLibrary => 'Přenést knihovnu na server';
+
+  @override
+  String get transferLibraryOn =>
+      'Odběry, díly i historie poslechu se na serveru spojí s tím, co tam už je.';
+
+  @override
+  String get transferLibraryOff =>
+      'Knihovnu v tomto zařízení nahradí ta ze serveru.';
+
+  @override
+  String get replaceLibraryTitle => 'Nahradit knihovnu?';
+
+  @override
+  String get replaceLibraryMessage =>
+      'Odběry i historie poslechu z tohoto zařízení se smažou.';
+
+  @override
+  String get replaceLibrary => 'Nahradit';
+
+  @override
+  String transferProgress(int done, int total) {
+    return 'Přenáším knihovnu: $done z $total podcastů';
+  }
+
+  @override
+  String get transferFinishing => 'Dokončuji přenos…';
+
+  @override
+  String get transferFailed =>
+      'Knihovnu se nepodařilo přenést. V tomto zařízení se nic nezměnilo, zkus to znovu.';
+
+  @override
+  String transferRejected(String title) {
+    return 'Server odmítl podcast $title. V tomto zařízení se nic nezměnilo.';
+  }
+
+  @override
+  String get transferUnsupported =>
+      'Server je starší a knihovnu převzít neumí. Aktualizuj ho a zkus to znovu.';
+
+  @override
   String get directoryNoNetwork => 'Hledat jde jen s připojením k internetu.';
 
   @override

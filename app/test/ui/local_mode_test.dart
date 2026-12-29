@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/demo_sync.dart';
 import 'ui_test_support.dart';
 
 void main() {
@@ -15,6 +16,60 @@ void main() {
   setUpAll(() async => font = await loadTestFonts());
 
   for (final locale in const [Locale('cs'), Locale('en')]) {
+    testWidgets(
+      'disconnect and replace confirmations fit a narrow $locale screen',
+      (tester) async {
+        final app = await UiHarness.open(
+          tester,
+          size: const Size(250, 560),
+          textScale: 1.8,
+          locale: locale,
+        );
+        final l = app.strings;
+        try {
+          await app.section(LibrarySection.settings);
+          await app.row(l.server);
+          await app.tapText(
+            l.disconnectServer,
+            within: find.byType(ServerPage),
+          );
+          expect(find.text(l.disconnectServerHelp), findsOneWidget);
+          await app.dialog(l.cancel);
+          expect(app.services.sync.isLocal, isFalse);
+          await app.tapText(
+            l.disconnectServer,
+            within: find.byType(ServerPage),
+          );
+          await app.dialog(l.disconnect);
+          expect(app.services.sync.isLocal, isTrue);
+          await app.tapText(l.connectServer, within: find.byType(ServerPage));
+          final form = find.byType(LoginPage);
+          for (final name in ['login-name', 'login-password']) {
+            final field = find.descendant(
+              of: find.byKey(ValueKey(name)),
+              matching: find.byType(TextField),
+            );
+            await app.scrollTo(field, form);
+            await tester.enterText(field, 'fixture');
+            await tester.pumpAndSettle();
+          }
+          await app.tapText(l.transferLibrary, within: form);
+          expect(find.text(l.transferLibraryOff), findsOneWidget);
+          await app.tapText(l.signIn, within: form);
+          expect(find.text(l.replaceLibraryTitle), findsOneWidget);
+          await app.dialog(l.cancel);
+          expect(app.services.sync.isLocal, isTrue);
+          await app.tapText(l.signIn, within: form);
+          await app.dialog(l.replaceLibrary);
+          expect(app.services.sync.isLocal, isFalse);
+          expect(find.byType(LoginPage), findsNothing);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+
     testWidgets('a narrow $locale first screen offers both modes and Back', (
       tester,
     ) async {
@@ -44,6 +99,7 @@ void main() {
         );
         await app.tapText(l.connectServer, within: find.byType(StartPage));
         expect(find.byType(LoginPage), findsOneWidget);
+        expect(find.text(l.transferLibrary), findsNothing);
         await app.back();
         expect(find.text(l.startQuestion), findsOneWidget);
         await app.tapText(l.connectServer, within: find.byType(StartPage));
@@ -87,7 +143,14 @@ void main() {
         await app.row(l.server);
         expect(find.text(l.noServerHelp), findsOneWidget);
         expect(find.text(l.logout), findsNothing);
-        expect(find.byType(EinkButton), findsNothing);
+        await app.tapText(l.connectServer, within: find.byType(ServerPage));
+        await app.scrollTo(
+          find.text(l.transferLibraryOn),
+          find.byType(LoginPage),
+        );
+        expect(find.text(l.transferLibrary), findsOneWidget);
+        await app.back();
+        expect(find.byType(LoginPage), findsNothing);
         await app.back();
         final settings = find.byKey(const PageStorageKey('settings-list'));
         await app.scrollTo(find.text(l.alphabeticalPodcasts), settings);
@@ -120,6 +183,47 @@ void main() {
       }
     });
   }
+
+  testWidgets('Esc, Back and Cancel stop a move without leaving local mode', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(
+      tester,
+      loggedIn: false,
+      desktopFont: font,
+      size: paperlikeSize,
+    );
+    final l = app.strings;
+    try {
+      await app.tapText(l.withoutServer);
+      await app.section(LibrarySection.settings);
+      await app.row(l.server);
+      final sync = app.services.sync as DemoSyncService;
+      for (final (step, leave) in [
+        app.back,
+        () => app.press(LogicalKeyboardKey.escape),
+        () => app.tapText(l.cancel),
+      ].indexed) {
+        late LibraryTransfer operation;
+        sync.onTransfer = (transfer) async {
+          operation = transfer;
+          transfer.onProgress!(12, 48);
+          transfer.onProgress!(13, 48);
+          await transfer.abort.future;
+        };
+        await app.tapText(l.connectServer, within: find.byType(ServerPage));
+        await app.login();
+        expect(find.text(l.transferProgress(12, 48)), findsOneWidget);
+        expect(operation.move, isTrue);
+        await leave();
+        expect(operation.abort.isCompleted, isTrue, reason: 'leaving $step');
+        expect(find.byType(LoginPage), findsNothing);
+        expect(sync.isLocal, isTrue);
+      }
+    } finally {
+      await app.finish();
+    }
+  });
 
   testWidgets('Linux Esc leaves the form, including after signing out', (
     tester,

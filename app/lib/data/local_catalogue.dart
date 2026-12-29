@@ -50,7 +50,12 @@ class LocalCatalogue {
     return LocalStore.podcastFromRow(rows.single);
   }
 
-  Future<List<Podcast>> podcasts() => _db.transaction((txn) async {
+  Future<List<Podcast>> podcasts() => _db.transaction(listed);
+
+  static Future<List<Podcast>> listed(
+    Transaction txn, {
+    bool includeHidden = false,
+  }) async {
     final queue = await txn.query('queue', columns: ['episode_ids']);
     final ids = queue.isEmpty
         ? <int>[]
@@ -70,12 +75,13 @@ class LocalCatalogue {
     );
     return [
       for (final row in rows)
-        if (row['subscribed'] == 1 ||
+        if (includeHidden ||
+            row['subscribed'] == 1 ||
             row['states'] != 0 ||
             queued.contains(row['id']))
           LocalStore.podcastFromRow(row),
     ];
-  });
+  }
 
   Future<void> updatePodcast(int id, CatalogueRow values) =>
       _write((txn) async {

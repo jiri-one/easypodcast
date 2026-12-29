@@ -28,6 +28,7 @@ class HttpApiClient implements ApiClient {
   final Duration _listTimeout;
   String _serverUrl;
   String? token;
+  Completer<void>? transferAbort;
 
   /// Called on any 401 of an authenticated request, after the token has been forgotten.
   void Function()? onUnauthorized;
@@ -52,6 +53,7 @@ class HttpApiClient implements ApiClient {
     String path, {
     Object? json,
     String? body,
+    Uint8List? bytes,
     String? contentType,
     String? ifNoneMatch,
     Duration? timeout,
@@ -63,7 +65,7 @@ class HttpApiClient implements ApiClient {
     final request = http.AbortableRequest(
       method,
       Uri.parse('${serverUrl ?? _serverUrl}$path'),
-      abortTrigger: abort?.future,
+      abortTrigger: (abort ?? transferAbort)?.future,
     );
     request.headers['Accept'] = 'application/json';
     final requestToken = authenticated ? token : null;
@@ -73,7 +75,10 @@ class HttpApiClient implements ApiClient {
     }
     if (ifNoneMatch != null) request.headers['If-None-Match'] = ifNoneMatch;
     if (waitSeconds != null) request.headers['Prefer'] = 'wait=$waitSeconds';
-    if (json != null) {
+    if (bytes != null) {
+      request.headers['Content-Type'] = 'application/json; charset=utf-8';
+      request.bodyBytes = bytes;
+    } else if (json != null) {
       request.headers['Content-Type'] = 'application/json; charset=utf-8';
       request.bodyBytes = utf8.encode(jsonEncode(json));
     } else if (body != null) {
@@ -190,6 +195,16 @@ class HttpApiClient implements ApiClient {
     return Fetched([
       for (final item in _list(_json(response))) Podcast.fromJson(item),
     ], response.headers['etag']);
+  }
+
+  Future<List<int>> importPodcast(Uint8List document) async {
+    final response = await _send(
+      'POST',
+      '/api/podcasts/import',
+      bytes: document,
+      timeout: _listTimeout,
+    );
+    return (_object(response)['episode_ids'] as List).cast<int>();
   }
 
   @override

@@ -101,6 +101,7 @@ class Podcast {
   );
 
   Podcast copyWith({
+    int? id,
     String? feedUrl,
     String? title,
     bool? subscribed,
@@ -110,7 +111,7 @@ class Podcast {
     String? episodesVersion,
     DateTime? lastSuccessAt,
   }) => Podcast(
-    id: id,
+    id: id ?? this.id,
     feedUrl: feedUrl ?? this.feedUrl,
     title: title ?? this.title,
     author: author,

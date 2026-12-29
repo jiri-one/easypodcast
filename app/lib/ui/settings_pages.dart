@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
+import 'account_pages.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
@@ -77,7 +78,7 @@ class SettingsPage extends StatelessWidget {
               const Divider(height: 1),
             ],
           ),
-        _ToggleRow(
+        EinkToggleRow(
           title: strings.continueQueue,
           description: settings.autoplayQueue
               ? strings.continueQueueOn
@@ -85,7 +86,7 @@ class SettingsPage extends StatelessWidget {
           value: settings.autoplayQueue,
           onPressed: () => settings.autoplayQueue = !settings.autoplayQueue,
         ),
-        _ToggleRow(
+        EinkToggleRow(
           title: strings.showSpeedAndSleep,
           value: settings.showSpeedAndSleep,
           onPressed: () {
@@ -119,7 +120,7 @@ class SettingsPage extends StatelessWidget {
           onChange: (value) => settings.skipForwardSeconds = value,
         ),
         if (!services.sync.isLocal)
-          _ToggleRow(
+          EinkToggleRow(
             title: strings.liveUpdates,
             description: settings.liveUpdates
                 ? strings.liveUpdatesOn
@@ -128,26 +129,26 @@ class SettingsPage extends StatelessWidget {
             onPressed: () => settings.liveUpdates = !settings.liveUpdates,
           ),
         if (downloadsAvailable) ...[
-          _ToggleRow(
+          EinkToggleRow(
             title: strings.downloadWifi,
             value: settings.downloadOnWifiOnly,
             onPressed: () =>
                 settings.downloadOnWifiOnly = !settings.downloadOnWifiOnly,
           ),
-          _ToggleRow(
+          EinkToggleRow(
             title: strings.keepQueueDownloaded,
             value: settings.keepQueueDownloaded,
             onPressed: () =>
                 settings.keepQueueDownloaded = !settings.keepQueueDownloaded,
           ),
-          _ToggleRow(
+          EinkToggleRow(
             title: strings.deletePlayedDownloads,
             value: settings.deleteAfterPlayed,
             onPressed: () =>
                 settings.deleteAfterPlayed = !settings.deleteAfterPlayed,
           ),
         ],
-        _ToggleRow(
+        EinkToggleRow(
           title: strings.alphabeticalPodcasts,
           value: settings.alphabeticalPodcasts,
           onPressed: () =>
@@ -167,52 +168,6 @@ class SettingsPage extends StatelessWidget {
       ],
     );
   }
-}
-
-class _ToggleRow extends StatelessWidget {
-  const _ToggleRow({
-    required this.title,
-    this.description,
-    required this.value,
-    required this.onPressed,
-  });
-
-  final String title;
-  final String? description;
-  final bool value;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => EinkRow(
-    title: title,
-    details: [
-      if (description case final String text) Text(text, style: detailStyle),
-    ],
-    toggled: value,
-    onPressed: onPressed,
-    trailing: ExcludeSemantics(
-      child: Container(
-        width: 52,
-        height: 32,
-        padding: const EdgeInsets.all(4),
-        alignment: value
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
-        decoration: BoxDecoration(
-          color: value ? Colors.black : Colors.white,
-          border: Border.all(width: 2),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: value ? Colors.white : Colors.black,
-            shape: BoxShape.circle,
-          ),
-          child: const SizedBox.square(dimension: 20),
-        ),
-      ),
-    ),
-  );
 }
 
 class _SecondsRow extends StatelessWidget {
@@ -394,7 +349,25 @@ class _ServerPageState extends State<ServerPage> {
     final strings = context.strings;
     final sync = widget.services.sync;
     if (sync.isLocal) {
-      return PageList(children: [PageMessage(strings.noServerHelp)]);
+      return PageList(
+        children: [
+          PageMessage(strings.noServerHelp),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: EinkButton(
+              strings.connectServer,
+              onPressed: () => showEinkDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (context) => LoginPage(
+                  services: widget.services,
+                  onBack: () => Navigator.pop(context),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
     }
     return PageList(
       children: [
@@ -565,7 +538,7 @@ class _AboutPodcastPageState extends State<AboutPodcastPage>
         ),
       if (podcast.subscribed) ...[
         if (menu) const SizedBox(height: 6) else const Divider(height: 1),
-        _ToggleRow(
+        EinkToggleRow(
           title: strings.showInNewEpisodes,
           value: _requestedShow ?? podcast.showInNewEpisodes,
           onPressed: _toggleShowInNewEpisodes,

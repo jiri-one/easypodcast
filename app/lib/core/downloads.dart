@@ -34,4 +34,9 @@ abstract class DownloadService extends ChangeNotifier {
   Future<void> download(int episodeId);
 
   Future<void> delete(int episodeId);
+
+  Future<void> replaceLibrary(
+    Map<int, int> ids,
+    Future<void> Function() replace,
+  ) => replace();
 }

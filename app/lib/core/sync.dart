@@ -1,6 +1,36 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'downloads.dart';
+
+class LibraryTransfer {
+  LibraryTransfer({this.move = true, this.onProgress});
+
+  final bool move;
+  final void Function(int done, int total)? onProgress;
+  final abort = Completer<void>();
+  bool finishing = false;
+
+  void cancel() {
+    if (!finishing && !abort.isCompleted) abort.complete();
+  }
+
+  void check() {
+    if (abort.isCompleted) throw const TransferCancelled();
+  }
+}
+
+class TransferCancelled implements Exception {
+  const TransferCancelled();
+}
+
+class TransferFailed implements Exception {
+  const TransferFailed({this.unsupported = false, this.title});
+  final bool unsupported;
+  final String? title;
+}
 
 enum SyncPhase { loggedOut, idle, offline, error }
 
@@ -25,6 +55,9 @@ class SyncStatus {
 }
 
 abstract class SyncService {
+  Future<void> Function()? stopPlayer;
+  DownloadService? downloads;
+
   String get serverUrl;
 
   String get deviceName;
@@ -45,6 +78,7 @@ abstract class SyncService {
     required String username,
     required String password,
     required String deviceName,
+    LibraryTransfer? transfer,
   });
 
   Future<void> logout();

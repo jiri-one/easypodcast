@@ -56,6 +56,48 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t disconnect. Nothing changed. Try again.';
 
   @override
+  String get transferLibrary => 'Move the library to the server';
+
+  @override
+  String get transferLibraryOn =>
+      'Subscriptions, episodes and listening history are merged with what the server already has.';
+
+  @override
+  String get transferLibraryOff =>
+      'The library on this device is replaced by the one on the server.';
+
+  @override
+  String get replaceLibraryTitle => 'Replace the library?';
+
+  @override
+  String get replaceLibraryMessage =>
+      'The subscriptions and listening history on this device will be deleted.';
+
+  @override
+  String get replaceLibrary => 'Replace';
+
+  @override
+  String transferProgress(int done, int total) {
+    return 'Moving the library: $done of $total podcasts';
+  }
+
+  @override
+  String get transferFinishing => 'Finishing…';
+
+  @override
+  String get transferFailed =>
+      'Couldn\'t move the library. Nothing changed on this device. Try again.';
+
+  @override
+  String transferRejected(String title) {
+    return 'The server refused the podcast $title. Nothing changed on this device.';
+  }
+
+  @override
+  String get transferUnsupported =>
+      'The server is older and can\'t take over a library. Update it and try again.';
+
+  @override
   String get directoryNoNetwork =>
       'Search works only with an internet connection.';
 

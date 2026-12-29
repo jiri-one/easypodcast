@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
+import '../core/sync.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'library_views.dart' show CoverThumbnail, rowError;
@@ -138,6 +139,11 @@ class _LoginPageState extends State<LoginPage> {
   final _name = TextEditingController();
   final _password = TextEditingController();
   final _device = TextEditingController();
+  late final _connecting = widget.services.sync.isLocal;
+  bool _move = true;
+  LibraryTransfer? _transfer;
+  String? _progress;
+  final _redraw = Stopwatch();
   bool _prefilled = false;
   bool _busy = false;
   String? _error;
@@ -176,6 +182,40 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     FocusScope.of(context).unfocus();
+    if (_connecting && !_move) {
+      final confirmed = await confirmAction(
+        context,
+        title: strings.replaceLibraryTitle,
+        message: strings.replaceLibraryMessage,
+        action: strings.replaceLibrary,
+      );
+      if (!mounted || !confirmed) return;
+    }
+    if (_connecting) {
+      _redraw
+        ..stop()
+        ..reset();
+      _transfer = LibraryTransfer(
+        move: _move,
+        onProgress: (done, total) {
+          if (!mounted) return;
+          final finishing = _transfer!.finishing;
+          if (!finishing &&
+              _redraw.isRunning &&
+              _redraw.elapsed < const Duration(seconds: 2)) {
+            return;
+          }
+          _redraw
+            ..reset()
+            ..start();
+          setState(
+            () => _progress = finishing
+                ? strings.transferFinishing
+                : strings.transferProgress(done, total),
+          );
+        },
+      );
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -186,7 +226,20 @@ class _LoginPageState extends State<LoginPage> {
         username: name,
         password: password,
         deviceName: device,
+        transfer: _transfer,
       );
+      if (_connecting && mounted) {
+        widget.services.settings.lastServerAddress = address;
+        widget.onBack();
+      }
+    } on TransferCancelled {
+      return;
+    } on TransferFailed catch (error) {
+      _error = error.unsupported
+          ? strings.transferUnsupported
+          : error.title != null
+          ? strings.transferRejected(error.title!)
+          : strings.transferFailed;
     } on OfflineException {
       _error = strings.loginOffline;
     } on ApiException catch (error) {
@@ -198,12 +251,15 @@ class _LoginPageState extends State<LoginPage> {
     } on Exception {
       _error = strings.loginFailed;
     } finally {
+      _transfer = null;
+      _progress = null;
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   void dispose() {
+    _transfer?.cancel();
     _server.dispose();
     _name.dispose();
     _password.dispose();
@@ -215,7 +271,9 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final strings = context.strings;
     void back() {
-      if (!_busy) widget.onBack();
+      if (_transfer?.finishing ?? false) return;
+      _transfer?.cancel();
+      if (!_busy || _connecting) widget.onBack();
     }
 
     return PopScope(
@@ -226,67 +284,93 @@ class _LoginPageState extends State<LoginPage> {
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
         child: Focus(
+          key: ValueKey(_connecting && _busy),
           autofocus: true,
           child: _AccountPage(
             title: strings.signInTitle,
             onBack: back,
-            children: [
-              Text(strings.loginHelp, style: detailStyle),
-              const SizedBox(height: 16),
-              AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LabeledField(
-                      key: const ValueKey('login-address'),
-                      label: strings.serverAddress,
-                      controller: _server,
-                      keyboardType: TextInputType.url,
-                      hint: 'https://…',
-                      onChanged: (text) =>
-                          widget.services.settings.lastServerAddress = text,
-                      textInputAction: TextInputAction.next,
-                      enabled: !_busy,
+            children: _connecting && _busy
+                ? [
+                    Text(
+                      _progress ?? strings.signingIn,
+                      style: buttonLabelStyle,
                     ),
-                    LabeledField(
-                      key: const ValueKey('login-name'),
-                      label: strings.username,
-                      controller: _name,
-                      textInputAction: TextInputAction.next,
-                      enabled: !_busy,
+                    const SizedBox(height: 16),
+                    if (!(_transfer?.finishing ?? false))
+                      EinkButton(strings.cancel, onPressed: back),
+                  ]
+                : [
+                    Text(strings.loginHelp, style: detailStyle),
+                    const SizedBox(height: 16),
+                    AutofillGroup(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LabeledField(
+                            key: const ValueKey('login-address'),
+                            label: strings.serverAddress,
+                            controller: _server,
+                            keyboardType: TextInputType.url,
+                            hint: 'https://…',
+                            onChanged: _connecting
+                                ? null
+                                : (text) =>
+                                      widget
+                                              .services
+                                              .settings
+                                              .lastServerAddress =
+                                          text,
+                            textInputAction: TextInputAction.next,
+                            enabled: !_busy,
+                          ),
+                          LabeledField(
+                            key: const ValueKey('login-name'),
+                            label: strings.username,
+                            controller: _name,
+                            textInputAction: TextInputAction.next,
+                            enabled: !_busy,
+                          ),
+                          LabeledField(
+                            key: const ValueKey('login-password'),
+                            label: strings.password,
+                            controller: _password,
+                            obscure: true,
+                            textInputAction: TextInputAction.next,
+                            enabled: !_busy,
+                          ),
+                          LabeledField(
+                            key: const ValueKey('login-device'),
+                            label: strings.deviceName,
+                            controller: _device,
+                            enabled: !_busy,
+                            onSubmitted: (_) => _login(),
+                          ),
+                        ],
+                      ),
                     ),
-                    LabeledField(
-                      key: const ValueKey('login-password'),
-                      label: strings.password,
-                      controller: _password,
-                      obscure: true,
-                      textInputAction: TextInputAction.next,
-                      enabled: !_busy,
-                    ),
-                    LabeledField(
-                      key: const ValueKey('login-device'),
-                      label: strings.deviceName,
-                      controller: _device,
-                      enabled: !_busy,
-                      onSubmitted: (_) => _login(),
+                    Text(strings.deviceNameHelp, style: detailStyle),
+                    if (_connecting)
+                      EinkToggleRow(
+                        title: strings.transferLibrary,
+                        description: _move
+                            ? strings.transferLibraryOn
+                            : strings.transferLibraryOff,
+                        value: _move,
+                        onPressed: () => setState(() => _move = !_move),
+                      ),
+                    const SizedBox(height: 12),
+                    if (_error case final String error) ...[
+                      EinkError(error),
+                      const SizedBox(height: 8),
+                    ],
+                    EinkButton(
+                      _busy ? strings.signingIn : strings.signIn,
+                      primary: true,
+                      minHeight: 52,
+                      onPressed: _login,
+                      alternatives: [strings.signingIn, strings.signIn],
                     ),
                   ],
-                ),
-              ),
-              Text(strings.deviceNameHelp, style: detailStyle),
-              const SizedBox(height: 12),
-              if (_error case final String error) ...[
-                EinkError(error),
-                const SizedBox(height: 8),
-              ],
-              EinkButton(
-                _busy ? strings.signingIn : strings.signIn,
-                primary: true,
-                minHeight: 52,
-                onPressed: _login,
-                alternatives: [strings.signingIn, strings.signIn],
-              ),
-            ],
           ),
         ),
       ),

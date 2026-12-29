@@ -353,6 +353,53 @@ class _ProgressRingPainter extends CustomPainter {
   bool shouldRepaint(_ProgressRingPainter old) => old.progress != progress;
 }
 
+class EinkToggleRow extends StatelessWidget {
+  const EinkToggleRow({
+    super.key,
+    required this.title,
+    this.description,
+    required this.value,
+    required this.onPressed,
+  });
+
+  final String title;
+  final String? description;
+  final bool value;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => EinkRow(
+    title: title,
+    details: [
+      if (description case final String text) Text(text, style: detailStyle),
+    ],
+    toggled: value,
+    onPressed: onPressed,
+    trailing: ExcludeSemantics(
+      child: Container(
+        width: 52,
+        height: 32,
+        padding: const EdgeInsets.all(4),
+        alignment: value
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
+        decoration: BoxDecoration(
+          color: value ? Colors.black : Colors.white,
+          border: Border.all(width: 2),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: value ? Colors.white : Colors.black,
+            shape: BoxShape.circle,
+          ),
+          child: const SizedBox.square(dimension: 20),
+        ),
+      ),
+    ),
+  );
+}
+
 class EinkRow extends StatelessWidget {
   const EinkRow({
     super.key,

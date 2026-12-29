@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../core/api.dart';
+import '../core/downloads.dart';
 import '../core/library.dart';
 import '../core/models.dart';
 import 'library_copy.dart';
@@ -40,6 +41,7 @@ class SqfliteLibrary extends Library {
   final _queueEdits = <void Function(List<int>)>[];
   bool _clearing = false;
   bool _disconnecting = false;
+  bool _replaced = false;
   int _generation = 0;
 
   bool _current(int generation) =>
@@ -229,6 +231,8 @@ class SqfliteLibrary extends Library {
       return _episodes[episodeId];
     }
   }
+
+  Iterable<EpisodeState> get states => _states.values;
 
   QueueState? get queueState => _queue;
 
@@ -505,6 +509,10 @@ class SqfliteLibrary extends Library {
   });
 
   Future<void> _editQueue(void Function(List<int>) edit, {int? revive}) {
+    if (_clearing ||
+        (_replaced && revive != null && !_episodes.containsKey(revive))) {
+      return Future.value();
+    }
     final serverId = _store.meta(MetaKey.serverId);
     final command = _queueCommands
         .then((_) async {
@@ -593,6 +601,15 @@ class SqfliteLibrary extends Library {
     bool notify = true,
   }) async {
     if (_clearing) return;
+    if (_replaced &&
+        states.any(
+          (s) =>
+              !_episodes.containsKey(s.episodeId) &&
+              !_states.containsKey(s.episodeId) &&
+              !(_queue?.episodeIds.contains(s.episodeId) ?? false),
+        )) {
+      return;
+    }
     if (_disconnecting) {
       states = states.where((s) => _episodes.containsKey(s.episodeId)).toList();
       queue = queue?.where(_episodes.containsKey).toList();
@@ -896,6 +913,35 @@ class SqfliteLibrary extends Library {
       _disconnecting = false;
     }
     _changed();
+  }
+
+  Future<void> replace({
+    required Future<LocalSnapshot> Function() install,
+    required void Function() activate,
+    required DownloadService? downloads,
+    required Map<int, int> ids,
+  }) async {
+    await _queueCommands;
+    _generation++;
+    _clearing = true;
+    try {
+      Future<void> commit() async {
+        _loadFrom(await install());
+        playingEpisodeId = null;
+        _replaced = true;
+        activate();
+      }
+
+      if (downloads == null) {
+        await commit();
+      } else {
+        await downloads.replaceLibrary(ids, commit);
+      }
+    } finally {
+      _generation++;
+      _clearing = false;
+    }
+    _notify();
   }
 
   Future<void> clear(String serverId, {bool local = false}) async {

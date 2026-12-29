@@ -174,6 +174,72 @@ abstract class AppLocalizations {
   /// **'Couldn\'t disconnect. Nothing changed. Try again.'**
   String get disconnectFailed;
 
+  /// No description provided for @transferLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the library to the server'**
+  String get transferLibrary;
+
+  /// No description provided for @transferLibraryOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions, episodes and listening history are merged with what the server already has.'**
+  String get transferLibraryOn;
+
+  /// No description provided for @transferLibraryOff.
+  ///
+  /// In en, this message translates to:
+  /// **'The library on this device is replaced by the one on the server.'**
+  String get transferLibraryOff;
+
+  /// No description provided for @replaceLibraryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the library?'**
+  String get replaceLibraryTitle;
+
+  /// No description provided for @replaceLibraryMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscriptions and listening history on this device will be deleted.'**
+  String get replaceLibraryMessage;
+
+  /// No description provided for @replaceLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get replaceLibrary;
+
+  /// No description provided for @transferProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving the library: {done} of {total} podcasts'**
+  String transferProgress(int done, int total);
+
+  /// No description provided for @transferFinishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing…'**
+  String get transferFinishing;
+
+  /// No description provided for @transferFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t move the library. Nothing changed on this device. Try again.'**
+  String get transferFailed;
+
+  /// No description provided for @transferRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'The server refused the podcast {title}. Nothing changed on this device.'**
+  String transferRejected(String title);
+
+  /// No description provided for @transferUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'The server is older and can\'t take over a library. Update it and try again.'**
+  String get transferUnsupported;
+
   /// No description provided for @directoryNoNetwork.
   ///
   /// In en, this message translates to:

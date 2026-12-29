@@ -215,6 +215,37 @@ void main() {
     },
   );
 
+  test('moving IDs preserves a finished file and suppression before queue downloads resume', () async {
+    settings.keepQueueDownloaded = true;
+    library.updateQueue([1, 2]);
+    await waitFor(() => downloads.statusOf(2).status == DownloadStatus.queued);
+    final old = downloader.enqueued.first;
+    final file = await completeDownload(1, old);
+    await downloads.delete(2);
+    await downloads.download(3);
+    final pending = downloader.enqueued.last;
+    final enqueued = downloader.enqueued.length;
+    await downloads.replaceLibrary({1: 11, 2: 12, 3: 13}, () async {
+      library._queued = [11, 12];
+    });
+    library.updateQueue([11, 12]);
+    downloader.emitStatus(old, TaskStatus.complete);
+    await downloads.delete(99);
+    expect(downloads.localFileOf(11), file.path);
+    expect(downloads.episodeIds, [11]);
+    expect(downloader.canceled, contains(pending.taskId));
+    expect(downloader.enqueued, hasLength(enqueued));
+    downloads.dispose();
+    downloads = await open();
+    expect(downloads.localFileOf(11), file.path);
+    expect(downloader.enqueued, hasLength(enqueued));
+    await downloads.replaceLibrary({}, () async {
+      library._queued = [];
+    });
+    expect(await file.exists(), isFalse);
+    expect(downloads.episodeIds, isEmpty);
+  });
+
   test('Linux opens a no-op download service', () async {
     final service = await openDownloads(library: library, settings: settings);
     addTearDown(service.dispose);
@@ -565,6 +596,10 @@ class _Database implements Database {
   Future<List<TaskRecord>> allRecords({String? group}) async => records.values
       .where((record) => group == null || record.group == group)
       .toList();
+
+  @override
+  Future<void> updateRecord(TaskRecord record) async =>
+      records[record.taskId] = record;
 
   @override
   Future<void> deleteRecordWithId(String id) async => records.remove(id);

@@ -37,6 +37,9 @@ Future<void> main() async {
     downloads: downloads,
     player: player,
   );
+  data.sync
+    ..stopPlayer = player.stop
+    ..downloads = downloads;
   await data.sync.start();
   runApp(
     EasyPodcastApp(
