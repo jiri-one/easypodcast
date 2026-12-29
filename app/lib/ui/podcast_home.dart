@@ -50,6 +50,7 @@ enum _Screen {
   server,
   feeds,
   opml,
+  backup,
 }
 
 typedef _Page = ({_Screen screen, int? id});
@@ -1015,6 +1016,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       _Screen.server => strings.server,
       _Screen.feeds => strings.feedStatus,
       _Screen.opml => strings.opml,
+      _Screen.backup => strings.backup,
     };
   }
 
@@ -1086,6 +1088,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     onServer: () => _open(_Screen.server),
     onFeeds: () => _open(_Screen.feeds),
     onOpml: () => _open(_Screen.opml),
+    onBackup: () => _open(_Screen.backup),
   );
 
   Widget _searchBody(BuildContext context) {
@@ -1264,6 +1267,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
           services: services,
           onOpen: (podcast) => _open(_Screen.about, podcast.id),
         );
+      case _Screen.backup:
+        return BackupPage(services: services);
       case _Screen.opml:
         return OpmlPage(services: services);
     }

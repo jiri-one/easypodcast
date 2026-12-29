@@ -149,7 +149,7 @@ class LocalCatalogue {
     if (rows.isEmpty) throw ApiException(404, 'image not found');
   }
 
-  Future<CatalogueRow> _listInfo(Transaction txn, int podcastId) async {
+  static Future<CatalogueRow> _listInfo(Transaction txn, int podcastId) async {
     final rows = await txn.query(
       'local_podcasts',
       columns: ['feed_episode_order', 'episodes_version'],
@@ -160,7 +160,7 @@ class LocalCatalogue {
     return rows.single;
   }
 
-  void _sort(List<CatalogueRow> rows, CatalogueRow info) {
+  static void _sort(List<CatalogueRow> rows, CatalogueRow info) {
     final order =
         jsonDecode(info['feed_episode_order'] as String? ?? '[]') as List;
     final positions = {for (final (index, id) in order.indexed) id: index};
@@ -184,20 +184,26 @@ class LocalCatalogue {
   }
 
   Future<Fetched<List<Episode>>?> episodes(int id, String? ifNoneMatch) =>
-      _db.transaction((txn) async {
-        final info = await _listInfo(txn, id);
-        final etag = '"$id-${info['episodes_version']}"';
-        if (ifNoneMatch == etag) return null;
-        final rows = await txn.rawQuery(
-          '''
+      _db.transaction((txn) => episodeList(txn, id, ifNoneMatch));
+
+  static Future<Fetched<List<Episode>>?> episodeList(
+    Transaction txn,
+    int id,
+    String? ifNoneMatch,
+  ) async {
+    final info = await _listInfo(txn, id);
+    final etag = '"$id-${info['episodes_version']}"';
+    if (ifNoneMatch == etag) return null;
+    final rows = await txn.rawQuery(
+      '''
           SELECT $_episodeColumns, estimated_publication FROM local_episodes
           WHERE podcast_id = ?''',
-          [id],
-        );
-        final sorted = rows.toList();
-        _sort(sorted, info);
-        return Fetched(sorted.map(LocalStore.episodeFromRow).toList(), etag);
-      });
+      [id],
+    );
+    final sorted = rows.toList();
+    _sort(sorted, info);
+    return Fetched(sorted.map(LocalStore.episodeFromRow).toList(), etag);
+  }
 
   Future<List<int>> search(
     int? id,

@@ -240,6 +240,84 @@ abstract class AppLocalizations {
   /// **'The server is older and can\'t take over a library. Update it and try again.'**
   String get transferUnsupported;
 
+  /// No description provided for @backup.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup'**
+  String get backup;
+
+  /// No description provided for @backupHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Without a server the library exists only on this device. The backup holds your subscriptions, episodes and listening history; keep a copy elsewhere. It includes the addresses of private feeds, so don\'t share it.'**
+  String get backupHelp;
+
+  /// No description provided for @backupSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save a backup'**
+  String get backupSave;
+
+  /// No description provided for @backupSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving the backup…'**
+  String get backupSaving;
+
+  /// No description provided for @backupSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup was saved.'**
+  String get backupSaved;
+
+  /// No description provided for @backupSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the backup. Try again.'**
+  String get backupSaveFailed;
+
+  /// No description provided for @backupRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore from a backup'**
+  String get backupRestore;
+
+  /// No description provided for @backupRestoring.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring from the backup…'**
+  String get backupRestoring;
+
+  /// No description provided for @backupRestoreTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore from the backup?'**
+  String get backupRestoreTitle;
+
+  /// No description provided for @backupRestoreMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup from {date}, podcasts: {count}. It replaces everything in the app now, including downloads.'**
+  String backupRestoreMessage(String date, int count);
+
+  /// No description provided for @backupRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'The library was restored from the backup.'**
+  String get backupRestored;
+
+  /// No description provided for @backupInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This isn\'t an EasyPodcast backup, or the file is damaged.'**
+  String get backupInvalid;
+
+  /// No description provided for @backupTooNew.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup comes from a newer version of the app. Update the app and try again.'**
+  String get backupTooNew;
+
   /// No description provided for @directoryNoNetwork.
   ///
   /// In en, this message translates to:

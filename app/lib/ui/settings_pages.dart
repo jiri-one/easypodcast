@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/services.dart';
+import '../core/sync.dart';
 import 'account_pages.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
@@ -23,12 +26,14 @@ class SettingsPage extends StatelessWidget {
     required this.onServer,
     required this.onFeeds,
     required this.onOpml,
+    required this.onBackup,
   });
 
   final PlaybackActions playback;
   final VoidCallback onServer;
   final VoidCallback onFeeds;
   final VoidCallback onOpml;
+  final VoidCallback onBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -164,6 +169,12 @@ class SettingsPage extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onPressed: onOpml,
         ),
+        if (services.sync.isLocal)
+          EinkRow(
+            title: strings.backup,
+            trailing: const Icon(Icons.chevron_right),
+            onPressed: onBackup,
+          ),
         EinkRow(title: strings.version(version)),
       ],
     );
@@ -799,6 +810,94 @@ class _OpmlPageState extends State<OpmlPage> {
             );
           },
         ),
+      ],
+    );
+  }
+}
+
+class BackupPage extends StatefulWidget {
+  const BackupPage({super.key, required this.services});
+
+  final AppServices services;
+
+  @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  bool? _restoring;
+  String? _error;
+  String? _message;
+
+  Future<void> _run({required bool restore}) async {
+    if (_restoring != null) return;
+    final strings = context.strings;
+    final sync = widget.services.sync;
+    setState(() {
+      _restoring = restore;
+      _message = _error = null;
+    });
+    try {
+      if (restore) {
+        final file = await FilePicker.pickFile();
+        if (file == null || !mounted) return;
+        final bytes = await file.readAsBytes();
+        final restored = await sync.restoreBackup(bytes, (time, count) async {
+          if (!mounted) return false;
+          final date = DateFormat.yMMMd(strings.localeName)
+              .format(time.toLocal());
+          return confirmAction(
+            context,
+            title: strings.backupRestoreTitle,
+            message: strings.backupRestoreMessage(date, count),
+            action: strings.backupRestore,
+          );
+        });
+        if (restored) _message = strings.backupRestored;
+      } else {
+        final date = DateTime.now().toIso8601String().substring(0, 10);
+        final bytes = await sync.saveBackup();
+        if (!mounted) return;
+        final saved = await FilePicker.saveFile(
+          fileName: 'EasyPodcast-$date.json.gz',
+          bytes: bytes,
+        );
+        if (saved != null) _message = strings.backupSaved;
+      }
+    } on BackupTooNew {
+      _error = strings.backupTooNew;
+    } on FormatException {
+      _error = restore ? strings.backupInvalid : strings.backupSaveFailed;
+    } on Object {
+      _error = restore ? strings.actionFailed : strings.backupSaveFailed;
+    } finally {
+      if (mounted) setState(() => _restoring = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = context.strings;
+    return PageList(
+      inset: true,
+      children: [
+        Text(strings.backupHelp, style: detailStyle),
+        const SizedBox(height: 16),
+        EinkButton(
+          _restoring == false ? strings.backupSaving : strings.backupSave,
+          onPressed: _restoring == null ? () => _run(restore: false) : null,
+          alternatives: [strings.backupSave, strings.backupSaving],
+          primary: true,
+        ),
+        const SizedBox(height: 12),
+        EinkButton(
+          _restoring == true ? strings.backupRestoring : strings.backupRestore,
+          onPressed: _restoring == null ? () => _run(restore: true) : null,
+          alternatives: [strings.backupRestore, strings.backupRestoring],
+        ),
+        const SizedBox(height: 12),
+        if (_error case final text?) EinkError(text),
+        if (_message case final text?) Text(text, style: buttonLabelStyle),
       ],
     );
   }

@@ -32,6 +32,12 @@ class TransferFailed implements Exception {
   final String? title;
 }
 
+class BackupTooNew implements Exception {
+  const BackupTooNew();
+}
+
+typedef ConfirmRestore = Future<bool> Function(DateTime created, int podcasts);
+
 enum SyncPhase { loggedOut, idle, offline, error }
 
 class SyncStatus {
@@ -72,6 +78,10 @@ abstract class SyncService {
   bool get isLoggedIn;
 
   Future<void> useWithoutServer();
+
+  Future<Uint8List> saveBackup();
+
+  Future<bool> restoreBackup(Uint8List bytes, ConfirmRestore confirm);
 
   Future<void> login({
     required String serverUrl,

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/data/default_sync_service.dart';
@@ -130,6 +132,35 @@ void main() {
       },
     );
   }
+
+  test('archived episodes in the middle keep their place and do not count in feed order', () async {
+    await store.db.update('episodes', {
+      'removed_from_feed': 1,
+    }, where: 'id = 3');
+    api.online = false;
+    await sync.useWithoutServer();
+    expect((await sync.api.episodes(1))!.value.map((e) => e.id), [
+      1,
+      2,
+      3,
+      4,
+      5,
+    ]);
+    final text = utf8.decode(gzip.decode(await sync.saveBackup()));
+    final doc = jsonDecode(const LineSplitter().convert(text)[1])['podcast'];
+    final items = doc['episodes'] as List;
+    expect(items.map((e) => e['id']), [1, 2, 4, 3, 5]);
+    expect(items.map((e) => e['feed_order']), [0, 1, 2, null, null]);
+  });
+
+  test('a replacement server cannot overwrite the copy being kept', () async {
+    api.server.serverId = 'different';
+    api.server.addPodcast(1, 'Different');
+    await sync.useWithoutServer();
+    expect(library.podcast(1)!.title, 'Studio');
+    expect((await store.load()).episodes, hasLength(5));
+    expect(api.syncCalls, isNot(contains('podcasts')));
+  });
 
   test('sends and pulls before revoking the active token', () async {
     api.server.addPodcast(1, 'Studio');

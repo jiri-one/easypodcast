@@ -98,6 +98,50 @@ class AppLocalizationsEn extends AppLocalizations {
       'The server is older and can\'t take over a library. Update it and try again.';
 
   @override
+  String get backup => 'Backup';
+
+  @override
+  String get backupHelp =>
+      'Without a server the library exists only on this device. The backup holds your subscriptions, episodes and listening history; keep a copy elsewhere. It includes the addresses of private feeds, so don\'t share it.';
+
+  @override
+  String get backupSave => 'Save a backup';
+
+  @override
+  String get backupSaving => 'Saving the backup…';
+
+  @override
+  String get backupSaved => 'The backup was saved.';
+
+  @override
+  String get backupSaveFailed => 'Couldn\'t save the backup. Try again.';
+
+  @override
+  String get backupRestore => 'Restore from a backup';
+
+  @override
+  String get backupRestoring => 'Restoring from the backup…';
+
+  @override
+  String get backupRestoreTitle => 'Restore from the backup?';
+
+  @override
+  String backupRestoreMessage(String date, int count) {
+    return 'Backup from $date, podcasts: $count. It replaces everything in the app now, including downloads.';
+  }
+
+  @override
+  String get backupRestored => 'The library was restored from the backup.';
+
+  @override
+  String get backupInvalid =>
+      'This isn\'t an EasyPodcast backup, or the file is damaged.';
+
+  @override
+  String get backupTooNew =>
+      'The backup comes from a newer version of the app. Update the app and try again.';
+
+  @override
   String get directoryNoNetwork =>
       'Search works only with an internet connection.';
 

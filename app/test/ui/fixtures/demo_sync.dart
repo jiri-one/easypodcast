@@ -27,6 +27,13 @@ class DemoSyncService extends SyncService {
     _setIdle();
   }
 
+  @override
+  Future<Uint8List> saveBackup() async => Uint8List(0);
+
+  @override
+  Future<bool> restoreBackup(Uint8List bytes, ConfirmRestore confirm) =>
+      confirm(DateTime.utc(2026, 12, 1), _library.podcasts.length);
+
   final DemoLibrary _library;
   @override
   String serverUrl;

@@ -98,6 +98,50 @@ class AppLocalizationsCs extends AppLocalizations {
       'Server je starší a knihovnu převzít neumí. Aktualizuj ho a zkus to znovu.';
 
   @override
+  String get backup => 'Záloha';
+
+  @override
+  String get backupHelp =>
+      'Bez serveru je knihovna jen v tomto zařízení. Záloha obsahuje odběry, díly i historii poslechu; ulož si ji i jinam. Jsou v ní i adresy soukromých feedů, tak ji nesdílej.';
+
+  @override
+  String get backupSave => 'Uložit zálohu';
+
+  @override
+  String get backupSaving => 'Ukládám zálohu…';
+
+  @override
+  String get backupSaved => 'Záloha je uložená.';
+
+  @override
+  String get backupSaveFailed => 'Zálohu se nepodařilo uložit. Zkus to znovu.';
+
+  @override
+  String get backupRestore => 'Obnovit ze zálohy';
+
+  @override
+  String get backupRestoring => 'Obnovuji ze zálohy…';
+
+  @override
+  String get backupRestoreTitle => 'Obnovit ze zálohy?';
+
+  @override
+  String backupRestoreMessage(String date, int count) {
+    return 'Záloha z $date, podcasty: $count. Nahradí všechno, co je teď v aplikaci, i stažené díly.';
+  }
+
+  @override
+  String get backupRestored => 'Knihovna je obnovená ze zálohy.';
+
+  @override
+  String get backupInvalid =>
+      'Tohle není záloha EasyPodcastu, nebo je soubor poškozený.';
+
+  @override
+  String get backupTooNew =>
+      'Záloha je z novější verze aplikace. Aktualizuj aplikaci a zkus to znovu.';
+
+  @override
   String get directoryNoNetwork => 'Hledat jde jen s připojením k internetu.';
 
   @override

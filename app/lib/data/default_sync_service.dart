@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/sync.dart';
 import 'http_api_client.dart';
+import 'library_backup.dart';
 import 'library_transfer.dart';
 import 'local_api_client.dart';
 import 'local_store.dart';
@@ -244,32 +245,14 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       );
       transfer.check();
       _api.transferAbort = transfer.abort;
-      final move = ServerTransfer(_store, _api, transfer);
-      await move.sendChanges();
-      for (var attempt = 0; attempt < 3; attempt++) {
-        await move.sendChanges();
-        await move.fetchCopy();
-        if (!transfer.finishing) {
-          transfer.finishing = true;
-          transfer.onProgress?.call(0, 0);
-          await stopPlayer?.call();
-        }
-        try {
-          await _replaceLocal(
-            ids: move.ids,
-            install: () => move.install(_library, result, deviceName),
-            activate: () => _local = null,
-          );
-          return;
-        } on CatalogueChanged {
-          continue;
-        }
-      }
-      throw const TransferFailed();
-    } on Object catch (error) {
-      if (transfer.abort.isCompleted) throw const TransferCancelled();
-      if (login == null || error is TransferFailed) rethrow;
-      throw const TransferFailed();
+      await _moveLibrary(transfer, result, deviceName).onError((
+        Object error,
+        StackTrace stack,
+      ) {
+        if (transfer.abort.isCompleted) throw const TransferCancelled();
+        if (error is TransferFailed) Error.throwWithStackTrace(error, stack);
+        throw const TransferFailed();
+      });
     } finally {
       _api.transferAbort = null;
       if (identical(local, _local) && login != null) {
@@ -278,6 +261,70 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         _api.serverUrl = previous;
       }
       _moving = false;
+    }
+  }
+
+  Future<void> _moveLibrary(
+    LibraryTransfer transfer,
+    LoginResult result,
+    String deviceName,
+  ) async {
+    final move = ServerTransfer(_store, _api, transfer);
+    await move.sendChanges();
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await move.sendChanges();
+      await move.fetchCopy();
+      if (!transfer.finishing) {
+        transfer.finishing = true;
+        transfer.onProgress?.call(0, 0);
+        await stopPlayer?.call();
+      }
+      try {
+        await _replaceLocal(
+          ids: move.ids,
+          install: () => move.install(_library, result, deviceName),
+          activate: () => _local = null,
+        );
+        return;
+      } on CatalogueChanged {
+        continue;
+      }
+    }
+    throw const TransferFailed();
+  }
+
+  @override
+  Future<Uint8List> saveBackup() {
+    if (!isLocal || _moving) throw StateError('No local library');
+    return writeBackup(
+      _store,
+      _clock(),
+      _library.states.toList(),
+      _library.queueState,
+    );
+  }
+
+  @override
+  Future<bool> restoreBackup(Uint8List bytes, ConfirmRestore confirm) async {
+    final local = _local;
+    if (local == null || _moving) throw StateError('No local library');
+    final info = await checkBackup(bytes);
+    if (!await confirm(info.created, info.count)) return false;
+    if (!identical(local, _local) || _moving) {
+      throw StateError('Library changed');
+    }
+    _moving = true;
+    try {
+      await stopPlayer?.call();
+      await _replaceLocal(
+        ids: const {},
+        install: () => restoreLibrary(_store, _libraryId(), bytes, info),
+        activate: () => _local = _newLocalClient(),
+      );
+      return true;
+    } finally {
+      _moving = false;
+      if (_started && !identical(local, _local)) unawaited(_refreshDue());
     }
   }
 
@@ -800,7 +847,9 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     if (loginUrl == null && !_inSession(session)) return false;
     final previous = _store.meta(MetaKey.serverId);
     if (previous == serverId) return true;
-    if (_disconnecting && previous != null) return false;
+    if (_disconnecting && previous != null) {
+      throw ApiException(409, 'server changed');
+    }
     final previousUrl = _store.meta(MetaKey.serverUrl);
     final urlChanged =
         loginUrl != null && previousUrl != null && loginUrl != previousUrl;
