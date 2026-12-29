@@ -340,6 +340,8 @@ GUID, estimated publication and archive status avoids rewriting an unchanged row
 The device supplies its country to Apple when available and uses Youradio only for Czech language
 or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only
 download setting. OPML import runs four subscriptions at a time without a deadline for the whole file.
+Local catalogue searches use the first 900 distinct normalized words to stay within SQLite's
+parameter limit. Global searches exclude title-only matches before taking the newest 100.
 
 #### Disconnecting
 

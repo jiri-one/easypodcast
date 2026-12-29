@@ -285,6 +285,27 @@ void main() {
     expect(await api.searchPodcast(p.id, query), hasLength(200));
   });
 
+  test('local searches use the first 900 distinct normalized words', () async {
+    final words = List.generate(
+      900,
+      (i) => 'word${i.toString().padLeft(3, '0')}',
+    );
+    final query = words.join(' ');
+    handle = (r) => send(
+      r,
+      feed(
+        '<item><title>News</title><description>$query</description><enclosure url="/a"/></item>',
+      ),
+    );
+    final p = await api.subscribe(base);
+    final id = (await api.episodes(p.id))!.value.single.id;
+    final missing = "WÓRD000 ${words.take(899).join(' ')} missing";
+    expect(await api.searchPodcast(p.id, missing), isEmpty);
+    expect(await api.searchAll(missing), isEmpty);
+    expect(await api.searchPodcast(p.id, '$query missing'), [id]);
+    expect(await api.searchAll('$query missing'), [id]);
+  });
+
   test('directory country, Czech fallback, aliases and errors', () async {
     final seen = <String>[];
     handle = (r) {

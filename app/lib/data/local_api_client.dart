@@ -163,7 +163,7 @@ class LocalApiClient implements ApiClient {
     if (words.join(' ').runes.length < 2 || query.contains('\x00')) {
       throw ApiException(400, 'invalid query');
     }
-    return _catalogue.search(id, words.toSet().toList(), played);
+    return _catalogue.search(id, words.toSet().take(900).toList(), played);
   }
 
   @override

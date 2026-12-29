@@ -207,37 +207,24 @@ class LocalCatalogue {
     final scope = id == null
         ? 'e.podcast_id IN (SELECT id FROM local_podcasts WHERE subscribed = 1)'
         : 'e.podcast_id = ?';
-    final found = <int, CatalogueRow>{};
-    final inDescription = <int>{};
-    for (var i = 0; i < words.length; i += 900) {
-      final part = words.sublist(i, min(words.length, i + 900));
-      final terms = List.filled(part.length, '(?)').join(',');
-      final rows = await txn.rawQuery(
-        '''
-            WITH terms(word) AS (VALUES $terms)
-            SELECT e.id, e.published_at, e.estimated_publication,
-              EXISTS (SELECT 1 FROM terms WHERE instr(e.search_title, word) = 0) AS in_description
-            FROM local_episodes e LEFT JOIN episode_states s ON s.episode_id = e.id
-            WHERE $scope $filter AND NOT EXISTS (SELECT 1 FROM terms
-              WHERE instr(e.search_title, word) = 0 AND instr(e.search_description, word) = 0)
-            ORDER BY e.published_at DESC, e.id DESC''',
-        [...part, ?id],
-      );
-      final matches = {for (final row in rows) row['id'] as int: row};
-      if (i == 0) {
-        found.addAll(matches);
-      } else {
-        found.removeWhere((key, _) => !matches.containsKey(key));
-      }
-      inDescription.addAll(
-        matches.keys.where((key) => matches[key]!['in_description'] == 1),
-      );
-      if (found.isEmpty) break;
-    }
-    if (info == null) {
-      return found.keys.where(inDescription.contains).take(100).toList();
-    }
-    final sorted = found.values.toList();
+    final global = id == null
+        ? '''
+          AND EXISTS (SELECT 1 FROM terms WHERE instr(e.search_title, word) = 0)
+          ORDER BY e.published_at DESC, e.id DESC LIMIT 100'''
+        : '';
+    final terms = List.filled(words.length, '(?)').join(',');
+    final rows = await txn.rawQuery(
+      '''
+      WITH terms(word) AS (VALUES $terms)
+      SELECT e.id, e.published_at, e.estimated_publication
+      FROM local_episodes e LEFT JOIN episode_states s ON s.episode_id = e.id
+      WHERE $scope $filter AND NOT EXISTS (SELECT 1 FROM terms
+        WHERE instr(e.search_title, word) = 0 AND instr(e.search_description, word) = 0)
+      $global''',
+      [...words, ?id],
+    );
+    if (info == null) return [for (final row in rows) row['id'] as int];
+    final sorted = rows.toList();
     _sort(sorted, info);
     return sorted.take(200).map((row) => row['id'] as int).toList();
   });
