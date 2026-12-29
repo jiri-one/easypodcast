@@ -1,6 +1,6 @@
 # EasyPodcast app
 
-Flutter client for Android and Linux, built for e-ink screens. See the [root README](../README.md) for the feature list and full self-hosting guide.
+Flutter client for Android and Linux, built for e-ink screens. Use it without a server to keep your library on this device, or connect to your own server for cross-device sync. See the [root README](../README.md) for the feature list and full self-hosting guide.
 
 ## Requirements
 
@@ -9,8 +9,7 @@ Flutter client for Android and Linux, built for e-ink screens. See the [root REA
 - For **Android**, install the Android SDK and NDK, JDK 17, and GNU `patch` (Gradle applies `android/audio_service.patch` during the build)
 - For **Linux**, install `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libmpv-dev`
 
-The hook builds `../server/applib` for each target and bundles `libeasypodcast.so`. Only the tests
-call the library so far. The app still reads feeds through the server.
+The hook builds `../server/applib` for each target and bundles `libeasypodcast.so`. The app uses this library to read feeds when running without a server.
 
 ## Build
 
@@ -57,7 +56,7 @@ Output: a relocatable bundle in `build/linux/x64/release/bundle/` (or `arm64` on
 dart build cli -t bin/easypodcast_mcp.dart
 ```
 
-On Linux x86-64, use `build/cli/linux_x64/bundle/bin/easypodcast_mcp`. See the [root README](../README.md#mcp-server) for registration.
+The MCP tools require a server sign-in. On Linux x86-64, use `build/cli/linux_x64/bundle/bin/easypodcast_mcp`. See the [root README](../README.md#mcp-server) for registration.
 
 ## Tests
 

@@ -83,7 +83,9 @@ Derived values, the same everywhere:
 
 ## Synchronisation rules
 
-1. The server owns podcasts and episodes; ids come from the server. The client never parses feeds.
+1. In server mode the server owns podcasts and episodes, assigns their IDs and reads the feeds.
+   Without a server, the app owns the catalogue and uses the same Go feed code on the device.
+   The remaining synchronisation rules describe operation with a server.
 2. Every change made on a device produces a complete EpisodeState (or a complete Queue) whose
    `updated_at` is the moment the change happened on that device (listening sample, pause, seek,
    end, dismiss, mark). A pending change keeps its time when it is sent again. A state adopted from
@@ -287,11 +289,47 @@ gets 413.
   the owners' folders. The UI depends only on `core/`.
 - Texts in Czech and English via `flutter gen-l10n` (`app/lib/l10n/app_cs.arb`, `app_en.arb`).
 
+### Running without a server
+
+The first screen offers a device-only library or a server sign-in. A known server address opens
+sign-in directly, with Back to the choice. `DefaultSyncService.api` selects `LocalApiClient` when
+`meta.local_mode` is `1`, otherwise `HttpApiClient`. Both `AppServices` and `SqfliteLibrary` use the
+active client. Starting a device-only library clears the old copy and pending changes and stores
+the mode and a new random UUID in `meta.server_id` in one transaction. Each catalogue write checks
+the UUID in its transaction so a late reply cannot change another library.
+
+SQLite schema 6 adds `local_podcasts` (including validators, refresh schedule, feed order and
+episode-list version), `local_feed_aliases`, `local_episodes` (including descriptions and normalized
+search text) and `local_ambiguous_guids`. Podcast and episode IDs use AUTOINCREMENT above 2^40.
+The library keeps its usual copy of the lists. The only listening state and queue are in
+`episode_states` and `queue`. A push acknowledges the records sent, a state pull reports no change,
+and an episode state lookup returns null. Live waiting is disabled and a wait request raises
+`StateWaitUnsupported`.
+
+The app checks for due feeds on startup, return to the foreground, a usable Android network and
+every 15 minutes while in the foreground or playing. It skips automatic passes without an Android
+network. There is no background job. Up to three feeds run at once. The library pulls once at the
+end of a changed pass. A manual pass reports progress separately and single-feed refreshes can run
+at once. Concurrent requests for one podcast share an attempt. On exit the app cancels native
+requests and starts no more.
+
+Each attempt commits the next failure count and backoff before making the request. Success schedules
+another fetch in one hour with ±10% jitter. Failures double the delay with up to 10% subtracted,
+capped at 24 hours. Connection errors restore the previous count and retry in a minute. A next
+refresh more than 24 hours ahead counts as due after a clock change. A successful response updates
+the catalogue in one transaction using bounded batches. Each episode carries the first eight bytes
+of SHA-256 over its JSON fields as 16 hex digits. Matching this fingerprint, resolved GUID, estimated
+publication and archive status avoids rewriting an unchanged row.
+
+The device supplies its country to Apple when available and uses Youradio only for Czech language
+or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only
+download setting. OPML import runs four subscriptions at a time without a deadline for the whole file.
+
 ### Native feed library
 
-The app still reads feeds only through the server. Its build hook compiles `server/applib` with
-Go 1.27 and cgo for the target ABI and bundles `libeasypodcast.so`. The library and Go runtime
-load on the first native call. Only tests call `FeedLibrary` in `app/lib/data/feed_library.dart`.
+The build hook compiles `server/applib` with Go 1.27 and cgo for the target ABI and bundles
+`libeasypodcast.so`. The library and Go runtime load on the first native call through
+`FeedLibrary` in `app/lib/data/feed_library.dart`.
 
 The methods are `normalize_url`, `fetch`, `match`, `normalize_texts`, `search_directory`,
 `parse_opml`, `export_opml` and `thumbnail`. Each runs in `Isolate.run`, including UTF-8 JSON
@@ -310,9 +348,10 @@ Android ABIs.
 - The Dart stdio entry point builds with `dart build cli -t bin/easypodcast_mcp.dart`. It reuses
   the Flutter-free `core/api.dart`, `core/models.dart`, `data/http_api_client.dart`, and
   `ui/podcast_search.dart`.
-- It reads the Linux app's saved server URL and token from `meta` through a short-lived,
-  read-only SQLite connection. A 401 clears the cached session. The next tool call reads the
-  desktop database again.
+- Before each call it reads the Linux app's mode and saved sign-in from `meta` through a
+  short-lived, read-only SQLite connection. A 401 or changed sign-in clears the cached session.
+  Without a server the tools return `account` with “EasyPodcast on this computer runs without a
+  server. These tools need one.” They never access the local catalogue, listening state or queue.
 - It computes In progress, Queue, New episodes, and title matches from API v1. Its in-memory
   cache uses ETags and episode-list versions, and clears on a server identity change.
 - It sends all library edits through the existing HTTP API. The private SQLite journal records
@@ -325,14 +364,16 @@ Android ABIs.
 
 - `models.dart`: `Podcast`, `Episode`, `EpisodeState`, `QueueState`, `EpisodeStatus`, with
   `fromJson`/`toJson` matching the API.
-- `api.dart`: `ApiClient`, one method per endpoint, throwing `ApiException` (with the HTTP status)
-  or `OfflineException`.
+- `api.dart`: `ApiClient`, implemented by `HttpApiClient` and `LocalApiClient`, with one method per
+  endpoint, throwing `ApiException` (with the HTTP status) or `OfflineException`. Local mode has no
+  login, logout or feed address change.
 - `library.dart`: `Library extends ChangeNotifier`, the local view of everything: podcasts, episodes
   of a podcast, in progress, queue, new episodes, downloaded episodes, and the commands
   (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, mark unplayed, enqueue,
   dequeue, move in queue). Commands change the local database at once and schedule a send.
-- `sync.dart`: `SyncService` (start, stop, `syncNow()`, `freshStateBeforePlay(episodeId)`,
-  `ValueListenable<SyncStatus>` for the UI).
+- `sync.dart`: `SyncService` exposes the active `api`, `isLocal`, `useWithoutServer()`, start, stop,
+  `syncNow()`, `freshStateBeforePlay(episodeId)` and `ValueListenable<SyncStatus>` for the UI.
+  `isLoggedIn` means a library is active in either mode.
 - `player.dart`: `PlayerController extends ChangeNotifier` (current episode, playing, position,
   duration, speed, sleep timer; `play(episodeId)`, `pause()`, `seekBy`, `seekTo`, `setSpeed`,
   `setSleepTimer`).
@@ -355,11 +396,11 @@ final player = await openPlayer(                            // lib/player/player
     library: data.library, sync: data.sync, downloads: downloads, settings: settings);
 await data.sync.start();
 runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.dart (WP-U)
-    settings: settings, api: data.api, library: data.library, sync: data.sync,
+    settings: settings, library: data.library, sync: data.sync,
     player: player, downloads: downloads)));
 ```
 
-- WP-D: `class DataLayer { final ApiClient api; final Library library; final SyncService sync; }`
+- WP-D: `class DataLayer { ApiClient get api => sync.api; final Library library; final SyncService sync; }`
   and `Future<DataLayer> openDataLayer(Settings settings)`. The local database also holds the
   device token, so on Linux `openDataLayer` tries to remove group and other access to its folder
   (`chmod 700`) and starts anyway when that fails.

@@ -1,6 +1,6 @@
 # EasyPodcast
 
-EasyPodcast is a self-hosted podcast system for one listener: a small Go server and a Flutter app for Android and Linux. Episodes stream straight from the publisher (or download directly to Android for offline listening). The server keeps subscriptions, episode lists, listening positions, played and dismissed states, and the queue in PostgreSQL so phones and desktop stay in sync.
+EasyPodcast is a podcast app for Android and Linux. Choose **Use without a server** to fetch feeds directly and keep subscriptions, the queue and listening history on this device. Choose **Connect to a server** to share them across devices through your own Go server and PostgreSQL database. Episodes stream straight from the publisher or download directly to Android for offline listening.
 
 The interface is built for e-ink screens: black and white, no animations or touch ripples, large text, and outlines instead of shadows. It is available in English and Czech.
 
@@ -21,7 +21,7 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 
 ### Android app
 
-- **E-ink first UI**: black-and-white theme with no animations, large touch targets, sparse progress updates on the mini player, and grayscale cached covers. Lists that mix podcasts show each episode's podcast cover, so it is clear at a glance where an episode comes from. A podcast's own episode list shows each episode's image as a small thumbnail from the server, or the podcast's cover when the episode has none or it fails to load; when no episode of the podcast has its own image, or all of them share one, the list has no images. The player and the episode detail show the episode's full image, which loads only when one of them or a download needs it.
+- **E-ink first UI**: black-and-white theme with no animations, large touch targets, sparse progress updates on the mini player, and grayscale cached covers. Lists that mix podcasts show each episode's podcast cover, so it is clear at a glance where an episode comes from. A podcast's own episode list shows each episode's image as a small thumbnail, or the podcast's cover when the episode has none or it fails to load. When no episode of the podcast has its own image, or all of them share one, the list has no images. The player and the episode detail show the episode's full image, which loads only when one of them or a download needs it.
 - **Library views**:
   - **In progress**: unfinished episodes with a saved position of at least 10 seconds, most recently listened first, with remaining time.
   - **Queue**: manually ordered list with long-press drag reordering and menu actions (move up, move down, move to top); played and dismissed episodes are hidden automatically, and auto-advance to the next queued episode can be toggled in Settings.
@@ -29,11 +29,11 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
   - **Podcasts**: sorted by played count or alphabetically, with feed status, adding by directory search or feed URL, and unsubscribe/resubscribe. Hold a podcast row (right-click on PC) for the same Unsubscribe and Show in New episodes options as on its About page.
   - **Downloads**: offline files and total storage used.
 - **Episode actions**: mark played or unplayed, dismiss (hides from active lists and deletes downloads without counting as played), bulk "Dismiss older too" for older episodes labelled new or unplayed that are not queued, and plain-text episode descriptions with clickable links.
-- **Search**: search inside a podcast or across all subscribed podcasts. Titles match offline at once and description matches from the server follow under their own heading, ignoring case and diacritics. Filter episodes with All, Played, or Unplayed. Unplayed includes in-progress and dismissed episodes, and podcast search can filter its list without a query. Global search explains what it covers, reports when descriptions couldn't be searched, and passes its text to the search for new podcasts.
+- **Search**: search inside a podcast or across all subscribed podcasts. Titles match offline at once and description matches follow under their own heading, ignoring case and diacritics. Filter episodes with All, Played, or Unplayed. Unplayed includes in-progress and dismissed episodes, and podcast search can filter its list without a query. Global search explains what it covers, reports when descriptions couldn't be searched, and passes its text to the search for new podcasts.
 - **Offline downloads**: manual per-episode downloads plus Settings options for Wi-Fi-only downloads, automatic deletion after playback (dismissed episodes are always deleted), and keeping the first two queued episodes downloaded on Wi-Fi. A finished download stays when only the query or fragment of its address changes, such as an access token; any other address change deletes it.
 - **Player**: configurable skip back (10, 15, or 30 s) and skip forward (15, 30, or 60 s). Quick skip presses add up while the player buffers. Playback speed (0.8×–2.0×) and sleep timer (15, 30, 45, or 60 min, or end of episode) are hidden by default and enabled with one switch in Settings. Episodes are marked played only when playback reaches the actual end.
-- **Offline cache and handoff**: local SQLite store caches the library and pending changes, checks the server for a newer position before starting playback or resuming after a pause longer than 30 s, and sends pending updates on pause, seek, completion, queue edits, periodically while playing, and on network recovery.
-- **Live changes**: while the app is open, queue and episode changes made on other devices show within about a second; the remaining time of an episode playing elsewhere updates about a minute after it stops, so lists don't redraw every 30 s. A per-device switch in Settings, on by default.
+- **Offline cache and handoff**: the app keeps the library in SQLite. With a server, it caches pending changes, checks the server for a newer position before starting playback or resuming after a pause longer than 30 s, and sends pending updates on pause, seek, completion, queue edits, periodically while playing, and on network recovery.
+- **Live changes**: with a server and the app open, queue and episode changes made on other devices show within about a second. The remaining time of an episode playing elsewhere updates about a minute after it stops, so lists don't redraw every 30 s. A per-device switch in Settings, on by default.
 - **Audio, system, and car integration**: pauses and automatically resumes for notification sounds and navigation prompts instead of ducking speech; pauses and saves position when headphones unplug or another app takes audio focus; provides media notification and lock screen controls (without a seek bar to avoid accidental touches), Bluetooth headset buttons (play/pause, next/previous mapped to skip forward/back), and Android Auto (browse In progress, Queue, Downloads, and Podcasts, with covers from the phone's cover cache (the podcast's cover in In progress, Queue, and Downloads; inside a podcast, the episode's own image when the phone has it, otherwise the podcast's cover), a progress bar on started episodes, and podcasts as a cover grid; unlike on the phone, a podcast shows only episodes that are neither played nor dismissed, at most the newest 100, under an Unplayed heading; no Stop button in the car or in the phone's notification while connected to the car, where it would end the session; voice search by podcast title; works with the app closed).
 - **OPML**: import and export subscriptions via the clipboard in Settings.
 
@@ -249,7 +249,7 @@ The relocatable bundle is written to `app/build/linux/x64/release/bundle/` (or `
 
 #### Sign in
 
-Open the app on each device and enter:
+For cross-device sync, choose **Connect to a server** on each device and enter the following details.
 
 - **Server address**: `https://podcasts.example.com`
 - **Username**: `listener` (the name you passed to `user set-password`)
@@ -258,7 +258,7 @@ Open the app on each device and enter:
 
 ## MCP server
 
-The local stdio server uses the sign-in saved by the Linux desktop app. Run it as the same user as EasyPodcast. It reads the desktop database in `~/.local/share/one.jiri.easypodcast`, or under an absolute `$XDG_DATA_HOME`, and sends changes through the EasyPodcast server API. Its private journal is stored in the desktop data folder at `mcp/journal.sqlite`.
+The local stdio server requires a server sign-in saved by the Linux desktop app. Run it as the same user as EasyPodcast. It reads the desktop database in `~/.local/share/one.jiri.easypodcast`, or under an absolute `$XDG_DATA_HOME`, and sends changes through the EasyPodcast server API. Its private journal is stored in the desktop data folder at `mcp/journal.sqlite`.
 
 ```sh
 cd app && dart build cli -t bin/easypodcast_mcp.dart
