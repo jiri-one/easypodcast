@@ -6,7 +6,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactorySqflitePlugin;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../core/api.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
 import '../core/sync.dart';
@@ -16,13 +15,7 @@ import 'local_api_client.dart';
 import 'local_store.dart';
 import 'sqflite_library.dart';
 
-class DataLayer {
-  const DataLayer({required this.library, required this.sync});
-
-  final Library library;
-  final SyncService sync;
-  ApiClient get api => sync.api;
-}
+typedef DataLayer = ({Library library, SyncService sync});
 
 Future<DataLayer> openDataLayer(Settings settings) async {
   final DatabaseFactory factory;
@@ -63,7 +56,7 @@ Future<DataLayer> openDataLayer(Settings settings) async {
         : null,
   );
   api.onUnauthorized = sync.handleUnauthorized;
-  return DataLayer(library: library, sync: sync);
+  return (library: library, sync: sync);
 }
 
 /// Other local users must not read the device token in the database.

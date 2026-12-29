@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
-import 'package:easypodcast/core/services.dart';
 import 'package:easypodcast/ui/account_pages.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
@@ -855,14 +854,11 @@ Future<(UiHarness, _SearchApi)> _openHarness(
     size: size ?? (desktopFont == null ? const Size(360, 720) : dasungSize),
     textScale: textScale,
     desktopFont: desktopFont,
-    configure: (demo) => AppServices(
-      settings: demo.settings,
-      library: demo.library,
-      sync: (demo.sync as DemoSyncService)
-        ..api = api = _SearchApi(demo.library as DemoLibrary),
-      player: demo.player,
-      downloads: demo.downloads,
-    ),
+    configure: (demo) {
+      api = _SearchApi(demo.library as DemoLibrary);
+      (demo.sync as DemoSyncService).api = api;
+      return demo;
+    },
   );
   return (app, api);
 }

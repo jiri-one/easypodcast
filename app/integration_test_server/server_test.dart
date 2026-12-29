@@ -578,9 +578,9 @@ void main() {
       final podcast = await a.data.library.subscribe(fixture(name));
       if (resetQueue) {
         deviceTime = nextQueueTime(
-          (await a.data.api.fetchState())!.value.queue,
+          (await a.sync.api.fetchState())!.value.queue,
         );
-        await a.data.api.pushState(
+        await a.sync.api.pushState(
           queue: QueueState(episodeIds: [], updatedAt: deviceTime),
         );
         await a.sync.syncNow();
@@ -617,7 +617,7 @@ void main() {
         advance();
         const measured = Duration(milliseconds: 264321);
         await a.pauseAt(id, 93000, duration: measured);
-        final remote = (await a.data.api.episodeState(id))!;
+        final remote = (await a.sync.api.episodeState(id))!;
         expect(remote.positionMs, 93000);
         expect(remote.durationMs, measured.inMilliseconds);
         expect(b.data.library.stateOf(id).positionMs, 65000);
@@ -648,11 +648,11 @@ void main() {
         final offline = b.data.library.stateOf(id);
         expect(b.sync.status.value.phase, SyncPhase.offline);
         expect(b.sync.status.value.pending, 1);
-        expect(await a.data.api.episodeState(id), isNull);
+        expect(await a.sync.api.episodeState(id), isNull);
 
         advance();
         await a.pauseAt(id, 99000);
-        final aState = (await a.data.api.episodeState(id))!;
+        final aState = (await a.sync.api.episodeState(id))!;
         expect(aState.updatedAt.isAfter(offline.updatedAt), isTrue);
         expect(aState.positionMs, 99000);
 
@@ -679,7 +679,7 @@ void main() {
         expect(check.request.headers['if-none-match'], isNotEmpty);
         check.expectStatus(200);
         expect(b.store.meta(MetaKey.stateEtag), check.response.headers['etag']);
-        expect((await a.data.api.episodeState(id))?.toJson(), aState.toJson());
+        expect((await a.sync.api.episodeState(id))?.toJson(), aState.toJson());
         expect(b.data.library.stateOf(id).toJson(), aState.toJson());
         expect(b.sync.status.value.pending, 0);
         expect(b.sync.status.value.phase, SyncPhase.idle);
@@ -793,7 +793,7 @@ void main() {
       );
       expect(phone.data.library.episode(episode.id)?.title, episode.title);
       expect(phone.data.library.stateOf(episode.id).isNew, isTrue);
-      expect(await phone.data.api.episodeState(episode.id), isNull);
+      expect(await phone.sync.api.episodeState(episode.id), isNull);
       expect(phone.sync.status.value.pending, 0);
       expect(phone.sync.status.value.phase, SyncPhase.idle);
     });
@@ -817,12 +817,12 @@ void main() {
       first.expectStatus(200);
       expect(first.json['future'], [future]);
       expect((first.json['episodes'] as List).single['episode_id'], valid);
-      final repaired = (await a.data.api.episodeState(future))!;
+      final repaired = (await a.sync.api.episodeState(future))!;
       expect(repaired.toJson(), {
         ...rejected.toJson(),
         'updated_at': formatTime(validTime),
       });
-      expect((await a.data.api.episodeState(valid))?.positionMs, 71000);
+      expect((await a.sync.api.episodeState(valid))?.positionMs, 71000);
       expect(b.data.library.stateOf(inbound).positionMs, 99000);
       final snapshot = await b.store.load();
       expect(snapshot.pendingStates, isEmpty);
@@ -916,7 +916,7 @@ void main() {
       advance();
       await b.data.library.enqueue(ids[1]);
       await b.waitForSync();
-      expect((await a.data.api.fetchState())!.value.queue?.episodeIds, [
+      expect((await a.sync.api.fetchState())!.value.queue?.episodeIds, [
         ids[0],
         ids[1],
       ], reason: b.wire.last.trace);
@@ -936,7 +936,7 @@ void main() {
         await a.waitForSync();
         await b.sync.syncNow();
         expect(b.data.library.queue.map((episode) => episode.id), [id]);
-        final before = (await a.data.api.fetchState())!.value.queue!;
+        final before = (await a.sync.api.fetchState())!.value.queue!;
 
         advance();
         await a.data.library.dismiss(id);
@@ -946,7 +946,7 @@ void main() {
         expect(
           [
             jsonDecode(dismissal.requestBody).containsKey('queue'),
-            (await a.data.api.fetchState())!.value.queue?.toJson(),
+            (await a.sync.api.fetchState())!.value.queue?.toJson(),
             b.data.library.queue.map((episode) => episode.id).toList(),
           ],
           [false, before.toJson(), isEmpty],
@@ -962,7 +962,7 @@ void main() {
         final [old, added, kept] = ids;
         advance();
         final stamp = deviceTime;
-        await a.data.api.pushState(
+        await a.sync.api.pushState(
           episodes: [
             EpisodeState(
               episodeId: old,
@@ -987,7 +987,7 @@ void main() {
         advance();
         await b.data.library.enqueue(added);
         await b.waitForSync();
-        final snapshot = (await a.data.api.fetchState())!.value;
+        final snapshot = (await a.sync.api.fetchState())!.value;
         expect(
           [
             shown,

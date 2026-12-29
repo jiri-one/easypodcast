@@ -207,7 +207,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         transfer ?? LibraryTransfer(),
       );
     }
-    final result = await api.login(
+    final result = await _api.login(
       serverUrl: serverUrl,
       username: username,
       password: password,
@@ -367,7 +367,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     }
     _endSessionWork();
     try {
-      await api.logout();
+      await _api.logout();
     } on Object {
       // The local session ends even if the server cannot be told.
     } finally {

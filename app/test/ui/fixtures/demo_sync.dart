@@ -19,6 +19,7 @@ class DemoSyncService extends SyncService {
 
   @override
   ApiClient api;
+  int? loginErrorCode;
   @override
   bool isLocal = false;
   @override
@@ -65,12 +66,9 @@ class DemoSyncService extends SyncService {
     required String deviceName,
     LibraryTransfer? transfer,
   }) async {
-    await api.login(
-      serverUrl: serverUrl,
-      username: username,
-      password: password,
-      deviceName: deviceName,
-    );
+    if (loginErrorCode case final int code) {
+      throw ApiException(code, 'Demo login error');
+    }
     if (transfer != null) await onTransfer?.call(transfer);
     transfer?.check();
     isLocal = false;
@@ -81,7 +79,6 @@ class DemoSyncService extends SyncService {
 
   @override
   Future<void> logout() async {
-    await api.logout();
     _status.value = const SyncStatus(phase: SyncPhase.loggedOut);
   }
 

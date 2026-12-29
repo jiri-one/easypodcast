@@ -11,25 +11,7 @@ class DemoApiClient implements ApiClient {
   DemoApiClient(this._library);
 
   final DemoLibrary _library;
-  int? loginErrorCode;
   final thumbnailRequests = <int>[];
-
-  @override
-  Future<LoginResult> login({
-    required String serverUrl,
-    required String username,
-    required String password,
-    required String deviceName,
-    Duration? timeout,
-  }) async {
-    if (loginErrorCode case final int code) {
-      throw ApiException(code, 'Demo login error');
-    }
-    return const LoginResult(token: 'demo', deviceId: 1);
-  }
-
-  @override
-  Future<void> logout({Duration? timeout}) async {}
 
   @override
   Future<Fetched<List<Podcast>>?> podcasts({
@@ -40,13 +22,6 @@ class DemoApiClient implements ApiClient {
   @override
   Future<Podcast> subscribe(String feedUrl, {Duration? timeout}) =>
       _library.subscribe(feedUrl);
-
-  @override
-  Future<Podcast> changeFeed(
-    int podcastId,
-    String feedUrl, {
-    Duration? timeout,
-  }) => throw UnimplementedError();
 
   @override
   Future<List<DirectoryPodcast>> searchDirectory(

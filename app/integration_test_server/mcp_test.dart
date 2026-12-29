@@ -167,7 +167,7 @@ void main() {
         isEmpty,
       );
 
-      final beforeMove = await device.data.api.episodeState(marked);
+      final beforeMove = await device.sync.api.episodeState(marked);
       expect(beforeMove, isNotNull);
       const movedFeed = '$feedUrl?case=moved';
       final moved = await mcp.tool('podcast_change_feed', {
@@ -179,7 +179,7 @@ void main() {
         _episodeIds(await mcp.tool('episode_list', {'podcastId': podcastId})),
         _episodeIds(list),
       );
-      final afterMove = await device.data.api.episodeState(marked);
+      final afterMove = await device.sync.api.episodeState(marked);
       expect(afterMove?.toJson(), beforeMove?.toJson());
 
       await mcp.tool('change_undo', {'changeId': moved['changeId']});

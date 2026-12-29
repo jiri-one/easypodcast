@@ -499,24 +499,4 @@ class LocalApiClient implements ApiClient {
     unknown: const [],
     serverId: _catalogue.libraryId,
   );
-
-  @override
-  Future<Podcast> changeFeed(
-    int podcastId,
-    String feedUrl, {
-    Duration? timeout,
-  }) async => throw UnsupportedError('changeFeed');
-
-  @override
-  Future<LoginResult> login({
-    required String serverUrl,
-    required String username,
-    required String password,
-    required String deviceName,
-    Duration? timeout,
-  }) async => throw UnsupportedError('login');
-
-  @override
-  Future<void> logout({Duration? timeout}) async =>
-      throw UnsupportedError('logout');
 }

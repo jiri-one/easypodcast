@@ -102,18 +102,7 @@ typedef DirectoryPodcast = ({
   bool subscribed,
 });
 
-/// One method per endpoint of the HTTP API v1 in docs/architecture.md.
 abstract interface class ApiClient {
-  Future<LoginResult> login({
-    required String serverUrl,
-    required String username,
-    required String password,
-    required String deviceName,
-    Duration? timeout,
-  });
-
-  Future<void> logout({Duration? timeout});
-
   /// Null means not modified since [ifNoneMatch].
   Future<Fetched<List<Podcast>>?> podcasts({
     String? ifNoneMatch,
@@ -121,12 +110,6 @@ abstract interface class ApiClient {
   });
 
   Future<Podcast> subscribe(String feedUrl, {Duration? timeout});
-
-  Future<Podcast> changeFeed(
-    int podcastId,
-    String feedUrl, {
-    Duration? timeout,
-  });
 
   Future<List<DirectoryPodcast>> searchDirectory(
     String query, {

@@ -138,7 +138,6 @@ class HttpApiClient implements ApiClient {
       (item as Map).cast<String, Object?>(),
   ];
 
-  @override
   Future<LoginResult> login({
     required String serverUrl,
     required String username,
@@ -170,7 +169,6 @@ class HttpApiClient implements ApiClient {
     return result;
   }
 
-  @override
   Future<void> logout({Duration? timeout}) async {
     final requestToken = token;
     try {
@@ -218,7 +216,6 @@ class HttpApiClient implements ApiClient {
     return Podcast.fromJson(_object(response));
   }
 
-  @override
   Future<Podcast> changeFeed(
     int podcastId,
     String feedUrl, {

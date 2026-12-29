@@ -1021,14 +1021,12 @@ void main() {
   ) async {
     final app = await _phone(
       tester,
-      configure: (demo) => AppServices(
-        settings: demo.settings,
-        library: demo.library,
-        sync: (demo.sync as DemoSyncService)
-          ..api = _FailedOpmlApi(demo.library as DemoLibrary),
-        player: demo.player,
-        downloads: demo.downloads,
-      ),
+      configure: (demo) {
+        (demo.sync as DemoSyncService).api = _FailedOpmlApi(
+          demo.library as DemoLibrary,
+        );
+        return demo;
+      },
     );
     final l = app.strings;
     try {

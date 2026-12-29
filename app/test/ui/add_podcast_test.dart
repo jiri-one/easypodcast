@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
-import 'package:easypodcast/core/services.dart';
 import 'package:easypodcast/ui/account_pages.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/library_views.dart';
@@ -545,13 +544,10 @@ Future<(UiHarness, _DirectoryApi, _DirectoryLibrary)> _open(
     desktopFont: desktopFont,
     library: library,
     playerCover: true,
-    configure: (services) => AppServices(
-      sync: (services.sync as DemoSyncService)..api = api,
-      library: services.library,
-      player: services.player,
-      downloads: services.downloads,
-      settings: services.settings,
-    ),
+    configure: (demo) {
+      (demo.sync as DemoSyncService).api = api;
+      return demo;
+    },
   );
   await app.section(LibrarySection.podcasts);
   await app.row(app.strings.addPodcast);

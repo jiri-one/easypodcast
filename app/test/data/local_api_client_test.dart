@@ -618,7 +618,7 @@ void main() {
     },
   );
 
-  test('state acknowledgement and unsupported operations', () async {
+  test('state acknowledgement and unsupported live waiting', () async {
     final states = [EpisodeState.initial(3)];
     final queue = QueueState(episodeIds: [3], updatedAt: now);
     final ack = await api.pushState(episodes: states, queue: queue);
@@ -632,12 +632,6 @@ void main() {
       api.fetchState(wait: const Duration(seconds: 1)),
       throwsA(isA<StateWaitUnsupported>()),
     );
-    await expectLater(api.changeFeed(1, base), throwsUnsupportedError);
-    await expectLater(
-      api.login(serverUrl: base, username: '', password: '', deviceName: ''),
-      throwsUnsupportedError,
-    );
-    await expectLater(api.logout(), throwsUnsupportedError);
   });
 
   test('upgrading version 5 keeps the complete server copy, then a local catalogue survives restart', () async {

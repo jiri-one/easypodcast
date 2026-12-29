@@ -22,7 +22,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'fixtures/demo_api.dart';
 import 'fixtures/demo_downloads.dart';
 import 'fixtures/demo_library.dart';
 import 'fixtures/demo_services.dart';
@@ -317,7 +316,7 @@ class UiHarness {
   Future<void> openEpisode(int id) => row(episode(id));
 
   Future<void> login({bool reject = false}) async {
-    (services.api as DemoApiClient).loginErrorCode = reject ? 401 : null;
+    (services.sync as DemoSyncService).loginErrorCode = reject ? 401 : null;
     for (final (key, text) in [
       if (tester
           .widget<TextField>(_loginField('login-address'))

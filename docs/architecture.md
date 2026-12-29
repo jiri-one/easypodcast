@@ -440,10 +440,10 @@ Android ABIs.
 
 - `models.dart`: `Podcast`, `Episode`, `EpisodeState`, `QueueState`, `EpisodeStatus`, with
   `fromJson`/`toJson` matching the API. `Episode.guid` defaults to an empty string.
-- `api.dart`: `ApiClient`, implemented by `HttpApiClient` and `LocalApiClient`, with one method per
-  endpoint, throwing `ApiException` (with the HTTP status) or `OfflineException`. Local mode has no
-  login, logout or feed address change. Only `HttpApiClient` has `importPodcast(bytes)`, which
-  returns the ordered server episode IDs.
+- `api.dart`: `ApiClient` defines the operations shared by `HttpApiClient` and `LocalApiClient`.
+  Both throw `ApiException` (with the HTTP status) or `OfflineException`. Only `HttpApiClient`
+  has `login`, `logout`, `changeFeed` and `importPodcast(bytes)`. The last returns the ordered
+  server episode IDs.
 - `library.dart`: `Library extends ChangeNotifier`, the local view of everything: podcasts, episodes
   of a podcast, in progress, queue, new episodes, downloaded episodes, and the commands
   (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, mark unplayed, enqueue,
@@ -484,7 +484,7 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
     player: player, downloads: downloads)));
 ```
 
-- WP-D: `class DataLayer { ApiClient get api => sync.api; final Library library; final SyncService sync; }`
+- WP-D: `typedef DataLayer = ({Library library, SyncService sync});`
   and `Future<DataLayer> openDataLayer(Settings settings)`. The local database also holds the
   device token, so on Linux `openDataLayer` tries to remove group and other access to its folder
   (`chmod 700`) and starts anyway when that fails.

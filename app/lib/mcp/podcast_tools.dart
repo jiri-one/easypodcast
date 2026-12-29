@@ -4,6 +4,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../data/http_api_client.dart';
 import '../ui/podcast_search.dart';
 import 'errors.dart';
 import 'journal.dart';
@@ -13,7 +14,7 @@ part 'writes.dart';
 
 class PodcastTools {
   PodcastTools({
-    required ApiClient api,
+    required HttpApiClient api,
     required this.serverUrl,
     required this.journal,
     required this._token,
@@ -21,7 +22,7 @@ class PodcastTools {
   }) : _api = api,
        _cache = LibraryCache(api);
 
-  final ApiClient _api;
+  final HttpApiClient _api;
   final LibraryCache _cache;
   final DateTime Function() _clock;
   final String _token;
