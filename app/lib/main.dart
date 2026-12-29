@@ -7,7 +7,6 @@ import 'core/library.dart';
 import 'core/models.dart';
 import 'core/player.dart';
 import 'core/services.dart';
-import 'core/settings.dart';
 import 'data/data_layer.dart';
 import 'downloads/downloads.dart';
 import 'player/player.dart';
@@ -18,8 +17,7 @@ import 'ui/window_chrome.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await useWindowChrome();
-  final settings = await Settings.load();
-  final data = await openDataLayer(settings);
+  final (settings, data) = await openDataLayer();
   final downloads = await openDownloads(
     library: data.library,
     settings: settings,

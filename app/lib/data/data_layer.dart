@@ -16,7 +16,7 @@ import 'sqflite_library.dart';
 
 typedef DataLayer = ({Library library, SyncService sync});
 
-Future<DataLayer> openDataLayer(Settings settings) async {
+Future<(LocalStore, SqfliteLibrary)> _openLibrary(HttpApiClient api) async {
   sqfliteFfiInit();
   final directory = await getApplicationSupportDirectory();
   await directory.create(recursive: true);
@@ -26,8 +26,15 @@ Future<DataLayer> openDataLayer(Settings settings) async {
     p.join(directory.path, 'easypodcast.db'),
   );
   final store = LocalStore(db);
+  return (store, await SqfliteLibrary.open(store, api));
+}
+
+Future<(Settings, DataLayer)> openDataLayer() async {
   final api = HttpApiClient();
-  final library = await SqfliteLibrary.open(store, api);
+  final (settings, (store, library)) = await (
+    Settings.load(),
+    _openLibrary(api),
+  ).wait;
   api
     ..serverUrl = store.meta(MetaKey.serverUrl) ?? ''
     ..token = store.meta(MetaKey.token);
@@ -49,7 +56,7 @@ Future<DataLayer> openDataLayer(Settings settings) async {
         : null,
   );
   api.onUnauthorized = sync.handleUnauthorized;
-  return (library: library, sync: sync);
+  return (settings, (library: library, sync: sync));
 }
 
 /// Other local users must not read the device token in the database.

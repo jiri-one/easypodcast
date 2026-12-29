@@ -481,8 +481,7 @@ Android ABIs.
 names and signatures:
 
 ```dart
-final settings = await Settings.load();
-final data = await openDataLayer(settings);                 // lib/data/data_layer.dart (WP-D)
+final (settings, data) = await openDataLayer();             // lib/data/data_layer.dart (WP-D)
 final downloads = await openDownloads(                      // lib/downloads/downloads.dart (WP-P)
     library: data.library, settings: settings);
 final player = await openPlayer(                            // lib/player/player.dart (WP-P)
@@ -497,8 +496,9 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 ```
 
 - WP-D: `typedef DataLayer = ({Library library, SyncService sync});`
-  and `Future<DataLayer> openDataLayer(Settings settings)`. The local database also holds the
-  device token, so on Linux `openDataLayer` tries to remove group and other access to its folder
+  and `Future<(Settings, DataLayer)> openDataLayer()`. Settings and the library load concurrently
+  before the first frame. The local database also holds the device token, so on Linux
+  `openDataLayer` tries to remove group and other access to its folder
   (`chmod 700`) and starts anyway when that fails.
 - WP-P: `Future<DownloadService> openDownloads({required Library library, required Settings settings})`
   and `Future<PlayerController> openPlayer({required Library library, required SyncService sync,
