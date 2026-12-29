@@ -335,21 +335,22 @@ class LocalStore {
     List<Episode> episodes,
     EpisodeListInfo info,
   ) async {
-    await txn.delete(
-      'episodes',
-      where: 'podcast_id = ? AND id NOT IN (SELECT value FROM json_each(?))',
-      whereArgs: [
-        podcastId,
-        jsonEncode([for (final e in episodes) e.id]),
-      ],
-    );
+    var batch = txn.batch()
+      ..delete(
+        'episodes',
+        where: 'podcast_id = ? AND id NOT IN (SELECT value FROM json_each(?))',
+        whereArgs: [
+          podcastId,
+          jsonEncode([for (final e in episodes) e.id]),
+        ],
+      );
     for (var start = 0; start < episodes.length; start += 256) {
       final part = episodes.skip(start).take(256);
       final values = List.filled(
         part.length,
         '(?,?,?,?,?,?,?,?,?,?,?)',
       ).join(',');
-      await txn.execute(
+      batch.execute(
         '''
         INSERT INTO episodes ($_storedColumns) VALUES $values
         ON CONFLICT(id) DO UPDATE SET ($_storedColumns) = ($_incomingColumns)
@@ -371,12 +372,17 @@ class LocalStore {
           ],
         ],
       );
+      if (batch.length >= 4) {
+        await batch.commit(noResult: true);
+        batch = txn.batch();
+      }
     }
-    await txn.insert('episode_lists', {
+    batch.insert('episode_lists', {
       'podcast_id': podcastId,
       'episodes_version': info.version,
       'etag': info.etag,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await batch.commit(noResult: true);
   }
 
   Future<void> setEpisodeListInfo(int podcastId, EpisodeListInfo info) =>
