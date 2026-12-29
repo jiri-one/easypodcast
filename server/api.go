@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -131,8 +132,29 @@ func writeJSON(w http.ResponseWriter, status int, data []byte) {
 	_, _ = w.Write(data)
 }
 
+func marshalList(value any) ([]byte, error) {
+	items, ok := value.([]*episode)
+	if !ok {
+		return json.Marshal(value)
+	}
+	size := len(items) * 256
+	for _, e := range items {
+		size += len(e.GUID) + len(e.Title) + len(e.EnclosureURL)
+		for _, s := range []*string{e.EnclosureType, e.Link, e.ImageURL} {
+			if s != nil {
+				size += len(*s)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	// The encoder grows the buffer when less than a quarter remains free.
+	buf.Grow(size + size/3)
+	err := jsonv2.MarshalWrite(&buf, items, json.DefaultOptionsV1())
+	return buf.Bytes(), err
+}
+
 func conditionalJSON(w http.ResponseWriter, r *http.Request, value any) {
-	data, err := json.Marshal(value)
+	data, err := marshalList(value)
 	if err != nil {
 		storeError(w, r, err)
 		return
