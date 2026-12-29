@@ -56,6 +56,23 @@ void main() {
           }
           await app.tapText(l.transferLibrary, within: form);
           expect(find.text(l.transferLibraryOff), findsOneWidget);
+          final field =
+              Theme.of(tester.element(form)).inputDecorationTheme.enabledBorder
+                  as OutlineInputBorder;
+          final frame =
+              tester
+                      .widget<DecoratedBox>(
+                        find
+                            .ancestor(
+                              of: find.byType(EinkToggleRow),
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration;
+          expect(frame.border, Border.fromBorderSide(field.borderSide));
+          expect(frame.borderRadius, field.borderRadius);
           await app.tapText(l.signIn, within: form);
           expect(find.text(l.replaceLibraryTitle), findsOneWidget);
           await app.dialog(l.cancel);
@@ -184,6 +201,24 @@ void main() {
       }
     });
   }
+
+  testWidgets('a failed local start shows the error and allows retry', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(tester, loggedIn: false);
+    final sync = app.services.sync as DemoSyncService;
+    try {
+      sync.disconnectError = StateError('copy failed');
+      await app.tapText(app.strings.withoutServer);
+      expect(find.text(app.strings.disconnectFailed), findsOneWidget);
+      expect(sync.isLoggedIn, isFalse);
+      sync.disconnectError = null;
+      await app.tapText(app.strings.withoutServer);
+      expect(sync.isLocal, isTrue);
+    } finally {
+      await app.finish();
+    }
+  });
 
   testWidgets('an empty library starts where a podcast can be added', (
     tester,

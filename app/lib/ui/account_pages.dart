@@ -36,7 +36,7 @@ class _StartPageState extends State<StartPage> {
     });
     try {
       await widget.services.sync.useWithoutServer();
-    } on Exception {
+    } on Object {
       _failed = true;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -136,7 +136,6 @@ class _LoginPageState extends State<LoginPage> {
   bool _move = true;
   LibraryTransfer? _transfer;
   String? _progress;
-  final _redraw = Stopwatch();
   bool _prefilled = false;
   bool _busy = false;
   String? _error;
@@ -185,20 +184,18 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted || !confirmed) return;
     }
     if (_connecting) {
-      _redraw
-        ..stop()
-        ..reset();
+      final redraw = Stopwatch();
       _transfer = LibraryTransfer(
         move: _move,
         onProgress: (done, total) {
           if (!mounted) return;
           final finishing = _transfer!.finishing;
           if (!finishing &&
-              _redraw.isRunning &&
-              _redraw.elapsed < const Duration(seconds: 2)) {
+              redraw.isRunning &&
+              redraw.elapsed < const Duration(seconds: 2)) {
             return;
           }
-          _redraw
+          redraw
             ..reset()
             ..start();
           setState(
@@ -348,10 +345,7 @@ class _LoginPageState extends State<LoginPage> {
                     if (_connecting) ...[
                       DecoratedBox(
                         position: DecorationPosition.foreground,
-                        decoration: BoxDecoration(
-                          border: Border.all(),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                        decoration: fieldFrame,
                         child: EinkToggleRow(
                           title: strings.transferLibrary,
                           description: _move
@@ -448,8 +442,7 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
             widget.services.sync.isLocal
                 ? strings.directoryNoNetwork
                 : strings.directoryOffline,
-          ApiException(statusCode: 404) when !widget.services.sync.isLocal =>
-            strings.directoryOff,
+          ApiException(statusCode: 404) => strings.directoryOff,
           _ => strings.directoryFailed,
         };
       }

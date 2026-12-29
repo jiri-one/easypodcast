@@ -33,8 +33,11 @@ const _buttons = ButtonStyle(
   overlayColor: WidgetStatePropertyAll(Colors.transparent),
   splashFactory: NoSplash.splashFactory,
 );
-const _inputBorder = OutlineInputBorder(
-  borderRadius: BorderRadius.all(Radius.circular(8)),
+const _fieldRadius = BorderRadius.all(Radius.circular(8));
+const _inputBorder = OutlineInputBorder(borderRadius: _fieldRadius);
+const fieldFrame = BoxDecoration(
+  border: Border.fromBorderSide(_border),
+  borderRadius: _fieldRadius,
 );
 
 ButtonStyle choiceButtonStyle({required bool selected, bool outlined = true}) =>

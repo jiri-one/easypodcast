@@ -924,11 +924,7 @@ class SqfliteLibrary extends Library {
         activate();
       }
 
-      if (downloads == null) {
-        await commit();
-      } else {
-        await downloads.replaceLibrary(ids, commit);
-      }
+      await (downloads?.replaceLibrary(ids, commit) ?? commit());
     } finally {
       _generation++;
       _clearing = false;
@@ -936,13 +932,13 @@ class SqfliteLibrary extends Library {
     _notify();
   }
 
-  Future<void> clear(String serverId, {bool local = false}) async {
+  Future<void> clear(String serverId) async {
     _positionTimer?.cancel();
     _positionTimer = null;
     _clearing = true;
     _queueEdits.clear();
     try {
-      await _store.clearLibrary(serverId, local: local);
+      await _store.clearLibrary(serverId);
       _loadFrom(await _store.load());
       _replacements++;
       playingEpisodeId = null;

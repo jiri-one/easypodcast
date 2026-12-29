@@ -20,10 +20,12 @@ class DemoSyncService extends SyncService {
   @override
   ApiClient api;
   int? loginErrorCode;
+  Object? disconnectError;
   @override
   bool isLocal = false;
   @override
   Future<void> useWithoutServer() async {
+    if (disconnectError case final error?) throw error;
     isLocal = true;
     _setIdle();
   }
