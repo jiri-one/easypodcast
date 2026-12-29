@@ -23,6 +23,7 @@ class _Client extends LocalApiClient {
     : super(jitter: () => 0.5);
 
   int pulls = 0;
+  int listReads = 0;
   int passes = 0;
   int finished = 0;
   int waits = 0;
@@ -44,6 +45,16 @@ class _Client extends LocalApiClient {
   }) {
     pulls++;
     return super.podcasts(ifNoneMatch: ifNoneMatch);
+  }
+
+  @override
+  Future<Fetched<List<Episode>>?> episodes(
+    int podcastId, {
+    String? ifNoneMatch,
+    Duration? timeout,
+  }) {
+    listReads++;
+    return super.episodes(podcastId, ifNoneMatch: ifNoneMatch);
   }
 
   @override
@@ -272,6 +283,42 @@ void main() {
     await until(() => client.finished == 4);
     await sync.whenIdle();
     expect(client.pulls, before + 1);
+  });
+
+  test('the first pull after disconnect reuses the saved list until the feed changes', () async {
+    await open(local: false);
+    addTearDown(close);
+    final url = await serve((r) => send(r, feed()));
+    server.server
+      ..addPodcast(7, 'Previous')
+      ..setFeedUrl(7, url)
+      ..addEpisodes(7, 1);
+    await sync.login(
+      serverUrl: 'https://example.invalid',
+      username: 'test',
+      password: 'secret',
+      deviceName: 'Fixture',
+    );
+    await sync.whenIdle();
+    final saved = library.episodesOf(7).single;
+    connection = ConnectivityResult.none;
+    await sync.useWithoutServer();
+    await sync.whenIdle();
+    expect(client.pulls, 1);
+    expect(client.listReads, 0);
+    expect(library.episodesOf(7).single.id, saved.id);
+    final list = (await store.load()).episodeLists[7]!;
+    expect(list.version, '0');
+    expect(list.etag, isNull);
+    connection = ConnectivityResult.wifi;
+    await sync.api.refreshPodcast(7);
+    await sync.syncNow();
+    expect(client.listReads, 1);
+    expect(
+      library.episodesOf(7).singleWhere((e) => !e.removedFromFeed).title,
+      'Čaj',
+    );
+    expect(library.episode(saved.id)!.removedFromFeed, isTrue);
   });
 
   test(

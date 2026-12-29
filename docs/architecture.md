@@ -348,8 +348,9 @@ parameter limit. Global searches exclude title-only matches before taking the ne
 The Server page and the initial choice after sign-out both convert the saved copy. An active
 session first tries to send pending changes and pull once, with a combined ten-second deadline.
 The app invalidates outstanding requests and revokes the token on a best-effort basis. It computes
-search terms and estimated dates from the saved list before converting every podcast and episode
-in one transaction. IDs, playback, downloads, the queue and pending changes survive. Listening
+search terms and, for lists with undated episodes, estimated dates before converting every podcast
+and episode in one transaction. Saved lists start at local version 0 without a server ETag, so the
+first pull reuses them until a feed changes. IDs, playback, downloads, the queue and pending changes survive. Listening
 records and queue entries without a known episode are dropped.
 
 The saved list keeps undated items in place until the first refresh. Feeds start due, without

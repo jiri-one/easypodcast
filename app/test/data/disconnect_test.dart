@@ -212,6 +212,47 @@ void main() {
     });
   }
 
+  test(
+    'disconnect keeps dates, order and search across copy batches',
+    () async {
+      final episodes = [
+        for (var i = 0; i < 270; i++)
+          Episode(
+            id: 1000 + i,
+            podcastId: 1,
+            title: 'Díl $i',
+            publishedAt: i == 128 ? null : date.subtract(Duration(days: i)),
+            enclosureUrl: '$address/$i',
+          ),
+      ];
+      await store.replaceEpisodes(
+        1,
+        episodes,
+        const EpisodeListInfo('v2', 'tag'),
+      );
+      await store.db.execute('UPDATE episodes SET sort = 2 * sort + 1');
+      for (var i = 120; i < 136; i++) {
+        await store.setDescription(
+          1000 + i,
+          'Řeka $i ${'x' * 10000}',
+          'v2',
+          replace: true,
+        );
+      }
+
+      api.online = false;
+      await sync.useWithoutServer();
+      final copied = (await sync.api.episodes(1))!.value;
+      expect(copied.map((e) => e.id), episodes.map((e) => e.id));
+      expect(
+        copied.map((e) => e.publishedAt),
+        episodes.map((e) => e.publishedAt),
+      );
+      expect(await sync.api.searchPodcast(1, 'reka 128'), [1128]);
+      expect(await sync.api.searchPodcast(1, 'dil 269'), [1269]);
+    },
+  );
+
   test('a replacement server cannot overwrite the copy being kept', () async {
     api.server.serverId = 'different';
     api.server.addPodcast(1, 'Different');

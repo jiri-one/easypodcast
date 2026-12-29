@@ -466,8 +466,13 @@ class LocalStore {
       await verify?.call(txn);
       final batch = txn.batch();
       for (final table in [
-        if (!keepCopy) ...['podcasts', 'episodes', 'episode_states', 'queue'],
-        'episode_lists',
+        if (!keepCopy) ...[
+          'podcasts',
+          'episodes',
+          'episode_states',
+          'queue',
+          'episode_lists',
+        ],
         'local_podcasts',
         'local_episodes',
         'local_feed_aliases',

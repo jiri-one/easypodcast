@@ -890,7 +890,7 @@ class SqfliteLibrary extends Library {
     _disconnecting = true;
     try {
       await keepServerCopy(_store, libraryId);
-      _episodeLists.clear();
+      _episodeLists.updateAll((_, _) => const EpisodeListInfo('0', null));
       _states.removeWhere((id, _) => !_episodes.containsKey(id));
       _pending.removeWhere((id) => id != null && !_episodes.containsKey(id));
       _clockRejections.removeWhere((id, _) => !_pending.contains(id));
