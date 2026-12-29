@@ -126,7 +126,8 @@ Derived values, the same everywhere:
    says. Without an answer in time it plays from the local state; its listening is then newer and
    wins, an accepted limitation.
 8. Episode lists: the client compares `episodes_version` from `GET /api/podcasts` with its local
-   copy and refetches `GET /api/podcasts/{id}/episodes` only for changed podcasts.
+   copy and refetches `GET /api/podcasts/{id}/episodes` only for changed podcasts. Up to four lists
+   load at once. Each worker waits for pending sends before requesting another list.
    New episodes includes only subscribed podcasts with `show_in_new_episodes` enabled. Like a
    subscription, the preference changes only online, directly on the server. A podcast written
    locally after such a command drops the saved podcast-list `ETag`, so the next pull fetches the

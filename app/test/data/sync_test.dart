@@ -290,50 +290,83 @@ void main() {
     },
   );
 
-  test('a send starts during a held episode list and finishes before the next list', () async {
-    final phone = await device('phone');
-    final added = server.addEpisodes(1, 1).single;
+  int changeFiveLists() {
+    for (var id = 3; id <= 5; id++) {
+      server.addPodcast(id, 'Show $id');
+    }
     server.addEpisodes(2, 1);
-    final listStarted = Completer<void>();
-    final releaseList = Completer<void>();
-    final firstListSaved = Completer<void>();
-    final pushStarted = Completer<void>();
-    final releasePush = Completer<void>();
-    var secondListStarted = false;
-    phone.api.beforeEpisodes = (id) async {
-      if (id == 1) {
-        listStarted.complete();
-        await releaseList.future;
-      } else {
-        secondListStarted = true;
+    return server.addEpisodes(1, 1).single;
+  }
+
+  test(
+    'four lists load together and a pending send goes before the fifth',
+    () async {
+      final phone = await device('phone');
+      final added = changeFiveLists();
+      final started = <int>[];
+      final fourStarted = Completer<void>();
+      final releaseLists = Completer<void>();
+      final firstListSaved = Completer<void>();
+      final pushStarted = Completer<void>();
+      final releasePush = Completer<void>();
+      phone.api.beforeEpisodes = (id) {
+        started.add(id);
+        if (started.length == 4) fourStarted.complete();
+        return releaseLists.future;
+      };
+      phone.library.addListener(() {
+        if (!firstListSaved.isCompleted &&
+            phone.library.episode(added) != null) {
+          firstListSaved.complete();
+        }
+      });
+      phone.api.beforePush = () {
+        pushStarted.complete();
+        return releasePush.future;
+      };
+      final pull = phone.sync.syncNow();
+      try {
+        await fourStarted.future.timeout(const Duration(seconds: 2));
+        await phone.library.markPlayed(episodes.first);
+        await pushStarted.future.timeout(const Duration(seconds: 2));
+        releaseLists.complete();
+        await firstListSaved.future.timeout(const Duration(seconds: 2));
+        await settle();
+        expect(started, [1, 2, 3, 4]);
+      } finally {
+        if (!releaseLists.isCompleted) releaseLists.complete();
+        releasePush.complete();
+        await pull;
       }
-    };
-    phone.library.addListener(() {
-      if (!firstListSaved.isCompleted && phone.library.episode(added) != null) {
-        firstListSaved.complete();
-      }
-    });
-    phone.api.beforePush = () {
-      pushStarted.complete();
-      return releasePush.future;
+      expect(started, [1, 2, 3, 4, 5]);
+      expect(server.states[episodes.first]?.isPlayed, isTrue);
+      expect(phone.api.pushCalls, 1);
+    },
+  );
+
+  test('logout ignores in-flight lists and leaves later lists alone', () async {
+    final phone = await device('phone');
+    final added = changeFiveLists();
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    phone.api.beforeEpisodes = (id) {
+      if (id == 4) started.complete();
+      return gate.future;
     };
     final pull = phone.sync.syncNow();
     try {
-      await listStarted.future.timeout(const Duration(seconds: 2));
-      await phone.library.markPlayed(episodes.first);
-      await pushStarted.future.timeout(const Duration(seconds: 2));
-      releaseList.complete();
-      await firstListSaved.future.timeout(const Duration(seconds: 2));
-      await settle();
-      expect(secondListStarted, isFalse);
+      await started.future.timeout(const Duration(seconds: 2));
+      await phone.sync.logout();
     } finally {
-      if (!releaseList.isCompleted) releaseList.complete();
-      releasePush.complete();
+      gate.complete();
       await pull;
     }
-    expect(secondListStarted, isTrue);
-    expect(server.states[episodes.first]?.isPlayed, isTrue);
-    expect(phone.api.pushCalls, 1);
+    expect(phone.api.episodesCalls, {1: 2, 2: 2, 3: 1, 4: 1});
+    expect(phone.library.episode(added), isNull);
+    expect(
+      (await phone.store.load()).episodes.map((e) => e.id),
+      isNot(contains(added)),
+    );
   });
 
   test(

@@ -708,8 +708,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       await _store.setMeta(MetaKey.podcastsEtag, fetched.etag);
     }
     Exception? listError;
-    for (final podcast in _library.knownPodcasts.toList()) {
-      if (!isCurrent()) return;
+    final podcasts = _library.knownPodcasts.toList();
+    await fetchAll(podcasts.takeWhile((_) => isCurrent()), (podcast) async {
       if (_send.running != null || _hasSendablePending) {
         await _sendPending();
         if (!isCurrent()) return;
@@ -719,8 +719,8 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
       } on OfflineException catch (error) {
         listError = error;
       }
-    }
-    if (listError != null) throw listError;
+    });
+    if (listError != null) throw listError!;
     if (isCurrent()) await _store.writeStates(const [], lastSync: _clock());
   }
 
