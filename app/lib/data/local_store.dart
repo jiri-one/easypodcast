@@ -36,6 +36,7 @@ class LocalSnapshot {
 }
 
 abstract final class MetaKey {
+  static const localMode = 'local_mode';
   static const token = 'token';
   static const serverUrl = 'server_url';
   static const serverId = 'server_id';
@@ -51,7 +52,7 @@ class LocalStore {
   final Database db;
   final Map<String, String> _meta = {};
 
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
   static const _episodesTable = '''CREATE TABLE IF NOT EXISTS episodes (
     id INTEGER PRIMARY KEY, podcast_id INTEGER NOT NULL, sort INTEGER NOT NULL,
     title TEXT NOT NULL, enclosure_url TEXT NOT NULL, published_at INTEGER,
@@ -67,7 +68,10 @@ class LocalStore {
     path,
     options: OpenDatabaseOptions(
       version: schemaVersion,
-      onCreate: (db, _) => createSchema(db),
+      onCreate: (db, _) async {
+        await createSchema(db);
+        await _createCatalogue(db);
+      },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute(
@@ -102,9 +106,44 @@ class LocalStore {
           // The saved list predates the column.
           await db.delete('meta', where: "key = 'podcasts_etag'");
         }
+        if (oldVersion < 6) await _createCatalogue(db);
       },
     ),
   );
+
+  static Future<void> _createCatalogue(Database db) async {
+    final batch = db.batch()
+      ..execute('''CREATE TABLE local_podcasts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, feed_url TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '', image_url TEXT, link TEXT,
+        subscribed INTEGER NOT NULL DEFAULT 1, show_in_new_episodes INTEGER NOT NULL DEFAULT 1,
+        etag TEXT, last_modified TEXT, last_success_at INTEGER, last_error TEXT,
+        failures INTEGER NOT NULL DEFAULT 0, next_refresh_at INTEGER NOT NULL DEFAULT 0,
+        feed_episode_order TEXT, episodes_version INTEGER NOT NULL DEFAULT 0)''')
+      ..execute('''CREATE TABLE local_feed_aliases (
+        url TEXT PRIMARY KEY, podcast_id INTEGER NOT NULL)''')
+      ..execute(
+        '''CREATE TABLE local_episodes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, podcast_id INTEGER NOT NULL, guid TEXT NOT NULL,
+        title TEXT NOT NULL, published_at INTEGER, duration_s INTEGER, enclosure_url TEXT NOT NULL,
+        enclosure_type TEXT, enclosure_length INTEGER, link TEXT, image_url TEXT,
+        description TEXT NOT NULL, estimated_publication INTEGER, removed_from_feed INTEGER NOT NULL,
+        search_title TEXT NOT NULL, search_description TEXT NOT NULL, fingerprint TEXT NOT NULL)''',
+      )
+      ..execute(
+        'CREATE INDEX local_episodes_podcast ON local_episodes (podcast_id, removed_from_feed, id)',
+      )
+      ..execute(
+        '''CREATE TABLE local_ambiguous_guids (
+        podcast_id INTEGER NOT NULL, guid_hash TEXT NOT NULL, PRIMARY KEY (podcast_id, guid_hash))''',
+      );
+    // Keep stale device writes outside the server's ID range.
+    for (final name in ['local_podcasts', 'local_episodes']) {
+      batch.insert('sqlite_sequence', {'name': name, 'seq': 1 << 40});
+    }
+    await batch.commit(noResult: true);
+  }
 
   static Future<void> createSchema(Database db) async {
     final batch = db.batch()
@@ -180,8 +219,8 @@ class LocalStore {
       clockRejections[null] = _fromMs(queueRow['updated_at'] as int);
     }
     return LocalSnapshot(
-      podcasts: [for (final row in podcastRows) _podcast(row)],
-      episodes: [for (final row in episodeRows) _episode(row)],
+      podcasts: [for (final row in podcastRows) podcastFromRow(row)],
+      episodes: [for (final row in episodeRows) episodeFromRow(row)],
       states: states,
       pendingStates: pending,
       clockRejections: clockRejections,
@@ -354,8 +393,14 @@ class LocalStore {
         : ConflictAlgorithm.ignore,
   );
 
-  Future<void> clearLibrary(String serverId) async {
-    const keys = [MetaKey.podcastsEtag, MetaKey.stateEtag, MetaKey.lastSync];
+  Future<void> clearLibrary(String serverId, {bool local = false}) async {
+    final keys = [
+      MetaKey.podcastsEtag,
+      MetaKey.stateEtag,
+      MetaKey.lastSync,
+      MetaKey.localMode,
+      if (local) MetaKey.token,
+    ];
     final batch = db.batch();
     for (final table in const [
       'podcasts',
@@ -364,11 +409,18 @@ class LocalStore {
       'queue',
       'descriptions',
       'episode_lists',
+      'local_podcasts',
+      'local_episodes',
+      'local_feed_aliases',
+      'local_ambiguous_guids',
     ]) {
       batch.delete(table);
     }
     for (final key in keys) {
       batch.delete('meta', where: 'key = ?', whereArgs: [key]);
+    }
+    if (local) {
+      batch.insert('meta', {'key': MetaKey.localMode, 'value': '1'});
     }
     batch.insert('meta', {
       'key': MetaKey.serverId,
@@ -376,6 +428,7 @@ class LocalStore {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     await batch.commit(noResult: true);
     keys.forEach(_meta.remove);
+    if (local) _meta[MetaKey.localMode] = '1';
     _meta[MetaKey.serverId] = serverId;
   }
 
@@ -385,7 +438,7 @@ class LocalStore {
   static DateTime? _fromMsOrNull(Object? ms) =>
       ms == null ? null : _fromMs(ms as int);
 
-  static Podcast _podcast(Map<String, Object?> row) => Podcast(
+  static Podcast podcastFromRow(Map<String, Object?> row) => Podcast(
     id: row['id'] as int,
     feedUrl: row['feed_url'] as String,
     title: row['title'] as String,
@@ -419,7 +472,7 @@ class LocalStore {
     'last_error': p.lastError,
   };
 
-  static Episode _episode(Map<String, Object?> row) => Episode(
+  static Episode episodeFromRow(Map<String, Object?> row) => Episode(
     id: row['id'] as int,
     podcastId: row['podcast_id'] as int,
     title: row['title'] as String,

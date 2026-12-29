@@ -1,0 +1,700 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show Locale;
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:easypodcast/core/api.dart';
+import 'package:easypodcast/core/models.dart';
+import 'package:easypodcast/core/settings.dart';
+import 'package:easypodcast/data/local_api_client.dart';
+import 'package:easypodcast/data/local_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'feed_library_test.dart' show serve, send;
+
+Matcher status(int code) =>
+    throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', code));
+final offline = throwsA(isA<OfflineException>());
+
+String feed([
+  String items = '<item><title>Čaj</title><enclosure url="/a"/></item>',
+]) =>
+    '<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Studio</title>$items</channel></rss>';
+
+Future<void> until(bool Function() ready) async {
+  while (!ready()) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+Future<void> waitForPass(LocalApiClient api) async {
+  while ((await api.refreshStatus()).running) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+void main() {
+  setUpAll(sqfliteFfiInit);
+  late LocalStore store;
+  late Database db;
+  late LocalApiClient api;
+  late DateTime now;
+  late ConnectivityResult network;
+  late double jitter;
+  late String base;
+  late void Function(HttpRequest) handle;
+  late int requests;
+
+  setUp(() async {
+    db = await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath);
+    addTearDown(db.close);
+    store = LocalStore(db);
+    await store.clearLibrary('device', local: true);
+    now = DateTime.utc(2026, 12, 4);
+    jitter = 0.5;
+    network = ConnectivityResult.wifi;
+    api = LocalApiClient(
+      store,
+      clock: () => now,
+      jitter: () => jitter,
+      network: () async => [network],
+    );
+    requests = 0;
+    handle = (r) => send(r, feed());
+    base = await serve((r) {
+      requests++;
+      handle(r);
+    });
+  });
+
+  Future<Map<String, Object?>> row(int id) async => (await db.query(
+    'local_podcasts',
+    where: 'id = ?',
+    whereArgs: [id],
+  )).single;
+
+  Future<void> checkDelay(int id, int failures, Duration expected) async {
+    final values = await row(id);
+    expect(values['failures'], failures);
+    expect(values['next_refresh_at'], now.add(expected).millisecondsSinceEpoch);
+  }
+
+  test('SQLite version used by the catalogue', () async {
+    final version = (await db.rawQuery('SELECT sqlite_version()'))
+        .single
+        .values
+        .single;
+    const expected = String.fromEnvironment('EXPECTED_SQLITE');
+    if (expected.isNotEmpty) expect(version, expected);
+    // ignore: avoid_print
+    print('SQLite $version');
+  });
+
+  test(
+    'subscription, conditional lists, details and retained subscriptions',
+    () async {
+      final p = await api.subscribe(' $base/a#frag ');
+      expect(p.id, greaterThan(1 << 40));
+      expect(p.feedUrl, '$base/a');
+      expect(p.episodeCount, 1);
+      final list = (await api.episodes(p.id))!;
+      final id = list.value.single.id;
+      expect(id, greaterThan(1 << 40));
+      expect((await api.episode(id)).episode.title, 'Čaj');
+      expect(await api.episodes(p.id, ifNoneMatch: list.etag), isNull);
+      var etag = (await api.podcasts())!.etag;
+      expect(await api.podcasts(ifNoneMatch: etag), isNull);
+      await api.setShowInNewEpisodes(p.id, false);
+      final modified = (await api.podcasts(ifNoneMatch: etag))!;
+      expect(modified.value.single.showInNewEpisodes, isFalse);
+      etag = modified.etag;
+      await api.unsubscribe(p.id);
+      expect((await api.podcasts(ifNoneMatch: etag))!.value, isEmpty);
+      await store.writeStates(
+        [],
+        queue: QueueState(episodeIds: [id], updatedAt: now),
+      );
+      final queued = (await api.podcasts())!;
+      expect(queued.value.single.subscribed, isFalse);
+      await store.writeStates([
+        EpisodeState(
+          episodeId: id,
+          positionMs: 0,
+          status: EpisodeStatus.played,
+          updatedAt: now,
+        ),
+      ], queue: QueueState(episodeIds: [], updatedAt: now));
+      expect(
+        (await api.podcasts(ifNoneMatch: queued.etag))!
+            .value
+            .single
+            .playedCount,
+        1,
+      );
+      final again = await api.subscribe('$base/a');
+      expect(
+        (again.id, again.subscribed, again.showInNewEpisodes),
+        (p.id, true, false),
+      );
+      expect(requests, 1);
+      await checkDelay(p.id, 0, Duration.zero);
+      await api.refreshDue();
+      expect(requests, 2);
+      await store.clearLibrary('new', local: true);
+      final other = LocalApiClient(store);
+      final newer = await other.subscribe(base);
+      expect(newer.id, greaterThan(p.id));
+      expect(
+        (await other.episodes(newer.id))!.value.single.id,
+        greaterThan(id),
+      );
+    },
+  );
+
+  test(
+    'missing podcasts and episodes, unusable feeds and connection failures',
+    () async {
+      await expectLater(api.episode(2), status(404));
+      await expectLater(api.episodes(1), status(404));
+      await expectLater(api.unsubscribe(3), status(404));
+      await expectLater(api.refreshPodcast(4), status(404));
+      await expectLater(api.setShowInNewEpisodes(5, true), status(404));
+      await expectLater(api.searchPodcast(6, 'ab'), status(404));
+      await expectLater(api.subscribe('not a url'), status(422));
+      handle = (r) => send(r, 'no feed');
+      await expectLater(api.subscribe(base), status(422));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final url = 'http://127.0.0.1:${server.port}';
+      await server.close();
+      await expectLater(api.subscribe(url), offline);
+      expect((await api.podcasts())!.value, isEmpty);
+    },
+  );
+
+  test('matches, archives, reorders and only rewrites changed rows', () async {
+    var items = ['one', 'two', 'three'];
+    handle = (r) => send(
+      r,
+      feed(
+        [
+          for (final item in items)
+            '<item><guid>$item</guid><title>$item</title><description>Notes $item</description><enclosure url="/$item"/></item>',
+        ].join(),
+      ),
+    );
+    final p = await api.subscribe(base);
+    final first = (await api.episodes(p.id))!;
+    await db.execute('CREATE TABLE writes (id INTEGER)');
+    await db.execute(
+      'CREATE TRIGGER edits AFTER UPDATE ON local_episodes BEGIN INSERT INTO writes VALUES (new.id); END',
+    );
+    await api.refreshPodcast(p.id);
+    expect(await api.episodes(p.id, ifNoneMatch: first.etag), isNull);
+    items = ['three', 'one', 'two', 'four'];
+    await api.refreshPodcast(p.id);
+    expect(await db.query('writes'), isEmpty);
+    final ordered = (await api.episodes(p.id, ifNoneMatch: first.etag))!.value;
+    expect(ordered.map((e) => e.title), items);
+    expect(ordered.first.id, first.value.last.id);
+    items.removeAt(0);
+    await api.refreshPodcast(p.id);
+    expect(
+      (await api.episode(ordered.first.id)).episode.removedFromFeed,
+      isTrue,
+    );
+    items.add('three');
+    await api.refreshPodcast(p.id);
+    final detail = await api.episode(ordered.first.id);
+    expect(detail.episode.removedFromFeed, isFalse);
+    expect(detail.description, 'Notes three');
+    expect(await db.query('writes'), [
+      for (var i = 0; i < 2; i++) {'id': ordered.first.id},
+    ]);
+  });
+
+  test(
+    'permanent redirects preserve aliases and reject a different owner',
+    () async {
+      String? target;
+      handle = (r) {
+        if (target != null && r.uri.path == '/old') {
+          r.response.redirect(Uri.parse('$base/$target'), status: 301);
+        } else {
+          send(r, feed());
+        }
+      };
+      final show = await api.subscribe('$base/old');
+      await api.subscribe('$base/other');
+      target = 'other';
+      await api.refreshPodcast(show.id);
+      final conflict = await row(show.id);
+      expect(conflict['feed_url'], '$base/old');
+      expect(conflict['last_error'], 'feed redirects to another known podcast');
+      target = 'new';
+      await api.refreshPodcast(show.id);
+      expect((await row(show.id))['feed_url'], '$base/new');
+      final before = requests;
+      for (final path in ['old', 'new']) {
+        expect((await api.subscribe('$base/$path')).id, show.id);
+      }
+      expect(requests, before);
+    },
+  );
+
+  test('Unicode search, distinct title and description results, filtering before limits', () async {
+    handle = (r) => send(
+      r,
+      feed(
+        [
+          for (var i = 0; i < 310; i++)
+            '<item><title>Žluťoučký $i</title><description>Řeka</description><enclosure url="/$i"/></item>',
+        ].join(),
+      ),
+    );
+    final p = await api.subscribe(base);
+    final ids = (await api.episodes(p.id))!.value.map((e) => e.id).toList();
+    await store.writeStates([
+      for (final id in ids.take(205))
+        EpisodeState(
+          episodeId: id,
+          positionMs: 0,
+          status: EpisodeStatus.played,
+          updatedAt: now,
+        ),
+    ]);
+    await expectLater(api.searchAll(' 😄 '), status(400));
+    await expectLater(api.searchPodcast(p.id, ' u '), status(400));
+    const query = 'Zlutoucky\u0085\u2003reKa';
+    expect(await api.searchPodcast(p.id, query), ids.take(200));
+    expect(await api.searchPodcast(p.id, query, played: false), ids.skip(205));
+    expect(await api.searchAll('zlutoucky'), isEmpty);
+    expect(await api.searchAll(query), ids.reversed.take(100));
+    expect(
+      await api.searchAll(query, played: true),
+      ids.reversed.skip(105).take(100),
+    );
+    expect(
+      await api.searchAll(List.generate(1200, (i) => 'word$i').join(' ')),
+      isEmpty,
+    );
+    await api.unsubscribe(p.id);
+    expect(await api.searchAll(query), isEmpty);
+    expect(await api.searchPodcast(p.id, query), hasLength(200));
+  });
+
+  test('directory country, Czech fallback, aliases and errors', () async {
+    final seen = <String>[];
+    handle = (r) {
+      switch (r.uri.path) {
+        case '/apple':
+          seen.add('apple-${r.uri.queryParameters['country']}');
+          send(
+            r,
+            jsonEncode({
+              'results': [
+                {'feedUrl': '$base/list', 'collectionName': 'Studio'},
+              ],
+            }),
+          );
+        case '/youradio':
+          seen.add('youradio');
+          send(r, '[{"headline":"News","rss_feed_url":"$base/news"}]');
+        default:
+          send(r, feed());
+      }
+    };
+    LocalApiClient client(Locale locale) => LocalApiClient(
+      store,
+      locale: locale,
+      appleUrl: '$base/apple',
+      youradioUrl: '$base/youradio',
+    );
+    final p = await api.subscribe('$base/list');
+    final cz = client(const Locale('en', 'CZ'));
+    expect((await cz.searchDirectory('News')).map((p) => p.subscribed), [
+      false,
+      true,
+    ]);
+    await api.unsubscribe(p.id);
+    expect(
+      (await client(const Locale('cs')).searchDirectory('News'))
+          .last
+          .subscribed,
+      isFalse,
+    );
+    await client(const Locale('en', 'IE')).searchDirectory('News');
+    expect(seen, [
+      'apple-CZ',
+      'youradio',
+      'apple-null',
+      'youradio',
+      'apple-IE',
+    ]);
+    await expectLater(cz.searchDirectory('X'), status(400));
+    handle = (r) => send(r, 'bad');
+    await expectLater(cz.searchDirectory('News'), status(502));
+  });
+
+  test(
+    'publisher thumbnail checks the address and Android Wi-Fi preference',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      final client = LocalApiClient(
+        store,
+        network: () async => [network],
+        settings: settings,
+      );
+      handle = (r) {
+        if (r.uri.path == '/image') {
+          r.response.add(
+            base64Decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs='),
+          );
+          r.response.close();
+        } else {
+          send(
+            r,
+            feed(
+              '<item><title>Tea</title><itunes:image href="/image"/><enclosure url="/a"/></item>',
+            ),
+          );
+        }
+      };
+      final p = await client.subscribe(base);
+      final e = (await client.episodes(p.id))!.value.single;
+      await expectLater(client.episodeThumbnail(e.id, 'wrong'), status(404));
+      network = ConnectivityResult.mobile;
+      await expectLater(client.episodeThumbnail(e.id, e.imageUrl!), offline);
+      expect(requests, 1);
+      settings.downloadOnWifiOnly = false;
+      expect((await client.episodeThumbnail(e.id, e.imageUrl!)).take(2), [
+        255,
+        216,
+      ]);
+      settings.downloadOnWifiOnly = true;
+      network = ConnectivityResult.wifi;
+      expect(await client.episodeThumbnail(e.id, e.imageUrl!), isNotEmpty);
+    },
+  );
+
+  test('OPML runs four feeds at a time and reports failures in input order', () async {
+    await expectLater(api.importOpml('broken'), status(400));
+    await api.subscribe('$base/known');
+    final gate = Completer<void>();
+    handle = (r) async {
+      await gate.future;
+      send(r, r.uri.path.contains('bad') ? 'broken' : feed());
+    };
+    final result = api.importOpml(
+      '<opml><body>${[
+        for (final name in ['bad1', 'a', 'b', 'c', 'known', 'bad2', 'd', 'a']) '<outline xmlUrl="$base/$name"/>',
+      ].join()}</body></opml>',
+      timeout: const Duration(milliseconds: 1),
+    );
+    await until(() => requests == 5);
+    expect(requests, 5);
+    gate.complete();
+    final imported = await result;
+    expect((imported.added, imported.existing), (4, 2));
+    expect(imported.failed.map((f) => f.feedUrl), ['$base/bad1', '$base/bad2']);
+    final exported = await api.exportOpml();
+    expect(exported, contains('xmlUrl="$base/a"'));
+    expect((await api.importOpml(exported)).existing, 5);
+  });
+
+  test(
+    'claim is durable before fetching and all callers join the attempt',
+    () async {
+      final p = await api.subscribe(base);
+      final gate = Completer<void>();
+      handle = (r) async {
+        await gate.future;
+        send(r, feed());
+      };
+      now = now.add(const Duration(hours: 1));
+      final automatic = api.refreshDue();
+      await until(() => requests > 1);
+      await checkDelay(p.id, 1, const Duration(minutes: 114));
+      final single = api.refreshPodcast(p.id);
+      expect((await api.refresh()).running, isTrue);
+      while ((await api.refreshStatus()).total == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(await api.refresh(), (running: true, done: 0, total: 1));
+      gate.complete();
+      await single;
+      await waitForPass(api);
+      expect(await automatic, isTrue);
+      expect(requests, 2);
+      expect(await api.refreshStatus(), (running: false, done: 0, total: 0));
+      await checkDelay(p.id, 0, const Duration(hours: 1));
+      await api.unsubscribe(p.id);
+      await expectLater(api.refreshPodcast(p.id), status(404));
+    },
+  );
+
+  test(
+    'failure backoff, jitter and conditional success after a clock change',
+    () async {
+      jitter = 0;
+      handle = (r) {
+        r.response.headers.set('ETag', '"v1"');
+        send(r, feed());
+      };
+      final p = await api.subscribe(base);
+      await checkDelay(p.id, 0, const Duration(minutes: 54));
+      handle = (r) {
+        r.response.statusCode = 503;
+        r.response.close();
+      };
+      for (var i = 1; i <= 6; i++) {
+        await api.refreshPodcast(p.id);
+        await checkDelay(
+          p.id,
+          i,
+          i >= 5 ? const Duration(hours: 24) : Duration(minutes: 54 << i),
+        );
+      }
+      expect((await row(p.id))['last_error'], contains('503'));
+      expect(await api.refreshDue(), isFalse);
+      now = now.subtract(const Duration(minutes: 1));
+      jitter = 1;
+      handle = (r) {
+        expect(r.headers.value('if-none-match'), '"v1"');
+        r.response.statusCode = 304;
+        r.response.close();
+      };
+      expect(await api.refreshDue(), isTrue);
+      await checkDelay(p.id, 0, const Duration(minutes: 66));
+      expect((await row(p.id))['last_error'], isNull);
+      expect((await api.episodes(p.id))!.value, hasLength(1));
+    },
+  );
+
+  test(
+    'connection failure restores the count and retries after a minute',
+    () async {
+      final p = await api.subscribe(base);
+      handle = (r) {
+        r.response.statusCode = 500;
+        r.response.close();
+      };
+      await api.refreshPodcast(p.id);
+      final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final url = 'http://127.0.0.1:${closed.port}';
+      await closed.close();
+      handle = (r) => r.response.redirect(Uri.parse(url));
+      await expectLater(api.refreshPodcast(p.id), offline);
+      expect((await row(p.id))['last_error'], contains('refused'));
+      await checkDelay(p.id, 1, const Duration(minutes: 1));
+      await api.refresh();
+      await expectLater(waitForPass(api), offline);
+      expect((await api.refreshStatus()).running, isFalse);
+      network = ConnectivityResult.none;
+      now = now.add(const Duration(minutes: 1));
+      await expectLater(api.refresh(), offline);
+      expect(await api.refreshDue(), isFalse);
+      network = ConnectivityResult.mobile;
+      expect(await api.refreshDue(), isTrue);
+      await checkDelay(p.id, 1, const Duration(minutes: 1));
+    },
+  );
+
+  test('automatic pass keeps one slot for a single manual refresh', () async {
+    for (var i = 0; i < 5; i++) {
+      await api.subscribe('$base/$i');
+    }
+    now = now.add(const Duration(hours: 2));
+    final waiting = <HttpRequest>[];
+    handle = waiting.add;
+    final pass = api.refreshDue();
+    await until(() => waiting.length == 3);
+    final p = (await api.podcasts())!.value.last;
+    final single = api.refreshPodcast(p.id);
+    await until(() => waiting.length == 4);
+    final last = waiting.singleWhere((r) => r.uri.path == '/4');
+    send(last, feed());
+    await single;
+    expect(waiting, hasLength(4));
+    handle = (r) => send(r, feed());
+    for (final r in waiting.where((r) => r != last)) {
+      send(r, feed());
+    }
+    expect(await pass, isTrue);
+    expect(requests, 10);
+  });
+
+  test('a late fetch cannot write after library replacement', () async {
+    final p = await api.subscribe(base);
+    final gate = Completer<void>();
+    handle = (r) async {
+      await gate.future;
+      send(r, feed());
+    };
+    now = now.add(const Duration(hours: 2));
+    final pass = api.refreshDue();
+    await until(() => requests == 2);
+    await store.clearLibrary('replacement', local: true);
+    gate.complete();
+    await expectLater(pass, status(409));
+    expect(await db.query('local_episodes'), isEmpty);
+    expect(await db.query('local_feed_aliases'), isEmpty);
+    expect(p.id, isPositive);
+  });
+
+  test(
+    'closing interrupts native fetches and suppresses queued work',
+    () async {
+      for (var i = 0; i < 5; i++) {
+        await api.subscribe('$base/$i');
+      }
+      handle = (r) {};
+      await api.refresh();
+      await until(() => requests == 8);
+      api.close();
+      await expectLater(
+        waitForPass(api).timeout(const Duration(seconds: 3)),
+        offline,
+      );
+      await expectLater(api.subscribe(base), offline);
+      expect(requests, 8);
+    },
+  );
+
+  test('state acknowledgement and unsupported operations', () async {
+    final states = [EpisodeState.initial(3)];
+    final queue = QueueState(episodeIds: [3], updatedAt: now);
+    final ack = await api.pushState(episodes: states, queue: queue);
+    expect(ack.episodes, same(states));
+    expect(ack.queue, same(queue));
+    expect(ack.serverId, 'device');
+    expect(ack.unknown, isEmpty);
+    expect(await api.fetchState(), isNull);
+    expect(await api.episodeState(3), isNull);
+    await expectLater(
+      api.fetchState(wait: const Duration(seconds: 1)),
+      throwsA(isA<StateWaitUnsupported>()),
+    );
+    await expectLater(api.changeFeed(1, base), throwsUnsupportedError);
+    await expectLater(
+      api.login(serverUrl: base, username: '', password: '', deviceName: ''),
+      throwsUnsupportedError,
+    );
+    await expectLater(api.logout(), throwsUnsupportedError);
+  });
+
+  test('upgrading version 5 keeps the complete server copy, then a local catalogue survives restart', () async {
+    final directory = await Directory.systemTemp.createTemp('catalogue-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/library.db';
+    final legacy = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 5,
+        onCreate: (db, _) => LocalStore.createSchema(db),
+      ),
+    );
+    final old = LocalStore(legacy);
+    await old.setMeta(MetaKey.podcastsEtag, 'saved');
+    await old.setMeta(MetaKey.serverId, 'server');
+    await old.replacePodcasts([
+      Podcast(id: 1, title: 'Show', feedUrl: base, showInNewEpisodes: false),
+    ], {});
+    await old.replaceEpisodes(1, [
+      Episode(
+        id: 2,
+        podcastId: 1,
+        title: 'Episode',
+        enclosureUrl: '$base/audio',
+      ),
+    ], const EpisodeListInfo('3', 'tag'));
+    await old.setDescription(2, 'Notes', '3', replace: true);
+    await old.writeStates(
+      [EpisodeState.initial(2)],
+      queue: QueueState(episodeIds: [2], updatedAt: now),
+      pending: {2, null},
+    );
+    final before = {
+      for (final table in [
+        'podcasts',
+        'episodes',
+        'episode_lists',
+        'episode_states',
+        'descriptions',
+        'queue',
+        'meta',
+      ])
+        table: await legacy.query(table),
+    };
+    await legacy.close();
+    final upgraded = await LocalStore.open(databaseFactoryFfi, path);
+    expect(await upgraded.getVersion(), 6);
+    for (final entry in before.entries) {
+      expect(await upgraded.query(entry.key), entry.value);
+    }
+    final fresh = LocalStore(upgraded);
+    await fresh.clearLibrary('device', local: true);
+    final client = LocalApiClient(fresh);
+    final podcast = await client.subscribe(base);
+    final etag = (await client.podcasts())!.etag;
+    await upgraded.close();
+    final disk = LocalStore(await LocalStore.open(databaseFactoryFfi, path));
+    addTearDown(disk.db.close);
+    await disk.load();
+    expect(disk.meta(MetaKey.localMode), '1');
+    expect(disk.meta(MetaKey.serverId), 'device');
+    final restarted = LocalApiClient(disk);
+    expect(await restarted.podcasts(ifNoneMatch: etag), isNull);
+    expect((await restarted.subscribe(base)).id, podcast.id);
+    expect((await restarted.episodes(podcast.id))!.value.single.title, 'Čaj');
+    expect(requests, 1);
+  });
+
+  test('10,000 episodes and one new item keep the UI isolate responsive', () async {
+    final items = [
+      for (var i = 0; i < 10000; i++)
+        '<item><guid>ep$i</guid><title>News $i</title><description>Notes for episode $i</description><enclosure url="/audio/$i"/></item>',
+    ];
+    var body = feed(items.join());
+    handle = (r) => send(r, body);
+    Future<T> measure<T>(String name, Future<T> Function() action) async {
+      final watch = Stopwatch()..start();
+      var last = Duration.zero;
+      var longest = Duration.zero;
+      var ticks = 0;
+      void tick() {
+        final time = watch.elapsed;
+        if (time - last > longest) longest = time - last;
+        last = time;
+        ticks++;
+      }
+
+      final timer = Timer.periodic(
+        const Duration(milliseconds: 5),
+        (_) => tick(),
+      );
+      try {
+        return await action();
+      } finally {
+        timer.cancel();
+        tick();
+        expect(ticks, greaterThan(2));
+        // ignore: avoid_print
+        print(
+          '$name took ${watch.elapsedMicroseconds / 1000} ms, longest gap ${longest.inMicroseconds / 1000} ms',
+        );
+      }
+    }
+
+    final p = await measure('subscribe', () => api.subscribe(base));
+    expect(p.episodeCount, 10000);
+    body = feed(
+      '<item><title>Extra</title><enclosure url="/new"/></item>${items.take(9999).join()}',
+    );
+    await measure('refresh', () => api.refreshPodcast(p.id));
+    expect((await api.podcasts())!.value.single.episodeCount, 10001);
+  });
+}
