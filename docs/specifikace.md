@@ -10,11 +10,15 @@ rozposlouchané díly odděleně od fronty a vyřazení dílu („už nechci pos
 upřesněná pravidla synchronizace a fronty, délka dílu z přehrávače ve stavu dílu, hromadné
 vyřazení podle stavu dílu a fronty, scénář 11 a rozhodnuté otázky O1 až O4 a O6.
 
+Úpravy z 29. 12.: aplikace umí běžet i bez serveru, přejít na server a zpátky bez ztráty knihovny
+a uložit ji do souboru (oddíl 4.5).
+
 ## 1. Cíl
 
 EasyPodcast je malý vlastní systém na poslech podcastů pro jednoho posluchače: server v Go na M1S
 a klient ve Flutteru pro Android a Linux. Nahradil dřívější podcastové servery. Umí méně než ony,
-ale co umí, funguje spolehlivě.
+ale co umí, funguje spolehlivě. Kdo poslouchá jen na jednom zařízení, server nepotřebuje: aplikace
+umí běžet i sama (oddíl 4.5).
 
 Hotovo je, když:
 
@@ -54,18 +58,20 @@ v Androidu na to nestačí.
 
 ## 4. Co systém umí
 
+Oddíly 4.1 až 4.4 popisují používání se serverem. Co se bez něj liší, říká oddíl 4.5.
+
 ### 4.1 Odběry a díly
 
 - Nový podcast se přidá hledáním podle názvu v adresářích podcastů nebo vložením adresy
   feedu. Podcasty, které už jsou v odběrech, jsou ve výsledcích označené a klepnutí je rovnou
   otevře. U ostatních se klepnutí nejdřív potvrdí, pak se podcast přidá a otevře (O14).
 - Import a export OPML.
-- Feedy čte jen server, aplikace ne. Server je stahuje každou hodinu, podmíněně přes `ETag`
-  a `Last-Modified`, po chybách s delší prodlevou. Na stránce podcastu potažení seznamu dolů
-  nebo ikona ⟳ obnoví jen tento podcast. Nové díly (potažením nebo ikonou ⟳) a záhlaví okna
-  na Linuxu obnovují všechny odběry nebo se připojí k probíhajícímu obnovení všech. Záhlaví
-  při obnovení všech ukazuje počet feedů, u kterých pokus o stažení skončil, a celkový počet.
-  Ikona ⟳ se mezitím mění v kroužek, který se plní.
+- Feedy čte server, aplikace jen tehdy, když běží bez něj. Server je stahuje každou hodinu,
+  podmíněně přes `ETag` a `Last-Modified`, po chybách s delší prodlevou. Na stránce podcastu
+  potažení seznamu dolů nebo ikona ⟳ obnoví jen tento podcast. Nové díly (potažením nebo ikonou ⟳) a
+  záhlaví okna na Linuxu obnovují všechny odběry nebo se připojí k probíhajícímu obnovení všech.
+  Záhlaví při obnovení všech ukazuje počet feedů, u kterých pokus o stažení skončil, a celkový
+  počet. Ikona ⟳ se mezitím mění v kroužek, který se plní.
 - Zrušení odběru jen zastaví stahování feedu. Díly i jejich stav zůstanou a nové přidání stejné
   adresy odběr obnoví.
 - Seznam podcastů je řazený podle počtu přehraných dílů, po přepnutí abecedně.
@@ -177,6 +183,39 @@ označovat díly a upravovat frontu. Změny posílá přes API serveru. Soukrom�
 zaznamenanou změnu, pokud se její hodnoty mezitím nezměnily. Názvy a popisy z feedů jsou
 nedůvěryhodný obsah.
 
+### 4.5 Bez serveru
+
+- Při prvním spuštění si posluchač vybere „Používat bez serveru“, nebo „Připojit k serveru“. Aplikace
+  má vždy jen jednu knihovnu a volbu jde později změnit v Nastavení. Prázdná knihovna se otevře na
+  seznamu podcastů, kde jde hned přidat první.
+- Bez serveru dělá aplikace jeho práci sama: stahuje feedy, páruje díly, hledá v popisech
+  i v adresářích podcastů a zmenšuje obrázky dílů. Běží v ní stejný kód v Go jako na serveru
+  (oddíl 8), takže feed dopadne v obou režimech stejně. Odběry, stav dílů a fronta jsou jen
+  v zařízení a nikam se neposílají. Všechno ostatní funguje jako se serverem.
+- Feedy se obnovují při spuštění aplikace, při návratu do popředí a po návratu sítě, vždy jen ty,
+  které jsou na řadě: hodinu po posledním úspěchu. Dokud je aplikace v popředí nebo hraje, hlídá to
+  každých 15 minut. Seznamy se po automatickém obnovení překreslí jednou, až na konci. Ruční
+  obnovení funguje jako se serverem. Se zavřenou aplikací se nic nestahuje.
+- Chybějící spojení není chyba feedu a pokus se brzy zopakuje. Jen chyba samotného feedu prodlevu
+  prodlužuje, nejvýš na 24 hodin.
+- Podcasty se hledají v Apple Podcasts pro zemi nastavenou v zařízení. Youradio Talk přijde na řadu
+  jen tehdy, když má zařízení nastavenou češtinu nebo Česko.
+- Náhled obrázku dílu dělá zařízení z obrázku od vydavatele. Při volbě „Stahovat jen přes Wi-Fi“ ho
+  mimo Wi-Fi nestahuje a ukáže obálku podcastu.
+- **Přechod na server** („Připojit k serveru“): aplikace po přihlášení předá serveru všechny podcasty
+  i s díly, které z feedů mezitím zmizely, a potom stavy dílů a frontu. Se vším, co už server má, se to
+  spojí podle stejných pravidel jako při čtení feedu; ze dvou stavů jednoho dílu a ze dvou front platí
+  novější. Dokud není předané všechno, nic se v zařízení nemění, takže přenos jde zrušit i zopakovat.
+  Stažené díly zůstanou. S vypnutým přepínačem „Přenést knihovnu na server“ naopak knihovnu
+  v zařízení po potvrzení nahradí ta ze serveru.
+- **Odpojení od serveru** („Odpojit a používat bez serveru“): aplikace pokračuje s tím, co má,
+  i uprostřed poslechu. Funguje to i bez spojení, třeba když server navždy skončil. Na serveru se nic
+  nesmaže. Po odhlášení ze serveru jde pokračovat stejně, volbou „Používat bez serveru“.
+- **Záloha** (jen bez serveru): „Uložit zálohu“ zapíše celou knihovnu do jednoho souboru a „Obnovit ze
+  zálohy“ jí nahradí obsah aplikace, třeba v novém telefonu. Stažené díly v ní nejsou. Poškozený nebo
+  cizí soubor aplikace odmítne a knihovna zůstane, jak byla.
+- MCP server (oddíl 4.4) bez serveru nefunguje.
+
 ## 5. Co systém dělat nebude
 
 - video a YouTube, přepisy, funkce AI přímo v aplikaci. Vlastní agenti posluchače mohou
@@ -186,13 +225,15 @@ nedůvěryhodný obsah.
 - upozornění na nové díly;
 - stahování, převod a přeposílání dílů na serveru;
 - více uživatelů (O17);
+- synchronizace mezi zařízeními bez serveru a obnovování feedů na pozadí bez serveru;
 - iOS, Windows a macOS;
 - gPodder API (O18);
 - rozšíření Podcasting 2.0 (kapitoly: O8).
 
 ## 6. Synchronizace
 
-Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopadu.
+Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopadu. Platí, když aplikace
+používá server; bez něj není co synchronizovat.
 
 1. **Stav dílu** drží server: pozici, stav (žádný, přehráno nebo vyřazeno), délku změřenou
    přehrávačem a čas změny podle hodin zařízení. Klíčem je ID dílu, které přidělil server. Seznam
@@ -251,7 +292,9 @@ Co nejjednodušší pravidla. Každé míří na konkrétní selhání z listopa
 - Vlastní databáze a role ve sdíleném PostgreSQL. Role vidí jen svou databázi. Databáze je
   v noční záloze od prvního dne.
 - Feedy čte knihovna gofeed. Díl se páruje podle GUID, bez GUID podle adresy souboru. Když se
-  změní jen adresa souboru, server ji přepíše. Díly, které z feedu zmizí, server nemaže.
+  změní jen adresa souboru, server ji přepíše. Díly, které z feedu zmizí, server nemaže. Čtení feedů,
+  párování dílů, hledání v adresářích a náhledy jsou v balíku `server/feed`, který používá i aplikace
+  bez serveru.
 - U každého feedu je v aplikaci vidět čas posledního úspěšného stažení a poslední chyba.
 - `/health` pro stránku stavu M1S.
 - Adresa: `easypodcast.jiri.one` (O2). Přístup z domácí sítě: O20.
@@ -281,6 +324,7 @@ API (náčrt, JSON):
 | `GET /api/episodes/{id}/thumbnail` | malý náhled vlastního obrázku dílu pro seznam dílů podcastu |
 | `POST /api/podcasts`, `DELETE /api/podcasts/{id}` | přidat a zrušit odběr (díly i stav zůstanou) |
 | `PUT /api/podcasts/{id}/feed` | změnit adresu feedu (díly i stav zůstanou) |
+| `POST /api/podcasts/import` | převzít podcast s díly z aplikace, která běžela bez serveru, a vrátit ID dílů |
 | `POST /api/podcasts/{id}/refresh` | obnovit jeden odebíraný podcast a počkat na konec pokusu |
 | `GET /api/directory` | hledání podcastů v adresářích, odebírané označené (O14) |
 | `POST /api/refresh` | spustit ruční obnovení všech odběrů nebo se připojit k probíhajícímu, vrátit jeho stav |
@@ -294,8 +338,11 @@ API (náčrt, JSON):
 - Knihovny: just_audio s audio_service (oznámení, sluchátka, Android Auto), na Linuxu media_kit
   a MPRIS, sqflite (SQLite) pro místní data a neodeslané stavy, background_downloader pro
   stahování.
+- Kód v Go z balíku `server/feed` je v aplikaci jako sdílená knihovna, kterou Dart volá přes FFI
+  mimo vlákno rozhraní. Pro každou architekturu přidá asi 9 MB. Načte se až při prvním použití,
+  takže se serverem neběží vůbec.
 - Místní kopie odběrů, dílů a stavu. Bez sítě funguje všechno kromě nových dílů, změn odběrů,
-  popisů dílů a přehrávání nestažených dílů.
+  popisů dílů (ty jen se serverem) a přehrávání nestažených dílů.
 - Když nic nehraje, aplikace na pozadí jen dokončuje rozběhnutá stahování a odesílání čekajících
   změn, to druhé jen dokud běží její proces (pravidlo 2).
 - Oprávnění jen pro síť, oznámení a přehrávání na pozadí (aplikace PodFetch chce i mikrofon).
@@ -326,7 +373,10 @@ API (náčrt, JSON):
 5. **Stažené.**
 6. **Přehrávač** se otevře z malého přehrávače, který je vidět na všech ostatních obrazovkách.
 7. **Nastavení:** server a přihlášení, skoky, přepínač rychlosti a časovače spánku (rychlost jen
-   když je zapnutý), pokračování fronty, živé změny z ostatních zařízení, stahování, stav feedů.
+   když je zapnutý), pokračování fronty, živé změny z ostatních zařízení, stahování, stav feedů. Bez
+   serveru místo živých změn záloha.
+
+Při prvním spuštění jim předchází volba, jestli aplikace poběží se serverem, nebo bez něj.
 
 Dolní lišta: Rozposlouchané, Fronta, Podcasty a Stažené. Do šířky HiBreaku se vejdou čtyři
 položky s krátkými popisky, pátá už těžko (O7).
@@ -350,6 +400,10 @@ položky s krátkými popisky, pátá už těžko (O7).
 - Na Linuxu aplikace při startu odebere ostatním uživatelům přístup ke složce s daty, kde je
   místní databáze i token. Když to systém nedovolí, aplikace běží dál.
 - Žádná telemetrie. Navenek se server připojuje jen k adresám feedů, k obrázkům dílů, ze kterých dělá náhledy, a při hledání podcastu k adresářům Apple Podcasts a Youradio Talk (O14). Oba dostanou jen hledaný text, a to od serveru, ne od telefonu. Když adresář hledání přesměruje jinam, dostane text i cíl přesměrování. Youradio se server ptá, jen když Apple nic odpovídajícího nenajde. Náhledy obrázků ve výsledcích načítá aplikace přímo ze serverů Applu a Youradia (`i.actve.net`), stejně jako obrázky podcastů a celé obrázky dílů načítá od vydavatelů.
+- Bez serveru se k feedům, adresářům i obrázkům připojuje přímo zařízení, takže tyto služby vidí jeho
+  adresu.
+- Záloha knihovny není šifrovaná a jsou v ní i adresy soukromých feedů s přístupovými klíči. Aplikace
+  na to před uložením upozorňuje.
 
 ## 10. Postup
 
@@ -361,6 +415,7 @@ položky s krátkými popisky, pátá už těžko (O7).
 | E3 | Android: fronta, Android Auto | projdou scénáře 2 a 5 a dva týdny poslechu proběhnou jen s EasyPodcastem |
 | E4 | Linux (případně web) | projde scénář 6 a díl dohraný v autě (scénář 2) je přehraný i na PC |
 | E5 | smazat staré podcastové servery, doplnit README m1s-hosting (hotovo 27. 12. 2026) | nic starého neběží |
+| E6 | aplikace bez serveru, přechody oběma směry a záloha | projdou scénáře 12 až 15 |
 
 Živé změny, původně plánované po E5 přes SSE, fungují přes čekající `GET /api/state` (oddíl 6,
 pravidlo 6).
@@ -380,6 +435,10 @@ pravidlo 6).
 | 9 | díl vyřazený na HiBreaku | na Palmě zmizí z rozposlouchaných, smaže se stažený soubor a mezi přehrané se nepočítá |
 | 10 | restart M1S během poslechu | žádný stav se neztratí |
 | 11 | Palma hraje bez sítě, po pauze se připojí k Wi-Fi a aplikaci na ní nikdo neotevře, potom pokračuje HiBreak | pokud proces aplikace na Palmě ještě běží, HiBreak pokračuje od pozice z Palmy; jinak jen tehdy, když se aplikace na Palmě otevře dřív, než HiBreak začne hrát (oddíl 12) |
+| 12 | nová instalace bez serveru: přidání podcastů, poslech, ukončení a nové spuštění | odběry, pozice i fronta zůstanou, nové díly se načtou samy a všechno ostatní funguje i bez sítě |
+| 13 | přechod na server, který už část podcastů má | server i ostatní zařízení mají odběry, díly včetně zmizelých z feedu, novější ze dvou stavů a frontu; nic není dvakrát a stažené díly zůstanou |
+| 14 | odpojení od serveru, který neodpovídá | knihovna i přehrávání pokračují a první obnovení feedů nic nezdvojí |
+| 15 | obnovení ze zálohy v jiném zařízení | odběry, díly, stavy i fronta jsou stejné |
 
 ## 12. Známá omezení
 
@@ -398,6 +457,10 @@ pravidlo 6).
   jeho novější poslech pak platí (scénář 11).
 - Když se fronta upraví na zařízení, které nemá její aktuální verzi (třeba na Palmě bez sítě),
   platí po připojení celá jen novější z obou verzí a úpravy v té druhé se ztratí.
+- Bez serveru se nové díly načtou, jen když aplikace běží. Když vydavatel ve feedu drží jen pár
+  posledních dílů a aplikace se dlouho neotevře, ty mezi tím se do knihovny nedostanou.
+- Po odpojení od serveru chybí popis dílům, které už nejsou ve feedu a jejichž popis si aplikace dřív
+  neuložila.
 
 ## 13. Otevřené otázky
 

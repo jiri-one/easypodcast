@@ -66,10 +66,11 @@ class _StartPageState extends State<StartPage> {
         Text(strings.startQuestion, style: buttonLabelStyle),
         const SizedBox(height: 20),
         EinkButton(
-          strings.withoutServer,
+          _busy ? strings.syncLoading : strings.withoutServer,
           primary: true,
           minHeight: 52,
           onPressed: _busy ? null : _start,
+          alternatives: [strings.withoutServer, strings.syncLoading],
         ),
         const SizedBox(height: 8),
         Text(strings.withoutServerHelp, style: detailStyle),
