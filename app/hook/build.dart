@@ -67,7 +67,8 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
         '-buildmode=c-shared',
         '-trimpath',
         '-ldflags',
-        '-s -w -extldflags \'"$linker"\'',
+        // By default Android keeps counting memory that Go has freed as the app's.
+        '-s -w -X=runtime.godebugDefault=madvdontneed=1 -extldflags \'"$linker"\'',
         '-o',
         library.toFilePath(),
         './applib',
