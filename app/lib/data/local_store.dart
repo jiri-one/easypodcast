@@ -123,13 +123,14 @@ class LocalStore {
         feed_episode_order TEXT, episodes_version INTEGER NOT NULL DEFAULT 0)''')
       ..execute('''CREATE TABLE local_feed_aliases (
         url TEXT PRIMARY KEY, podcast_id INTEGER NOT NULL)''')
+      // Long texts come last, so that lists do not read their overflow pages.
       ..execute(
         '''CREATE TABLE local_episodes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, podcast_id INTEGER NOT NULL, guid TEXT NOT NULL,
-        title TEXT NOT NULL, published_at INTEGER, duration_s INTEGER, enclosure_url TEXT NOT NULL,
-        enclosure_type TEXT, enclosure_length INTEGER, link TEXT, image_url TEXT,
-        description TEXT NOT NULL, estimated_publication INTEGER, removed_from_feed INTEGER NOT NULL,
-        search_title TEXT NOT NULL, search_description TEXT NOT NULL, fingerprint TEXT NOT NULL)''',
+        id INTEGER PRIMARY KEY AUTOINCREMENT, podcast_id INTEGER NOT NULL,
+        removed_from_feed INTEGER NOT NULL, published_at INTEGER, estimated_publication INTEGER,
+        duration_s INTEGER, enclosure_length INTEGER, fingerprint TEXT NOT NULL, guid TEXT NOT NULL,
+        enclosure_url TEXT NOT NULL, enclosure_type TEXT, link TEXT, image_url TEXT, title TEXT NOT NULL,
+        search_title TEXT NOT NULL, search_description TEXT NOT NULL, description TEXT NOT NULL)''',
       )
       ..execute(
         'CREATE INDEX local_episodes_podcast ON local_episodes (podcast_id, removed_from_feed, id)',
@@ -302,7 +303,7 @@ class LocalStore {
         _episodeRow(episodes[i], i),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-      if (batch.length >= 256 && meta(MetaKey.localMode) != null) {
+      if (batch.length >= 256) {
         await batch.commit(noResult: true);
         batch = txn.batch();
       }
