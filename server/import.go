@@ -43,7 +43,7 @@ func (a *api) importPodcast(w http.ResponseWriter, r *http.Request) {
 	addresses := append([]string{input.FeedURL}, input.Aliases...)
 	for i, raw := range addresses {
 		u, err := feed.NormalizeURL(raw)
-		if err != nil || strings.ContainsRune(raw, 0) {
+		if err != nil {
 			apiError(w, http.StatusBadRequest, "invalid feed_url or alias")
 			return
 		}

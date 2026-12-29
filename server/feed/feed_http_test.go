@@ -192,7 +192,7 @@ func TestConnectionErrors(t *testing.T) {
 		connection bool
 	}{
 		{context.DeadlineExceeded, true}, {context.Canceled, true},
-		{&net.DNSError{}, true}, {syscall.ECONNRESET, true}, {syscall.ECONNREFUSED, true},
+		{&net.DNSError{IsNotFound: true}, true}, {&net.DNSError{}, true}, {syscall.ECONNRESET, true}, {syscall.ECONNREFUSED, true},
 		{&net.OpError{Op: "dial", Err: syscall.ENETUNREACH}, true},
 		{io.ErrUnexpectedEOF, true}, {errInvalidRedirect, false}, {errPrivateFeed, false},
 		{&net.AddrError{Err: "invalid port"}, false},
@@ -214,6 +214,76 @@ func TestFetchInvalidRedirect(t *testing.T) {
 		t.Cleanup(server.Close)
 		if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", ""); err == nil || IsConnection(err) {
 			t.Errorf("redirect to %q: %v", location, err)
+		}
+	}
+}
+
+func TestFetchBrokenFeedIsNotConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<rss><channel><title>Fixture</channel>")
+	}))
+	defer server.Close()
+	if _, err := NewClient("EasyPodcast/test", true).Fetch(t.Context(), server.URL, "", ""); err != errUnusableFeed || IsConnection(err) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRedirectsKeepAddressPrivate(t *testing.T) {
+	var requests, leaks int
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Referer() != "" {
+			leaks++
+		}
+	}))
+	defer other.Close()
+	server := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer server.Close()
+	client := NewClient("EasyPodcast/test", true)
+	private := server.URL + "/?auth=fixture-secret"
+	_, _ = client.Fetch(t.Context(), private, "", "")
+	_, _ = client.Thumbnail(t.Context(), private)
+	address, _ := url.Parse(private)
+	_ = client.fetchDirectory(t.Context(), *address, nil, nil)
+	if requests != 3 || leaks != 0 {
+		t.Fatalf("%d of %d requests carried the previous address", leaks, requests)
+	}
+}
+
+func TestRedirectLoop(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Redirect(w, r, "/again", http.StatusFound)
+	}))
+	defer server.Close()
+	client := NewClient("EasyPodcast/test", true)
+	if _, err := client.Fetch(t.Context(), server.URL, "", ""); err != errInvalidRedirect || requests.Load() != 10 {
+		t.Errorf("feed: %v after %d requests", err, requests.Load())
+	}
+	if _, err := client.Thumbnail(t.Context(), server.URL); err == nil || IsConnection(err) || requests.Load() != 20 {
+		t.Errorf("thumbnail: %v after %d requests", err, requests.Load())
+	}
+}
+
+func TestFetchDropsUnstorableValues(t *testing.T) {
+	long := strings.Repeat("x", maxFieldBytes)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			w.Header().Set("Location", "/feed?"+r.URL.RawQuery)
+			w.WriteHeader(http.StatusMovedPermanently)
+			return
+		}
+		w.Header().Set("ETag", "caf\xe9")
+		w.Header().Set("Last-Modified", long+"x")
+		_, _ = io.WriteString(w, "<rss><channel><title>Fixture</title></channel></rss>")
+	}))
+	defer server.Close()
+	client := NewClient("EasyPodcast/test", true)
+	for query, want := range map[string]string{"a": "/feed?a", long: "/moved?" + long, "\xff": "/moved?\xff"} {
+		got, err := client.Fetch(t.Context(), server.URL+"/moved?"+query, "", "")
+		if err != nil || got.URL != server.URL+want || got.ETag != "" || got.LastModified != "" || got.Document == nil {
+			t.Errorf("%.10q: %.60q, %v", query, got.URL, err)
 		}
 	}
 }

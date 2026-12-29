@@ -65,13 +65,12 @@ type request struct {
 	YouradioURL string              `json:"youradio_url"`
 	OPML        string              `json:"opml"`
 	Podcasts    []feed.Subscription `json:"podcasts"`
-	large       bool
 }
 
 var errInvalidRequest = errors.New("invalid request")
 var errUnknownMethod = errors.New("unknown method")
 
-func (l *library) call(method, payload string) (reply []byte, large bool) {
+func (l *library) call(method, payload string) (reply []byte) {
 	defer func() {
 		if recover() != nil {
 			reply = errorReply("internal", "feed library panic")
@@ -87,10 +86,9 @@ func (l *library) call(method, payload string) (reply []byte, large bool) {
 	}
 	var input request
 	if !utf8.ValidString(payload) || json.Unmarshal([]byte(payload), &input) != nil {
-		return errorReply("internal", errInvalidRequest.Error()), false
+		return errorReply("internal", errInvalidRequest.Error())
 	}
 	result, err := l.dispatch(ctx, method, &input)
-	large = input.large
 	if err != nil {
 		kind := "feed"
 		switch {
@@ -99,19 +97,13 @@ func (l *library) call(method, payload string) (reply []byte, large bool) {
 		case feed.IsConnection(err):
 			kind = "connection"
 		}
-		return errorReply(kind, err.Error()), large
+		return errorReply(kind, err.Error())
 	}
 	reply, err = json.Marshal(map[string]any{"result": result})
 	if err != nil {
-		return errorReply("internal", "could not encode reply"), large
+		return errorReply("internal", "could not encode reply")
 	}
-	switch ctx.Err() {
-	case context.DeadlineExceeded:
-		return errorReply("connection", feed.ErrTimeout.Error()), large
-	case context.Canceled:
-		return errorReply("connection", "feed request canceled"), large
-	}
-	return reply, large
+	return reply
 }
 
 func errorReply(kind, message string) []byte {
@@ -130,11 +122,10 @@ func (l *library) dispatch(ctx context.Context, method string, r *request) (any,
 		case "normalize_url":
 			return map[string]string{"url": address.String()}, nil
 		case "thumbnail":
-			jpeg, err := l.client().Thumbnail(ctx, r.URL)
+			jpeg, err := l.client().Thumbnail(ctx, address.String())
 			return map[string][]byte{"jpeg": jpeg}, err
 		default:
 			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, r.BodyHash)
-			r.large = f.Large
 			if err != nil {
 				return nil, err
 			}

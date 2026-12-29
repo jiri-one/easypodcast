@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mmcdole/gofeed"
 )
@@ -28,6 +29,8 @@ const FetchSlots = 8
 const fetchTimeout = 60 * time.Second
 const maxFeedBytes = 64 << 20
 const largeFeedBytes = 8 << 20
+const maxFieldBytes = 2 << 10
+const maxAddressBytes = 8 << 10
 
 const (
 	errInvalidFeedURL  = Error("feed_url must be an HTTP or HTTPS URL without credentials")
@@ -68,7 +71,6 @@ type Response struct {
 	LastModified string
 	BodyHash     *string
 	Document     *Document
-	Large        bool
 }
 
 func NormalizeURL(raw string) (*url.URL, error) {
@@ -117,12 +119,21 @@ func NewClient(userAgent string, allowPrivate bool) *Client {
 	}
 	transport.DialContext = dialer.DialContext
 	client := &Client{
-		HTTP: http.Client{Transport: transport}, userAgent: userAgent,
+		HTTP: http.Client{Transport: transport, CheckRedirect: checkRedirect}, userAgent: userAgent,
 		slots: make(chan struct{}, FetchSlots), parsers: make(chan struct{}, 2),
 		reserved: make(chan struct{}, 1), large: make(chan struct{}, 1),
 	}
 	client.thumbnails = newThumbnails(&client.HTTP, userAgent)
 	return client
+}
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	// net/http sends the next host the whole previous address, which can hold a private feed's key.
+	req.Header.Del("Referer")
+	if len(via) >= 10 {
+		return errInvalidRedirect
+	}
+	return nil
 }
 
 // Slow response bodies must leave a parser available for the listener.
@@ -167,7 +178,7 @@ func (e connectionError) Unwrap() error { return e.problem }
 
 func IsConnection(err error) bool {
 	var connection connectionError
-	return errors.As(err, &connection) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	return errors.As(err, &connection) || errors.Is(err, context.Canceled)
 }
 
 func feedTransportError(err error, fallback Error) error {
@@ -203,7 +214,7 @@ func feedTransportError(err error, fallback Error) error {
 		return fallback
 	// net/http reports a malformed Location before calling CheckRedirect.
 	case errors.As(err, &request) && (strings.HasPrefix(request.Err.Error(), "failed to parse Location header") ||
-		request.Err.Error() == "stopped after 10 redirects" || strings.HasPrefix(request.Err.Error(), "unsupported protocol scheme")):
+		strings.HasPrefix(request.Err.Error(), "unsupported protocol scheme")):
 		return fallback
 	default:
 		return connectionError{fallback}
@@ -225,15 +236,15 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, 
 	client := r.HTTP
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		u, err := NormalizeURL(req.URL.String())
-		if len(via) >= 10 || err != nil {
+		if err != nil {
 			return errInvalidRedirect
 		}
-		code := req.Response.StatusCode
-		permanent = permanent && (code == http.StatusMovedPermanently || code == http.StatusPermanentRedirect)
+		code, target := req.Response.StatusCode, storable(u.String())
+		permanent = permanent && target != "" && (code == http.StatusMovedPermanently || code == http.StatusPermanentRedirect)
 		if permanent {
-			canonical = u.String()
+			canonical = target
 		}
-		return nil
+		return checkRedirect(req, via)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -257,7 +268,7 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string, 
 		return Response{}, feedTransportError(err, "feed request failed")
 	}
 	defer resp.Body.Close()
-	result := Response{URL: canonical, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	result := Response{URL: canonical, ETag: storable(resp.Header.Get("ETag")), LastModified: storable(resp.Header.Get("Last-Modified"))}
 	if len(previousHash) > 0 {
 		result.BodyHash = previousHash[0]
 	}
@@ -303,7 +314,6 @@ func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result 
 		return feedTransportError(err, "could not read feed")
 	}
 	if len(body) > largeFeedBytes {
-		result.Large = true
 		select {
 		case r.large <- struct{}{}:
 			defer func() { <-r.large }()
@@ -337,21 +347,40 @@ func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result 
 	return err
 }
 
+// PostgreSQL can neither index longer values nor store invalid UTF-8.
+func storable(value string) string {
+	if len(value) > maxFieldBytes || !utf8.ValidString(value) {
+		return ""
+	}
+	return value
+}
+
+func clip(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
+}
+
 func parseFeed(ctx context.Context, body []byte, base *url.URL) (*Document, error) {
 	f, err := boundedFeed(ctx, body)
 	if err != nil {
 		return nil, err
 	}
 	result := &Document{}
-	result.Title = strings.TrimSpace(f.Title)
+	result.Title = clip(strings.TrimSpace(f.Title), maxFieldBytes)
 	result.Description = plainText(f.Description, base)
 	result.Link = resolveLink(base, f.Link)
 	if len(f.Authors) > 0 {
-		result.Author = f.Authors[0].Name
+		result.Author = clip(f.Authors[0].Name, maxFieldBytes)
 	}
 	if f.Image != nil {
 		result.ImageURL = resolveLink(base, f.Image.URL)
 	}
+	size := 0
 	for _, item := range f.Items {
 		if err := ctx.Err(); err != nil {
 			return nil, feedTransportError(err, "feed request canceled")
@@ -365,8 +394,8 @@ func parseFeed(ctx context.Context, body []byte, base *url.URL) (*Document, erro
 			description = item.Content
 		}
 		e := Episode{
-			GUID: strings.TrimSpace(item.GUID), Title: item.Title, PublishedAt: item.PublishedParsed,
-			EnclosureURL: address, EnclosureType: nonempty(enclosure.Type),
+			GUID: storable(strings.TrimSpace(item.GUID)), Title: clip(item.Title, maxFieldBytes), PublishedAt: item.PublishedParsed,
+			EnclosureURL: address, EnclosureType: nonempty(clip(enclosure.Type, maxFieldBytes)),
 			EnclosureLength: nonnegativeInt(enclosure.Length), Link: resolveLink(base, item.Link),
 			Description: plainText(description, base)}
 		if item.Image != nil {
@@ -374,6 +403,15 @@ func parseFeed(ctx context.Context, body []byte, base *url.URL) (*Document, erro
 		}
 		if item.ITunesExt != nil {
 			e.DurationSeconds = durationSeconds(item.ITunesExt.Duration)
+		}
+		// A long base address in every link can outgrow the feed itself.
+		for _, text := range []*string{&e.EnclosureURL, &e.Description, e.Link, e.ImageURL} {
+			if text != nil {
+				size += len(*text)
+			}
+		}
+		if size > maxFeedBytes {
+			return nil, errFeedTooLarge
 		}
 		result.Episodes = append(result.Episodes, e)
 	}
@@ -423,6 +461,9 @@ func resolveLink(base *url.URL, value string) *string {
 		return nil
 	}
 	resolved := ref.String()
+	if len(resolved) > maxAddressBytes {
+		return nil
+	}
 	return &resolved
 }
 

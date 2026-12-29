@@ -436,7 +436,8 @@ and construction of the typed result. A reply contains a result or a connection,
 error. The library reports invalid UTF-8 or JSON, unknown methods, malformed GUID hashes and
 recovered panics as internal errors. The local C API uses Unix milliseconds.
 `easypodcast_cancel()` runs directly and cancels all current calls. The device uses its environment
-proxy, allows private addresses and disables HTTP keep-alives.
+proxy, allows private addresses and disables HTTP keep-alives. Go collects garbage more often above
+256 MiB, and the library returns its memory to the system when the last running call ends.
 
 App CI installs Go from `server/go.mod` for tests and builds. It runs on changes to the app, both
 Go packages and the module files, and checks for the library in the Linux bundle and all three

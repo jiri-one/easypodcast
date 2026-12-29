@@ -48,14 +48,7 @@ func (d *descriptionText) write(s string) {
 }
 
 func htmlDescription(source string, base *url.URL) string {
-	if len(source) > maxDescriptionBytes {
-		n := maxDescriptionBytes
-		for n > 0 && !utf8.RuneStart(source[n]) {
-			n--
-		}
-		source = source[:n]
-	}
-	z := html.NewTokenizer(strings.NewReader(source))
+	z := html.NewTokenizer(strings.NewReader(clip(source, maxDescriptionBytes)))
 	out := descriptionText{remaining: maxDescriptionChars}
 	current := &out
 	var label descriptionText

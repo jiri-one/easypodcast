@@ -190,8 +190,9 @@ nedůvěryhodný obsah.
   seznamu podcastů, kde jde hned přidat první.
 - Bez serveru dělá aplikace jeho práci sama: stahuje feedy, páruje díly, hledá v popisech
   i v adresářích podcastů a zmenšuje obrázky dílů. Běží v ní stejný kód v Go jako na serveru
-  (oddíl 8), takže feed dopadne v obou režimech stejně. Odběry, stav dílů a fronta jsou jen
-  v zařízení a nikam se neposílají. Všechno ostatní funguje jako se serverem.
+  (oddíl 8), takže feed dopadne v obou režimech stejně. Navíc přečte i feed z místní sítě a na Linuxu
+  použije proxy nastavenou v systému. Odběry, stav dílů a fronta jsou jen v zařízení a nikam se
+  neposílají. Všechno ostatní funguje jako se serverem.
 - Feedy se obnovují při spuštění aplikace, při návratu do popředí a po návratu sítě, vždy jen ty,
   které jsou na řadě: hodinu po posledním úspěchu. Dokud je aplikace v popředí nebo hraje, hlídá to
   každých 15 minut. Seznamy se po automatickém obnovení překreslí jednou, až na konci. Ruční
@@ -340,7 +341,8 @@ API (náčrt, JSON):
   stahování.
 - Kód v Go z balíku `server/feed` je v aplikaci jako sdílená knihovna, kterou Dart volá přes FFI
   mimo vlákno rozhraní. Pro každou architekturu přidá asi 9 MB. Načte se až při prvním použití,
-  takže se serverem neběží vůbec.
+  takže se serverem neběží vůbec. Běžnému feedu stačí desítky MB paměti, feedu u povolené meze 64 MB
+  stovky. Po skončení práce ji knihovna hned vrátí systému.
 - Místní kopie odběrů, dílů a stavu. Bez sítě funguje všechno kromě nových dílů, změn odběrů,
   popisů dílů (ty jen se serverem) a přehrávání nestažených dílů.
 - Když nic nehraje, aplikace na pozadí jen dokončuje rozběhnutá stahování a odesílání čekajících
@@ -401,7 +403,7 @@ položky s krátkými popisky, pátá už těžko (O7).
   místní databáze i token. Když to systém nedovolí, aplikace běží dál.
 - Žádná telemetrie. Navenek se server připojuje jen k adresám feedů, k obrázkům dílů, ze kterých dělá náhledy, a při hledání podcastu k adresářům Apple Podcasts a Youradio Talk (O14). Oba dostanou jen hledaný text, a to od serveru, ne od telefonu. Když adresář hledání přesměruje jinam, dostane text i cíl přesměrování. Youradio se server ptá, jen když Apple nic odpovídajícího nenajde. Náhledy obrázků ve výsledcích načítá aplikace přímo ze serverů Applu a Youradia (`i.actve.net`), stejně jako obrázky podcastů a celé obrázky dílů načítá od vydavatelů.
 - Bez serveru se k feedům, adresářům i obrázkům připojuje přímo zařízení, takže tyto služby vidí jeho
-  adresu.
+  adresu. Na rozdíl od serveru smí i na adresy v místní síti.
 - Záloha knihovny není šifrovaná a jsou v ní i adresy soukromých feedů s přístupovými klíči. Aplikace
   na to před uložením upozorňuje.
 

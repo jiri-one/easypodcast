@@ -22,6 +22,9 @@ const (
 	maxFeedDepth    = 256
 	maxFeedItems    = 10_000
 	maxFeedElements = 250_000
+	// Room for a base address, or for a hundred namespaces at namespaceCost each.
+	maxInherited    = 2 << 10
+	namespaceCost   = 20
 	maxAtomHTMLWork = 16 << 20
 
 	errUnusableFeed = Error("response is not a usable feed")
@@ -173,6 +176,8 @@ func checkFeedXML(reader io.Reader) (gofeed.FeedType, error) {
 	d.CharsetReader = charset.NewReaderLabel
 	depth, items, elements := 0, 0, 0
 	isAtom, baseSeen := false, false
+	// gofeed copies the namespaces in scope for each element and puts xml:base into each address.
+	var inherited [maxFeedDepth + 1]int
 	var rich atomHTMLLimit
 	for {
 		offset := d.InputOffset()
@@ -202,10 +207,17 @@ func checkFeedXML(reader io.Reader) (gofeed.FeedType, error) {
 			if elements > maxFeedElements {
 				return 0, errFeedTooLarge
 			}
-			if isAtom || depth == 1 {
-				for _, attr := range tag.Attr {
-					baseSeen = baseSeen || attr.Name.Local == "base"
+			inherited[depth] = inherited[depth-1]
+			for _, attr := range tag.Attr {
+				if attr.Name.Local == "base" {
+					inherited[depth] += len(attr.Value)
+					baseSeen = baseSeen || isAtom || depth == 1
+				} else if attr.Name.Space == "xmlns" || attr.Name.Local == "xmlns" {
+					inherited[depth] += namespaceCost
 				}
+			}
+			if inherited[depth] > maxInherited {
+				return 0, errFeedTooLarge
 			}
 			name := strings.ToLower(tag.Name.Local)
 			if name == "item" || name == "entry" {

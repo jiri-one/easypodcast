@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -99,14 +100,10 @@ func TestMethods(t *testing.T) {
 			`{"opml":"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head>\n    <title>EasyPodcast subscriptions</title>\n  </head>\n  <body>\n    <outline text=\"Čaj\" type=\"rss\" xmlUrl=\"https://example.invalid/a\"></outline>\n    <outline type=\"rss\" xmlUrl=\"https://example.invalid/b\"></outline>\n  </body>\n</opml>"}`},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
-			data, large := l.call(tc.method, tc.request)
-			if large {
-				t.Fatal("marked small reply as large")
-			}
-			checkReply(t, data, `{"result":`+tc.want+`}`)
+			checkReply(t, l.call(tc.method, tc.request), `{"result":`+tc.want+`}`)
 		})
 	}
-	data, _ := l.call("thumbnail", `{"url":"`+url+`/cover"}`)
+	data := l.call("thumbnail", `{"url":"`+url+`/cover"}`)
 	var thumbnail struct{ Result struct{ JPEG string } }
 	if err := json.Unmarshal(data, &thumbnail); err != nil {
 		t.Fatal(err)
@@ -124,12 +121,12 @@ func TestCallErrors(t *testing.T) {
 	l := newLibrary()
 	server := httptest.NewServer(http.NotFoundHandler())
 	address := `{"url":"` + server.URL + `"}`
-	data, _ := l.call("fetch", address)
+	data := l.call("fetch", address)
 	server.Close()
 	checkReply(t, data, `{"error":{"kind":"feed","message":"feed returned HTTP 404"}}`)
-	data, _ = l.call("fetch", address)
+	data = l.call("fetch", address)
 	checkReply(t, data, `{"error":{"kind":"connection","message":"feed connection refused"}}`)
-	data, _ = l.call("missing", "{}")
+	data = l.call("missing", "{}")
 	checkReply(t, data, `{"error":{"kind":"internal","message":"unknown method"}}`)
 	for _, tc := range []struct{ method, body string }{
 		{"normalize_url", "{"}, {"normalize_url", `{"url":42}`},
@@ -137,11 +134,11 @@ func TestCallErrors(t *testing.T) {
 		{"match", `{"existing":[],"incoming":[],"ambiguous":["45"]}`},
 		{"match", `{"existing":[],"incoming":[],"ambiguous":["` + strings.Repeat("z", 64) + `"]}`},
 	} {
-		data, _ = l.call(tc.method, tc.body)
+		data = l.call(tc.method, tc.body)
 		checkReply(t, data, `{"error":{"kind":"internal","message":"invalid request"}}`)
 	}
 	for _, tc := range []struct{ method, body string }{{"normalize_url", "null"}, {"fetch", "{}"}} {
-		data, _ = l.call(tc.method, tc.body)
+		data = l.call(tc.method, tc.body)
 		checkReply(t, data, `{"error":{"kind":"feed","message":"feed_url must be an HTTP or HTTPS URL without credentials"}}`)
 	}
 }
@@ -149,7 +146,7 @@ func TestCallErrors(t *testing.T) {
 func TestCallRecoversPanic(t *testing.T) {
 	l := newLibrary()
 	l.client = func() *feed.Client { panic("unreported internal detail") }
-	data, _ := l.call("fetch", `{"url":"http://fixture.invalid"}`)
+	data := l.call("fetch", `{"url":"http://fixture.invalid"}`)
 	checkReply(t, data, `{"error":{"kind":"internal","message":"feed library panic"}}`)
 }
 
@@ -168,7 +165,7 @@ func TestCancelCalls(t *testing.T) {
 	defer l.cancel()
 	done := make(chan []byte, 2)
 	for range 2 {
-		go func() { data, _ := l.call("fetch", `{"url":"`+server.URL+`"}`); done <- data }()
+		go func() { done <- l.call("fetch", `{"url":"`+server.URL+`"}`) }()
 	}
 	deadline := time.After(5 * time.Second)
 	for range 2 {
@@ -187,7 +184,7 @@ func TestCancelCalls(t *testing.T) {
 			t.Fatal("cancel did not release a fetch")
 		}
 	}
-	data, _ := l.call("fetch", `{"url":"`+server.URL+`/later"}`)
+	data := l.call("fetch", `{"url":"`+server.URL+`/later"}`)
 	checkReply(t, data, `{"error":{"kind":"feed","message":"feed returned HTTP 404"}}`)
 }
 
@@ -220,7 +217,7 @@ func TestFetchDeadlineIncludesSlot(t *testing.T) {
 		}
 	}
 	done := make(chan []byte, 1)
-	go func() { data, _ := l.call("fetch", `{"url":"`+server.URL+`/waiting"}`); done <- data }()
+	go func() { done <- l.call("fetch", `{"url":"`+server.URL+`/waiting"}`) }()
 	select {
 	case data := <-done:
 		checkReply(t, data, `{"error":{"kind":"connection","message":"feed request timed out"}}`)
@@ -229,14 +226,23 @@ func TestFetchDeadlineIncludesSlot(t *testing.T) {
 	}
 }
 
-func TestLargeFeed(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `<rss><channel><title>Fixture</title></channel></rss>`+strings.Repeat(" ", 8<<20))
-	}))
-	defer server.Close()
-	data, large := newLibrary().call("fetch", `{"url":"`+server.URL+`"}`)
-	if !large || !bytes.Contains(data, []byte(`"episodes":[]`)) {
-		t.Fatalf("large %t, %s", large, data)
+func TestReleaseMemory(t *testing.T) {
+	held := func() uint64 {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		return mem.HeapSys - mem.HeapReleased
+	}
+	pages := make([]byte, 64<<20)
+	for i := 0; i < len(pages); i += 4096 {
+		pages[i] = 1
+	}
+	runtime.KeepAlive(pages)
+	if before := held(); before < 64<<20 {
+		t.Fatalf("only %d bytes in use", before)
+	}
+	releaseMemory()
+	if after := held(); after > 32<<20 {
+		t.Fatalf("%d bytes not returned", after)
 	}
 }
 
@@ -246,7 +252,7 @@ func TestFetchBodyHash(t *testing.T) {
 		_, _ = io.WriteString(w, "<rss><channel><title>Test</title></channel></rss>")
 	}))
 	defer server.Close()
-	data, _ := l.call("fetch", `{"url":"`+server.URL+`","body_hash":""}`)
+	data := l.call("fetch", `{"url":"`+server.URL+`","body_hash":""}`)
 	var reply struct {
 		Result struct {
 			Hash string `json:"body_hash"`
@@ -256,6 +262,6 @@ func TestFetchBodyHash(t *testing.T) {
 		t.Fatalf("missing hash: %s", data)
 	}
 	request := `{"url":"` + server.URL + `","body_hash":"` + reply.Result.Hash + `"}`
-	data, _ = l.call("fetch", request)
+	data = l.call("fetch", request)
 	checkReply(t, data, `{"result":{"url":"`+server.URL+`","etag":"","last_modified":"","body_hash":"`+reply.Result.Hash+`","document":null}}`)
 }

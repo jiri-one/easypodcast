@@ -188,7 +188,7 @@ func TestDirectoryTransportFailures(t *testing.T) {
 		}
 	})
 	t.Run("private address", func(t *testing.T) {
-		t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "false")
+		t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "")
 		upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 			t.Error("request reached loopback")
 		}))

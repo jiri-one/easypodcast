@@ -73,11 +73,18 @@ episodes as in a refresh, keeping episode IDs, listening history and the queue, 
 addresses as aliases. It refuses an unusable feed, an address that belongs to another podcast,
 or a feed with no episode in common when the podcast already has stored episodes.
 
-Feed fetches require public addresses, including after DNS resolution and redirects. A feed
-may contain up to 10,000 items and 64 MiB of decompressed data. The fetch and parse budget is
-60 seconds, excluding waits for a request or parser slot. Up to eight requests run at once
-and up to three read and parse bodies. Background refresh leaves one slot of each kind
-available for subscriptions, feed changes and single-podcast refreshes.
+`POST /api/podcasts/import` adds a podcast with its episodes from the app without fetching the
+feed. A request may have up to 1 MiB, so the app sends a long podcast in parts. A podcast may
+hold up to 50,000 episodes and as many ambiguous GUIDs.
+
+Feed fetches require public addresses, including after DNS resolution and redirects. A feed may
+contain up to 10,000 items, 250,000 elements and 64 MiB of decompressed data. Titles, authors
+and media types are cut to 2 KiB. A GUID, validator or permanent redirect target that is longer
+or not valid UTF-8 is ignored, and so is an address over 8 KiB in the feed. The base addresses
+and namespaces in scope of one element may take 2 KiB, with 20 bytes for each namespace. The
+fetch and parse budget is 60 seconds, excluding waits for a request or parser slot. Up to eight
+requests run at once and up to three read and parse bodies. Background refresh leaves one slot
+of each kind available for subscriptions, feed changes and single-podcast refreshes.
 Responses larger than 8 MiB are read past that threshold and parsed one at a time. HTTP
 subscription work, feed changes and single-podcast refreshes have an overall 80-second limit.
 Automated feed updates can store up to 50,000 episodes per podcast, including archived

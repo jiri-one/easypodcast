@@ -117,6 +117,10 @@ func TestPodcastImportAPI(t *testing.T) {
 	if got := search.Body.String(); got != `{"episode_ids":[4,1]}` {
 		t.Fatalf("search: %s", got)
 	}
+	export := c.call(t, "GET", "/api/opml", "", 200).Body.String()
+	if !strings.Contains(export, `htmlUrl="https://paper.invalid/about#more"`) {
+		t.Fatalf("OPML export: %s", export)
+	}
 
 	testExec(t, c.store.db, `UPDATE podcasts SET etag = 'saved', last_modified = 'yesterday', next_refresh_at = now() + interval '1 day'`)
 	before := c.snapshot(t)
@@ -221,7 +225,7 @@ func TestPodcastImportExisting(t *testing.T) {
 		"title":"Wings","author":"Studio","description":"Original","link":"file:///bad","image_url":"bad",
 		"subscribed":false,"show_in_new_episodes":false,"episodes":[
 			{"guid":"one","enclosure_url":"https://wings.invalid/1","title":"One","removed_from_feed":true},
-			{"enclosure_url":"https://wings.invalid/2","description":"Two","feed_order":1},
+			{"enclosure_url":" https://wings.invalid/2 ","description":"Two","feed_order":1},
 			{"guid":"three","enclosure_url":"https://wings.invalid/3"}]}`)
 	const original = "SELECT jsonb_agg((e, xmin) ORDER BY id)::text FROM episodes e WHERE id <= 3"
 	before := importValue[string](t, c, original)
@@ -241,6 +245,9 @@ func TestPodcastImportExisting(t *testing.T) {
 	}
 	if importValue[string](t, c, original) != before || !importValue[bool](t, c, "SELECT podcast_id = 2 AND removed_from_feed FROM episodes WHERE id = 4") {
 		t.Fatal("matched or archived episode changed")
+	}
+	if !importValue[bool](t, c, "SELECT show_in_new_episodes FROM podcasts WHERE id = 1") {
+		t.Fatal("new episodes hidden by default")
 	}
 	want := podcast{ID: 2, FeedURL: "https://wings.invalid/feed", Title: "Wings", Author: "Studio",
 		Description: "Original", EpisodeCount: 4, EpisodesVersion: "2"}

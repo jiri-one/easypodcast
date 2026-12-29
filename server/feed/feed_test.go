@@ -73,7 +73,7 @@ func TestPlainTextLimitsInputAndKeepsLinks(t *testing.T) {
 }
 
 func TestParseFeedLimits(t *testing.T) {
-	base, _ := url.Parse("https://example.invalid/feed")
+	base, _ := url.Parse("https://example.invalid/" + strings.Repeat("a", 7900) + "/feed")
 	for _, tc := range []struct {
 		name string
 		body string
@@ -90,6 +90,13 @@ func TestParseFeedLimits(t *testing.T) {
 		{"invalid JSON prefix", "\x01" + `{"title":"Fixture","items":[{}]}`, errUnusableFeed},
 		{"null JSON item", `{"title":"Fixture","items":[null]}`, errUnusableFeed},
 		{"body size", strings.Repeat(" ", maxFeedBytes+1), errFeedTooLarge},
+		{"XML elements", "<rss><channel><title>Fixture</title>" +
+			strings.Repeat("<a/>", maxFeedElements) + "</channel></rss>", errFeedTooLarge},
+		{"namespaces", "<rss" + strings.Repeat(` xmlns:a="urn:fixture"`, 120) + "><channel><title>Fixture</title></channel></rss>", errFeedTooLarge},
+		{"nested bases", strings.Repeat(`<rss xml:base="`+strings.Repeat("a", 100)+`/">`, 30), errFeedTooLarge},
+		{"resolved addresses", "<rss><channel><title>Fixture</title>" +
+			strings.Repeat(`<item><enclosure url="a.mp3"/><description>&lt;a href="b"&gt;c&lt;/a&gt;</description></item>`, 5000) +
+			"</channel></rss>", errFeedTooLarge},
 		{"Atom markup", `<feed xml:base="https://example.invalid/"><title>Fixture</title><subtitle type="html"><![CDATA[` +
 			strings.Repeat("<p>Line</p>", 400) + "]]></subtitle></feed>", errAtomMarkup},
 	} {
@@ -98,6 +105,28 @@ func TestParseFeedLimits(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestParseFeedShortensFields(t *testing.T) {
+	base, _ := url.Parse("https://example.invalid/feed")
+	long, address := strings.Repeat("ě", 5000), "/"+strings.Repeat("a", 10_000)
+	siblings := strings.Repeat(`<x:a xmlns:x="urn:fixture" xml:base="/feed/"/>`, 200)
+	f, err := parseFeed(t.Context(), []byte(`<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>`+siblings+
+		`<title>`+long+`</title><itunes:author>`+long+`</itunes:author><link>`+address+`</link>
+		<item><title>`+long+`</title><guid>`+long+`</guid><link>`+address+`</link><enclosure url="/1.mp3" type="audio/`+long+`"/></item>
+		<item><enclosure url="`+address+`.mp3"/></item></channel></rss>`), base)
+	if err != nil || len(f.Episodes) != 1 {
+		t.Fatalf("got %+v, %v", f, err)
+	}
+	e := f.Episodes[0]
+	for _, text := range []string{f.Title, f.Author, e.Title, *e.EnclosureType} {
+		if len(text) < maxFieldBytes-1 || len(text) > maxFieldBytes || !utf8.ValidString(text) {
+			t.Errorf("text of %d bytes", len(text))
+		}
+	}
+	if e.GUID != "" || e.Link != nil || f.Link != nil {
+		t.Errorf("kept an oversized GUID or address: %+v", e)
 	}
 }
 
