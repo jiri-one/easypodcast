@@ -1,0 +1,8 @@
+{
+  global:
+    easypodcast_call;
+    easypodcast_free;
+    easypodcast_cancel;
+  local:
+    *;
+};

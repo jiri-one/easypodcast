@@ -15,6 +15,7 @@ func TestMatchEpisodes(t *testing.T) {
 	one, two, three := int64(1), int64(2), int64(3)
 	hash := sha256.Sum256([]byte("dup"))
 	known := [][]byte{hash[:]}
+	hashA, hashB := sha256.Sum256([]byte("a")), sha256.Sum256([]byte("b"))
 	older, newer := time.Unix(100, 0), time.Unix(200, 0)
 	for _, tc := range []struct {
 		name     string
@@ -53,6 +54,12 @@ func TestMatchEpisodes(t *testing.T) {
 			incoming: []Episode{item("dup", "x"), item("dup", "x"), item("dup", "y")},
 			want:     []Match{{0, &one, "old", nil}, {2, nil, "", nil}},
 			hashes:   known,
+		},
+		{
+			name:     "new hashes in stable order",
+			incoming: []Episode{item("a", "1"), item("a", "2"), item("b", "3"), item("b", "4")},
+			want:     []Match{{0, nil, "", nil}, {1, nil, "", nil}, {2, nil, "", nil}, {3, nil, "", nil}},
+			hashes:   [][]byte{hashB[:], hashA[:]},
 		},
 		{
 			name:     "previous ambiguity survives a single address",

@@ -1,7 +1,9 @@
 package feed
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"slices"
 	"time"
 )
 
@@ -122,6 +124,7 @@ func ambiguousGUIDs(hashes [][]byte, counts map[string]int) (map[string]bool, []
 	if len(newHashes) > 0 && len(known)+len(newHashes) > maxStoredFeedEpisodes {
 		return nil, nil, Error("podcast has reached the ambiguous GUID limit")
 	}
+	slices.SortFunc(newHashes, bytes.Compare)
 	return ambiguous, newHashes, nil
 }
 
