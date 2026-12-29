@@ -51,6 +51,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("POST /api/logout", a.authenticated(a.logout))
 	mux.HandleFunc("GET /api/podcasts", a.authenticated(a.podcasts))
 	mux.HandleFunc("POST /api/podcasts", a.authenticated(a.subscribe))
+	mux.HandleFunc("POST /api/podcasts/import", a.authenticated(a.importPodcast))
 	mux.HandleFunc("DELETE /api/podcasts/{id}", a.authenticated(a.unsubscribe))
 	mux.HandleFunc("PUT /api/podcasts/{id}/feed", a.authenticated(a.changeFeed))
 	mux.HandleFunc("POST /api/podcasts/{id}/refresh", a.authenticated(a.refreshPodcast))

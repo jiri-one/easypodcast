@@ -187,25 +187,59 @@ func saveFeed(ctx context.Context, tx pgx.Tx, id int64, result feed.Response, ne
 	return saveEpisodes(ctx, tx, id, f.Episodes)
 }
 
-func episodeIdentities(ctx context.Context, tx pgx.Tx, podcastID int64) ([]feed.Identity, error) {
-	rows, err := tx.Query(ctx, `SELECT id, guid, enclosure_url FROM episodes WHERE podcast_id = $1
-		ORDER BY removed_from_feed, id`, podcastID)
-	if err != nil {
-		return nil, err
+func episodeHistory(ctx context.Context, tx pgx.Tx, podcastID int64, importing bool) ([]feed.Identity, [][]byte, error) {
+	source := " FROM episodes WHERE podcast_id = $1 ORDER BY removed_from_feed, id"
+	if importing {
+		// Later chunks must not change earlier address matches on retry.
+		source = episodeListFrom + " ORDER BY feed.position IS NULL, id"
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[feed.Identity])
+	rows, err := tx.Query(ctx, "SELECT id, guid, enclosure_url"+source, podcastID)
+	if err != nil {
+		return nil, nil, err
+	}
+	existing, err := pgx.CollectRows(rows, pgx.RowToStructByPos[feed.Identity])
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err = tx.Query(ctx, "SELECT guid_hash FROM ambiguous_feed_guids WHERE podcast_id = $1", podcastID)
+	if err != nil {
+		return nil, nil, err
+	}
+	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	return existing, hashes, err
+}
+
+func saveAmbiguousGUIDs(ctx context.Context, tx pgx.Tx, podcastID int64, hashes [][]byte) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO ambiguous_feed_guids (podcast_id, guid_hash)
+		SELECT $1, unnest($2::bytea[]) ON CONFLICT DO NOTHING`, podcastID, hashes)
+	return err
+}
+
+type episodeRecord struct {
+	feed.Episode
+	EstimatedPublication *time.Time `json:"estimated_publication"`
+	RemovedFromFeed      bool       `json:"removed_from_feed"`
+	FeedOrder            *int32     `json:"feed_order"`
+}
+
+func (e episodeRecord) values() []any {
+	return []any{e.GUID, e.Title, e.PublishedAt, e.DurationSeconds, e.EnclosureURL, e.EnclosureType,
+		e.EnclosureLength, e.Link, e.ImageURL, e.Description, e.EstimatedPublication, episodeSearchText(e.Title, e.Description)}
+}
+
+func (e episodeRecord) insert(batch *pgx.Batch, podcastID int64, id *int64) {
+	batch.Queue(`INSERT INTO episodes (guid, title, published_at, duration_s, enclosure_url, enclosure_type,
+		enclosure_length, link, image_url, description, estimated_publication, search_text, podcast_id, removed_from_feed, feed_order)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+		append(e.values(), podcastID, e.RemovedFromFeed, e.FeedOrder)...).
+		QueryRow(func(row pgx.Row) error { return row.Scan(id) })
 }
 
 func saveEpisodes(ctx context.Context, tx pgx.Tx, podcastID int64, incoming []feed.Episode) error {
-	existing, err := episodeIdentities(ctx, tx, podcastID)
-	if err != nil {
-		return err
-	}
-	rows, err := tx.Query(ctx, "SELECT guid_hash FROM ambiguous_feed_guids WHERE podcast_id = $1", podcastID)
-	if err != nil {
-		return err
-	}
-	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	existing, hashes, err := episodeHistory(ctx, tx, podcastID, false)
 	if err != nil {
 		return err
 	}
@@ -213,29 +247,17 @@ func saveEpisodes(ctx context.Context, tx pgx.Tx, podcastID int64, incoming []fe
 	if err != nil {
 		return err
 	}
-	if len(newHashes) > 0 {
-		_, err = tx.Exec(ctx, `INSERT INTO ambiguous_feed_guids (podcast_id, guid_hash)
-			SELECT $1, unnest($2::bytea[]) ON CONFLICT DO NOTHING`, podcastID, newHashes)
-		if err != nil {
-			return err
-		}
+	if err := saveAmbiguousGUIDs(ctx, tx, podcastID, newHashes); err != nil {
+		return err
 	}
 	var batch pgx.Batch
-	live := make([]int64, 0, len(matches))
+	live := make([]int64, len(matches))
 	changed := false
-	for _, match := range matches {
-		e := incoming[match.Index]
-		args := []any{match.GUID, e.Title, e.PublishedAt, e.DurationSeconds, e.EnclosureURL, e.EnclosureType,
-			e.EnclosureLength, e.Link, e.ImageURL, e.Description, match.EstimatedPublication, episodeSearchText(e.Title, e.Description)}
+	for i, match := range matches {
+		e := episodeRecord{Episode: incoming[match.Index], EstimatedPublication: match.EstimatedPublication}
+		e.GUID = match.GUID
 		if match.ID == nil {
-			position := len(live)
-			live = append(live, 0)
-			batch.Queue(`INSERT INTO episodes (guid, title, published_at, duration_s, enclosure_url, enclosure_type,
-				enclosure_length, link, image_url, description, estimated_publication, search_text, podcast_id)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, append(args, podcastID)...).
-				QueryRow(func(row pgx.Row) error {
-					return row.Scan(&live[position])
-				})
+			e.insert(&batch, podcastID, &live[i])
 			changed = true
 		} else {
 			batch.Queue(`UPDATE episodes SET guid = $1, title = $2, published_at = $3, duration_s = $4,
@@ -243,18 +265,18 @@ func saveEpisodes(ctx context.Context, tx pgx.Tx, podcastID int64, incoming []fe
 				description = $10, estimated_publication = $11, search_text = $12, removed_from_feed = false WHERE id = $13 AND
 				(removed_from_feed OR ROW(guid, title, published_at, duration_s, enclosure_url, enclosure_type,
 				enclosure_length, link, image_url, description, estimated_publication) IS DISTINCT FROM
-				ROW($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11))`, append(args, *match.ID)...).
+				ROW($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11))`, append(e.values(), *match.ID)...).
 				Exec(func(tag pgconn.CommandTag) error {
 					changed = changed || tag.RowsAffected() != 0
 					return nil
 				})
-			live = append(live, *match.ID)
+			live[i] = *match.ID
 		}
 	}
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE episodes SET removed_from_feed = true
+	tag, err := tx.Exec(ctx, `UPDATE episodes SET removed_from_feed = true, feed_order = NULL
 		WHERE podcast_id = $1 AND NOT removed_from_feed AND NOT (id = ANY($2))`, podcastID, live)
 	if err != nil {
 		return err

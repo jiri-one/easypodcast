@@ -48,16 +48,16 @@ type Document struct {
 }
 
 type Episode struct {
-	GUID            string
-	Title           string
-	PublishedAt     *time.Time
-	DurationSeconds *int64
-	EnclosureURL    string
-	EnclosureType   *string
-	EnclosureLength *int64
-	Link            *string
-	ImageURL        *string
-	Description     string
+	GUID            string     `json:"guid"`
+	Title           string     `json:"title"`
+	PublishedAt     *time.Time `json:"published_at"`
+	DurationSeconds *int64     `json:"duration_s"`
+	EnclosureURL    string     `json:"enclosure_url"`
+	EnclosureType   *string    `json:"enclosure_type"`
+	EnclosureLength *int64     `json:"enclosure_length"`
+	Link            *string    `json:"link"`
+	ImageURL        *string    `json:"image_url"`
+	Description     string     `json:"description"`
 }
 
 type Response struct {

@@ -26,6 +26,14 @@ type Match struct {
 
 // The first address match wins, so callers put live episodes before archived ones, each by ID.
 func MatchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]Match, [][]byte, error) {
+	return matchEpisodes(existing, hashes, incoming, false)
+}
+
+func MatchImportedEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]Match, [][]byte, error) {
+	return matchEpisodes(existing, hashes, incoming, true)
+}
+
+func matchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode, keepStored bool) ([]Match, [][]byte, error) {
 	counts := make(map[string]int)
 	repeated := make(map[[2]string]bool)
 	for _, e := range incoming {
@@ -90,8 +98,14 @@ func MatchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode) ([]
 		}
 		seen[match] = len(matches)
 		matches = append(matches, Match{Index: i, ID: id, GUID: e.GUID, EstimatedPublication: estimates[i]})
+		// Later chunks see only the identities the import actually stores.
+		if keepStored && id != nil {
+			continue
+		}
 		match.GUID = e.GUID
-		byURL[e.EnclosureURL] = match
+		if !keepStored || byURL[e.EnclosureURL] == nil {
+			byURL[e.EnclosureURL] = match
+		}
 		if e.GUID == "" {
 			guidlessByURL[e.EnclosureURL] = match
 		} else {
