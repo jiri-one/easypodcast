@@ -2,8 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"time"
 
 	"github.com/jiri-one/easypodcast/server/feed"
@@ -17,7 +17,6 @@ func milliseconds(t *time.Time) *int64 {
 }
 
 type episode struct {
-	// Stored fingerprints depend on this JSON field order.
 	GUID        string `json:"guid"`
 	Title       string `json:"title"`
 	PublishedAt *int64 `json:"published_at"`
@@ -27,18 +26,39 @@ type episode struct {
 	Fingerprint       string `json:"fingerprint,omitempty"`
 }
 
+func (e *episode) appendFingerprintData(buf []byte) []byte {
+	for _, value := range []*string{&e.Title, &e.EnclosureURL, e.EnclosureType, e.Link, e.ImageURL,
+		&e.Description, &e.SearchTitle, &e.SearchDescription} {
+		if value == nil {
+			buf = binary.AppendVarint(buf, -1)
+		} else {
+			buf = binary.AppendVarint(buf, int64(len(*value)))
+			buf = append(buf, *value...)
+		}
+	}
+	for _, value := range []*int64{e.PublishedAt, e.DurationSeconds, e.EnclosureLength} {
+		if value == nil {
+			buf = append(buf, 0)
+		} else {
+			buf = binary.AppendVarint(append(buf, 1), *value)
+		}
+	}
+	return buf
+}
+
 func fetchResult(f feed.Response) map[string]any {
 	result := map[string]any{"url": f.URL, "etag": f.ETag, "last_modified": f.LastModified, "document": nil}
 	if d := f.Document; d != nil {
 		episodes := make([]episode, len(d.Episodes))
+		var scratch []byte
 		for i, e := range d.Episodes {
 			episodes[i] = episode{
 				Title: e.Title, PublishedAt: milliseconds(e.PublishedAt), Episode: e,
 				SearchTitle: feed.NormalizeSearchText(e.Title), SearchDescription: feed.NormalizeSearchText(e.Description),
 			}
 			// The matcher may keep the stored GUID when the feed changes it.
-			data, _ := json.Marshal(episodes[i])
-			digest := sha256.Sum256(data)
+			scratch = episodes[i].appendFingerprintData(scratch[:0])
+			digest := sha256.Sum256(scratch)
 			episodes[i].GUID, episodes[i].Fingerprint = e.GUID, hex.EncodeToString(digest[:8])
 		}
 		result["document"] = map[string]any{

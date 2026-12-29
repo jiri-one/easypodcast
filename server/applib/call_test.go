@@ -61,7 +61,9 @@ func TestMethods(t *testing.T) {
 	}))
 	defer server.Close()
 	url := server.URL
-	digest := sha256.Sum256([]byte(`{"guid":"","title":"Ráno 🫖","published_at":60000,"duration_s":null,"enclosure_url":"` + url + `/a.mp3","enclosure_type":null,"enclosure_length":null,"link":null,"image_url":null,"description":"Řeka","search_title":"rano 🫖","search_description":"reka"}`))
+	tea := episode{Title: "Ráno 🫖", PublishedAt: new(int64(60000)), SearchTitle: "rano 🫖", SearchDescription: "reka",
+		Episode: feed.Episode{EnclosureURL: url + "/a.mp3", Description: "Řeka"}}
+	digest := sha256.Sum256(tea.appendFingerprintData(nil))
 	hash := sha256.Sum256([]byte("dup"))
 	known := sha256.Sum256([]byte("old"))
 	for _, tc := range []struct{ method, request, want string }{
