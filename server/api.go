@@ -299,7 +299,6 @@ func (a *api) podcasts(w http.ResponseWriter, r *http.Request) {
 func (a *api) previewPodcast(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), feedOperationTimeout)
 	defer cancel()
-	w.Header().Set("Cache-Control", "no-store")
 	address, err := feed.NormalizeURL(r.URL.Query().Get("feed_url"))
 	if err != nil {
 		apiError(w, http.StatusUnprocessableEntity, err.Error())

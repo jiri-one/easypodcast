@@ -94,7 +94,7 @@ class _PodcastPreviewPageState extends State<PodcastPreviewPage> {
             PlainLinks(preview.description, style: buttonLabelStyle),
             const SizedBox(height: 12),
           ],
-          if (preview.link case final link? when link.isNotEmpty) ...[
+          if (preview.link case final link?) ...[
             PlainLinks(link),
             const SizedBox(height: 12),
           ],
@@ -118,8 +118,8 @@ class _PodcastPreviewPageState extends State<PodcastPreviewPage> {
     final strings = context.strings;
     final meta = [
       if (episode.publishedAt case final date?)
-        DateFormat.yMd(strings.localeName).format(date.toLocal()),
-      if (episode.durationS case final seconds? when seconds > 0)
+        DateFormat.yMMMd(strings.localeName).format(date.toLocal()),
+      if (episode.durationS case final seconds?)
         minuteLength(strings, Duration(seconds: seconds)),
     ];
     return Padding(

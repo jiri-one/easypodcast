@@ -273,7 +273,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
   void _openPodcast(Podcast podcast) => setState(() {
     _closePodcastSearch();
     _podcastCursor = podcast.id;
-    _preview = null;
     // Keeps the player on top when an add finishes under it.
     final add = _pages.indexWhere((page) => page.screen == _Screen.add);
     _pages.removeWhere((page) => page.screen == _Screen.add);

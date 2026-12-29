@@ -61,9 +61,8 @@ func TestPreviewPodcast(t *testing.T) {
 		`{"title":"Copper Kite","published_at":"2026-11-26T09:15:00.000Z","duration_s":3842},`+
 		`{"title":"Paper Cloud","published_at":null,"duration_s":null}]}`, feeds.URL, feeds.URL)
 	for range 2 {
-		w := c.call(t, "GET", preview, "", 200)
-		if got := w.Body.String(); got != want || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("preview: %s %s", w.Header(), got)
+		if got := c.call(t, "GET", preview, "", 200).Body.String(); got != want {
+			t.Fatal(got)
 		}
 	}
 	if c.snapshot(t) != before {

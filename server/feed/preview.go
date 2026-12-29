@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const previewEpisodes = 5
+
 type Preview[T any] struct {
 	Description  string              `json:"description"`
 	Link         *string             `json:"link"`
@@ -39,7 +41,7 @@ func NewPreview[T any](d *Document, timestamp func(*time.Time) *T) Preview[T] {
 			return b.Compare(*a)
 		}
 	})
-	episodes := make([]PreviewEpisode[T], min(5, len(order)))
+	episodes := make([]PreviewEpisode[T], min(previewEpisodes, len(order)))
 	for i := range episodes {
 		e := d.Episodes[order[i]]
 		episodes[i] = PreviewEpisode[T]{e.Title, timestamp(e.PublishedAt), e.DurationSeconds}
