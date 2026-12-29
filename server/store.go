@@ -122,14 +122,15 @@ type scanner interface {
 }
 
 const podcastSelect = `SELECT p.id, p.feed_url, p.title, p.author, p.description, p.image_url, p.link,
-	p.subscribed, p.show_in_new_episodes, counts.total, counts.played, p.episodes_version::text, p.last_success_at, p.last_error
+	p.subscribed, p.show_in_new_episodes, COALESCE(counts.total, 0), COALESCE(counts.played, 0) AS played,
+	p.episodes_version::text, p.last_success_at, p.last_error
 	FROM podcasts p
-	CROSS JOIN LATERAL (
-		SELECT count(*) AS total, count(*) FILTER (WHERE es.status = 'played') AS played,
+	LEFT JOIN (
+		SELECT e.podcast_id, count(*) AS total, count(*) FILTER (WHERE es.status = 'played') AS played,
 			count(es.episode_id) AS states
 		FROM episodes e LEFT JOIN episode_state es ON es.episode_id = e.id
-		WHERE e.podcast_id = p.id
-	) counts`
+		GROUP BY e.podcast_id
+	) counts ON counts.podcast_id = p.id`
 
 func scanPodcast(row scanner) (podcast, error) {
 	var p podcast
@@ -153,7 +154,7 @@ func (s store) podcasts(ctx context.Context, subscribedOnly bool) ([]podcast, er
 	if subscribedOnly {
 		where = ` WHERE p.subscribed`
 	}
-	rows, err := s.db.Query(ctx, podcastSelect+where+" ORDER BY counts.played DESC, p.id")
+	rows, err := s.db.Query(ctx, podcastSelect+where+" ORDER BY played DESC, p.id")
 	if err != nil {
 		return nil, err
 	}

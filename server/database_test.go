@@ -244,3 +244,58 @@ func TestPasswordlessDatabaseURL(t *testing.T) {
 		t.Fatalf("migration via PGPASSWORD: %d, %v", count, err)
 	}
 }
+
+func TestDatabaseJIT(t *testing.T) {
+	u := testDatabaseURL(t, isolatedSchema(t))
+	params := u.Query()
+	params.Del("jit")
+	u.RawQuery = params.Encode()
+	for _, want := range []string{"off", "on"} {
+		if want == "on" {
+			u.RawQuery += "&jit=on"
+		}
+		pool, err := openDatabase(t.Context(), u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		var got string
+		if err := pool.QueryRow(t.Context(), "SHOW jit").Scan(&got); err != nil || got != want {
+			t.Fatalf("jit = %q, want %q, %v", got, want, err)
+		}
+	}
+}
+
+func TestPodcastCountsAndVisibility(t *testing.T) {
+	s := integrationStore(t)
+	testExec(t, s.db, `INSERT INTO podcasts (feed_url, subscribed)
+		SELECT 'https://example.invalid/' || n, n IN (1, 3) FROM generate_series(1, 6) n;
+		INSERT INTO episodes (podcast_id, guid, title, enclosure_url, description, search_text, removed_from_feed)
+		SELECT id, '', '', '', '', '', n = 1 FROM podcasts CROSS JOIN generate_series(1, 2) n WHERE id <> 1;
+		INSERT INTO episode_state (episode_id, position_ms, status, updated_at)
+		SELECT id, 0, CASE podcast_id WHEN 6 THEN 'dismissed' ELSE 'played' END, now() FROM episodes
+		WHERE podcast_id = 4 OR (podcast_id IN (3, 6) AND removed_from_feed);
+		INSERT INTO queue (episode_ids, updated_at)
+		SELECT array_agg(id), now() FROM episodes WHERE podcast_id = 5`)
+	for _, subscribed := range []bool{false, true} {
+		list, err := s.podcasts(t.Context(), subscribed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got [][3]int64
+		for _, p := range list {
+			single, err := s.podcast(t.Context(), p.ID)
+			if err != nil || single.EpisodeCount != p.EpisodeCount || single.PlayedCount != p.PlayedCount {
+				t.Fatalf("podcast %d: %+v, %v", p.ID, single, err)
+			}
+			got = append(got, [3]int64{p.ID, p.EpisodeCount, p.PlayedCount})
+		}
+		want := [][3]int64{{4, 2, 2}, {3, 2, 1}, {1, 0, 0}, {5, 2, 0}, {6, 2, 0}}
+		if subscribed {
+			want = want[1:3]
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("subscribed only %v: got %v, want %v", subscribed, got, want)
+		}
+	}
+}

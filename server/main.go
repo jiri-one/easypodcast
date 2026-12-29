@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string) error {
 	if dsn == "" {
 		return errors.New("EASYPODCAST_DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openDatabase(ctx, dsn)
 	if err != nil {
 		return errors.New("invalid EASYPODCAST_DATABASE_URL")
 	}
@@ -135,6 +135,18 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return errors.New(usage)
 	}
+}
+
+func openDatabase(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Compiling a catalogue query can cost more than running it.
+	if _, set := cfg.ConnConfig.RuntimeParams["jit"]; !set {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
 func configureRefresher(s store) (*refresher, error) {

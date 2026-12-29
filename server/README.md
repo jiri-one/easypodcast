@@ -22,7 +22,7 @@ the same `feed` package.
 
 | Variable | Default |
 | --- | --- |
-| `EASYPODCAST_DATABASE_URL` | Required PostgreSQL connection string |
+| `EASYPODCAST_DATABASE_URL` | Required PostgreSQL connection string. Connections default to `jit=off` unless the string sets `jit`. |
 | `EASYPODCAST_LISTEN` | `:8080` |
 | `EASYPODCAST_REFRESH_INTERVAL` | `1h` (Go duration) |
 | `EASYPODCAST_USER_AGENT` | `EasyPodcast/<version> (+https://github.com/jiri-one/easypodcast)` |
