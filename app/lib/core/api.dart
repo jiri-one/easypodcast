@@ -175,3 +175,28 @@ abstract interface class ApiClient {
 
   Future<OpmlImportResult> importOpml(String opml, {Duration? timeout});
 }
+
+Future<List<R>> fetchAll<T, R>(
+  Iterable<T> input,
+  Future<R> Function(T) read, {
+  int workers = 4,
+}) async {
+  final items = input.iterator;
+  final results = <R?>[];
+  var failed = false;
+  Future<void> worker() async {
+    while (!failed && items.moveNext()) {
+      final index = results.length;
+      results.add(null);
+      try {
+        results[index] = await read(items.current);
+      } on Object {
+        failed = true;
+        rethrow;
+      }
+    }
+  }
+
+  await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+  return results.cast<R>();
+}

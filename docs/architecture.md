@@ -367,7 +367,8 @@ The app checks for due feeds again when the operation ends, even on failure or c
 During a move it imports each locally listed podcast in requests
 under 900 KiB, current episodes before archived ones and each group in ascending ID order. It
 keeps the returned ID mapping and rechecks for additions or changes before fetching the server
-copy. An unsubscribed show may stay hidden on the server until its first state push. The app gets
+copy. It reads up to four episode lists at a time and waits for active requests to end on
+cancellation. An unsubscribed show may stay hidden on the server until its first state push. The app gets
 its list via an imported episode and keeps its local title and other details until that pull.
 
 The app stops playback and verifies the mapping and catalogue again inside the replacement

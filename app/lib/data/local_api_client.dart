@@ -234,21 +234,21 @@ class LocalApiClient implements ApiClient {
   @override
   Future<OpmlImportResult> importOpml(String opml, {Duration? timeout}) async {
     final urls = await _call(() => _feeds.parseOpml(opml), status: 400);
-    final errors = List<String?>.filled(urls.length, null);
     var added = 0;
     var existing = 0;
-    await _workers(urls.length, 4, (i) async {
+    final errors = await fetchAll(urls.takeWhile((_) => !_closed), (url) async {
       try {
-        if ((await _subscribe(urls[i])).added) {
+        if ((await _subscribe(url)).added) {
           added++;
         } else {
           existing++;
         }
+        return null;
       } on ApiException catch (e) {
         if (e.statusCode != 422) rethrow;
-        errors[i] = e.message;
+        return e.message;
       } on OfflineException catch (e) {
-        errors[i] = e.cause?.toString() ?? 'feed request failed';
+        return e.cause?.toString() ?? 'feed request failed';
       }
     });
     return OpmlImportResult(
@@ -259,21 +259,6 @@ class LocalApiClient implements ApiClient {
           if (error != null) (feedUrl: urls[i], error: error),
       ],
     );
-  }
-
-  Future<void> _workers(
-    int count,
-    int limit,
-    Future<void> Function(int) work,
-  ) async {
-    var next = 0;
-    Future<void> worker() async {
-      while (!_closed && next < count) {
-        await work(next++);
-      }
-    }
-
-    await Future.wait([for (var i = 0; i < min(count, limit); i++) worker()]);
   }
 
   Duration _delay(int failures) {
@@ -289,12 +274,12 @@ class LocalApiClient implements ApiClient {
   Future<bool> refreshDue() async {
     if (_closed || !await _online()) return false;
     final ids = await _catalogue.targets(_clock());
-    var changed = false;
-    await _workers(ids.length, 3, (i) async {
-      final attempt = await _refresh(ids[i], dueOnly: true);
-      if (attempt != _Attempt.skipped) changed = true;
-    });
-    return changed;
+    final attempts = await fetchAll(
+      ids.takeWhile((_) => !_closed),
+      (id) => _refresh(id, dueOnly: true),
+      workers: 3,
+    );
+    return attempts.any((a) => a != _Attempt.skipped);
   }
 
   @override
@@ -312,15 +297,16 @@ class LocalApiClient implements ApiClient {
     try {
       final ids = await _catalogue.targets(null);
       _manual = (running: true, done: 0, total: ids.length);
-      var reached = false;
-      var offline = false;
-      await _workers(ids.length, 3, (i) async {
-        final attempt = await _refresh(ids[i]);
-        reached |= attempt == _Attempt.reached;
-        offline |= attempt == _Attempt.offline;
+      final targets = ids.takeWhile((_) => !_closed);
+      final attempts = await fetchAll(targets, (id) async {
+        final attempt = await _refresh(id);
         _manual = (running: true, done: _manual.done + 1, total: ids.length);
-      });
-      if (!reached && offline) _manualError = OfflineException();
+        return attempt;
+      }, workers: 3);
+      if (attempts.contains(_Attempt.offline) &&
+          !attempts.contains(_Attempt.reached)) {
+        _manualError = OfflineException();
+      }
     } on Object catch (error) {
       _manualError = error;
     } finally {

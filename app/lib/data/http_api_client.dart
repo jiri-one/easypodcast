@@ -62,10 +62,15 @@ class HttpApiClient implements ApiClient {
     bool authenticated = true,
     String? serverUrl,
   }) async {
+    // A listener on the whole transfer would retain each uploaded document.
+    final transfer = abort == null ? transferAbort : null;
+    final ended = transfer == null ? null : Completer<void>();
     final request = http.AbortableRequest(
       method,
       Uri.parse('${serverUrl ?? _serverUrl}$path'),
-      abortTrigger: (abort ?? transferAbort)?.future,
+      abortTrigger: transfer == null
+          ? abort?.future
+          : Future.any([transfer.future, ended!.future]),
     );
     request.headers['Accept'] = 'application/json';
     final requestToken = authenticated ? token : null;
@@ -91,7 +96,8 @@ class HttpApiClient implements ApiClient {
       response = await _client
           .send(request)
           .then(http.Response.fromStream)
-          .timeout(timeout ?? this.timeout);
+          .timeout(timeout ?? this.timeout)
+          .whenComplete(() => ended?.complete());
     } on TimeoutException catch (e) {
       throw OfflineException(e);
     } on http.ClientException catch (e) {

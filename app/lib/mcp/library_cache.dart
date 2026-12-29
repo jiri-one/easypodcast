@@ -85,21 +85,3 @@ class LibraryCache {
     return lists.expand((list) => list);
   }
 }
-
-Future<List<R>> fetchAll<T, R>(
-  Iterable<T> input,
-  Future<R> Function(T) read,
-) async {
-  final items = input.toList();
-  final results = List<R?>.filled(items.length, null);
-  var next = 0;
-  Future<void> worker() async {
-    while (next < items.length) {
-      final index = next++;
-      results[index] = await read(items[index]);
-    }
-  }
-
-  await Future.wait([for (var i = 0; i < 4; i++) worker()]);
-  return results.cast<R>();
-}

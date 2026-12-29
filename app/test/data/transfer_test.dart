@@ -360,6 +360,50 @@ void main() {
     expect(sync.isLocal, isTrue);
   });
 
+  for (final cancel in [false, true]) {
+    test(
+      'a move reads four lists at once and drains them on ${cancel ? 'cancel' : 'success'}',
+      () async {
+        for (var i = 0; i < 5; i++) {
+          items =
+              '<item><title>A</title><enclosure url="/a$i"/></item><item><title>B</title><enclosure url="/b$i"/></item>';
+          await library.subscribe('$url/$i');
+        }
+        final transfer = LibraryTransfer();
+        var running = 0;
+        var peak = 0;
+        server.onRequest = (stage) async {
+          if (stage != 'episodes') return;
+          running++;
+          if (running > peak) peak = running;
+          await Future<void>.delayed(Duration.zero);
+          if (cancel) transfer.cancel();
+          running--;
+        };
+        if (cancel) {
+          await expectLater(
+            connect(transfer),
+            throwsA(isA<TransferCancelled>()),
+          );
+          expect(sync.isLocal, isTrue);
+          expect(server.calls.last, 'logout');
+        } else {
+          await connect(transfer);
+          expect(library.podcasts, hasLength(6));
+          for (final p in library.podcasts) {
+            expect(library.episodesOf(p.id), hasLength(2));
+          }
+        }
+        expect(peak, 4);
+        expect(running, 0);
+        expect(
+          server.calls.where((s) => s == 'episodes'),
+          hasLength(cancel ? 4 : 6),
+        );
+      },
+    );
+  }
+
   test('a failed move immediately refreshes due feeds', () async {
     await sync.start();
     await sync.whenIdle();

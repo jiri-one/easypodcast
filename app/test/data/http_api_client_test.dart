@@ -204,6 +204,43 @@ void main() {
     expect(request.headers['Authorization'], 'Bearer abc');
   });
 
+  test(
+    'each import releases its abort listener before the move ends',
+    () async {
+      final transfer = Completer<void>();
+      final released = Completer<void>();
+      final waiting = Completer<void>();
+      final api = HttpApiClient(
+        serverUrl: 'https://podcasts.example.test',
+        token: 'abc',
+        client: MockClient.streaming((request, body) async {
+          await body.drain<void>();
+          final trigger = (request as http.Abortable).abortTrigger!;
+          if (!released.isCompleted) {
+            trigger.then((_) => released.complete());
+            return http.StreamedResponse(
+              Stream.value(utf8.encode('{"episode_ids":[1]}')),
+              200,
+            );
+          }
+          waiting.complete();
+          await trigger;
+          throw http.RequestAbortedException(request.url);
+        }),
+      )..transferAbort = transfer;
+      expect(await api.importPodcast(utf8.encode('{}')), [1]);
+      await released.future.timeout(const Duration(seconds: 1));
+      expect(transfer.isCompleted, isFalse);
+      final pending = expectLater(
+        api.importPodcast(utf8.encode('{}')),
+        throwsA(isA<OfflineException>()),
+      );
+      await waiting.future;
+      transfer.complete();
+      await pending.timeout(const Duration(seconds: 1));
+    },
+  );
+
   test('a thumbnail request the app stops waiting for is aborted', () async {
     final aborted = Completer<void>();
     final api = HttpApiClient(

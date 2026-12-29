@@ -93,29 +93,36 @@ class ServerTransfer {
     }
   }
 
+  Future<void> _fetchLists(Iterable<int> podcastIds) async {
+    await fetchAll(podcastIds, (id) async {
+      transfer.check();
+      _lists[id] = (await server.episodes(id))!.value;
+    });
+  }
+
   Future<void> fetchCopy() async {
     transfer.check();
     _podcasts = (await server.podcasts())!.value.toList();
     _lists.clear();
-    for (final p in _podcasts) {
-      transfer.check();
-      _lists[p.id] = (await server.episodes(p.id))!.value;
-    }
+    await _fetchLists(_podcasts.map((p) => p.id));
     // An unsubscribed show only becomes visible after the first state push.
     final missing = _unsubscribed.keys.toSet();
     if (missing.isNotEmpty) {
       for (final list in _lists.values) {
         missing.removeAll(list.map((e) => e.id));
       }
+      final hidden = <int, Podcast>{};
       for (final episode in missing) {
         transfer.check();
         final id = (await server.episode(episode)).episode.podcastId;
-        if (_lists.containsKey(id)) continue;
-        final list = _lists[id] = (await server.episodes(id))!.value;
+        if (!_lists.containsKey(id)) hidden[id] ??= _unsubscribed[episode]!;
+      }
+      await _fetchLists(hidden.keys);
+      for (final MapEntry(key: id, value: podcast) in hidden.entries) {
         _podcasts.add(
-          _unsubscribed[episode]!.copyWith(
+          podcast.copyWith(
             id: id,
-            episodeCount: list.length,
+            episodeCount: _lists[id]!.length,
             episodesVersion: '',
           ),
         );
