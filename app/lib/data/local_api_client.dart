@@ -137,6 +137,7 @@ class LocalApiClient implements ApiClient {
       final ambiguous = id == null
           ? const <String>[]
           : await _catalogue.ambiguous(id);
+      final addresses = _newAddresses(existing, incoming);
       matches = await _call(
         () => _feeds.match(
           existing: [
@@ -144,7 +145,8 @@ class LocalApiClient implements ApiClient {
               (
                 id: row['id'] as int,
                 guid: row['guid'] as String,
-                enclosureUrl: row['enclosure_url'] as String,
+                enclosureUrl:
+                    addresses[row['id']] ?? row['enclosure_url'] as String,
               ),
           ],
           ambiguous: ambiguous,
@@ -169,6 +171,32 @@ class LocalApiClient implements ApiClient {
       now: now,
       next: now.add(_delay(0)),
     );
+  }
+
+  // A copy without GUIDs has only this for feeds that change addresses on every download.
+  static Map<Object?, String> _newAddresses(
+    List<CatalogueRow> existing,
+    List<FeedEpisode> incoming,
+  ) {
+    final copied = existing.where(
+      (row) =>
+          row['guid'] == '' &&
+          row['fingerprint'] == '' &&
+          row['published_at'] != null,
+    );
+    if (copied.isEmpty) return const {};
+    final before = {for (final row in existing) row['enclosure_url']};
+    final now = {for (final e in incoming) e.enclosureUrl};
+    final added = {
+      for (final e in incoming)
+        if (!before.contains(e.enclosureUrl))
+          (e.title, e.publishedAt?.millisecondsSinceEpoch): e.enclosureUrl,
+    };
+    return {
+      for (final row in copied)
+        if (!now.contains(row['enclosure_url']))
+          row['id']: ?added.remove((row['title'], row['published_at'])),
+    };
   }
 
   @override

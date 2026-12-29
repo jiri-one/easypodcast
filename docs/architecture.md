@@ -349,7 +349,8 @@ in one transaction. IDs, playback, downloads, the queue and pending changes surv
 records and queue entries without a known episode are dropped.
 
 The saved list keeps undated items in place until the first refresh. Feeds start due, without
-validators or failures. Missing GUIDs fall back to enclosure matching. The device only discovers
+validators or failures. Missing GUIDs fall back to enclosure matching and, for an address the feed
+has changed, to the title and publication time in the first refresh. The device only discovers
 ambiguous GUIDs that repeat in a feed it sees. The first refresh fills in uncached descriptions
 for episodes still in the feed. An uncached archived description stays empty.
 

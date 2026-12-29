@@ -326,6 +326,8 @@ class LocalCatalogue {
     columns: [
       'id',
       'guid',
+      'title',
+      'published_at',
       'enclosure_url',
       'estimated_publication',
       'removed_from_feed',

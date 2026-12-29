@@ -133,6 +133,33 @@ void main() {
     );
   }
 
+  for (final taken in [false, true]) {
+    test(
+      'without a GUID ${taken ? 'an address goes before' : 'a new address is found by'} title and date',
+      () async {
+        await store.db.update('episodes', {
+          'title': 'B',
+          'enclosure_url': '$address/2?old',
+        }, where: 'id = 2');
+        if (taken) {
+          await store.db.update('episodes', {
+            'enclosure_url': '$address/2',
+          }, where: 'id = 4');
+        }
+        api.online = false;
+        await sync.useWithoutServer();
+        for (var i = 0; i < 2; i++) {
+          await sync.api.refreshPodcast(1);
+          final list = (await sync.api.episodes(1))!.value;
+          final found = list.singleWhere((e) => e.enclosureUrl == '$address/2');
+          expect(found.id, taken ? 4 : 2);
+          expect(found.title, 'B');
+          expect(list, hasLength(taken ? 6 : 5));
+        }
+      },
+    );
+  }
+
   test('archived episodes in the middle keep their place and do not count in feed order', () async {
     await store.db.update('episodes', {
       'removed_from_feed': 1,
