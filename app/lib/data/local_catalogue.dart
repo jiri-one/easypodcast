@@ -158,12 +158,16 @@ class LocalCatalogue {
     final order =
         jsonDecode(info['feed_episode_order'] as String? ?? '[]') as List;
     final positions = {for (final (index, id) in order.indexed) id: index};
-    int date(CatalogueRow row) =>
-        (row['published_at'] ?? row['estimated_publication']) as int? ??
-        -8640000000000001;
+    int? date(CatalogueRow row) =>
+        (row['published_at'] ?? row['estimated_publication']) as int?;
     rows.sort((a, b) {
-      final byDate = date(b).compareTo(date(a));
-      if (byDate != 0) return byDate;
+      final first = date(a);
+      final second = date(b);
+      if (first != second) {
+        if (first == null) return 1;
+        if (second == null) return -1;
+        return second.compareTo(first);
+      }
       final left = a['id'] as int;
       final right = b['id'] as int;
       final byOrder = (positions[left] ?? order.length).compareTo(
@@ -489,11 +493,9 @@ class LocalCatalogue {
           whereArgs: [match.id],
         );
       }
-      size +=
-          e.description.length +
-          e.searchDescription.length +
-          e.title.length +
-          e.searchTitle.length;
+      for (final value in fields.values) {
+        if (value is String) size += value.length;
+      }
       if (batch.length >= 128 || size >= 128 * 1024) await flush();
     }
     for (final entry in previous.entries) {

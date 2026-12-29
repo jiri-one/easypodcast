@@ -27,11 +27,12 @@ String _rss(List<_Item> items) =>
 ${items.map((item) {
       final (guid, address, title, day) = item;
       final date = day == null ? '' : '<pubDate>${HttpDate.format(DateTime.utc(2025, 1, day))}</pubDate>';
+      final enclosure = address.isEmpty ? '' : '<enclosure url="/audio/$address" length="12345" type="audio/mpeg"/>';
       return '''<item><title>$title</title><guid>$guid</guid>$date
     <link>/page/$address</link><itunes:image href="/picture/$address"/>
     <description><![CDATA[<p>Žlutá řeka $title <a href="https://example.invalid/$address">notes</a></p>]]></description>
     <itunes:duration>1:23</itunes:duration>
-    <enclosure url="/audio/$address" length="12345" type="audio/mpeg"/></item>''';
+    $enclosure</item>''';
     }).join()}
 </channel></rss>''';
 
@@ -333,7 +334,7 @@ void main() {
         if (items.isEmpty) items.add(next(i));
         final index = random.nextInt(items.length);
         final (g, a, title, date) = items[index];
-        switch (random.nextInt(10)) {
+        switch (random.nextInt(11)) {
           case 0:
             items.add(next(i));
           case 1:
@@ -354,6 +355,8 @@ void main() {
             items.add((g, address(), 'Repeat $i', date));
           case 9:
             items[index] = (g, a, title, null);
+          case 10:
+            items[index] = (g, '', title, date);
         }
         await pair.refresh(id, items);
       }

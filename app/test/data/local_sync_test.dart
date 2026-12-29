@@ -19,7 +19,8 @@ import 'feed_library_test.dart' show serve, send;
 import 'local_api_client_test.dart' show feed, until;
 
 class _Client extends LocalApiClient {
-  _Client(super.store, {required super.clock, required super.network});
+  _Client(super.store, {required super.clock, required super.network})
+    : super(jitter: () => 0.5);
 
   int pulls = 0;
   int passes = 0;
@@ -271,6 +272,35 @@ void main() {
     await sync.whenIdle();
     expect(client.pulls, before + 1);
   });
+
+  test(
+    'a server episode list arriving after the choice of local mode stays out',
+    () async {
+      await open(local: false);
+      addTearDown(close);
+      server.server.addPodcast(7, 'Previous');
+      final episode = server.server.addEpisodes(7, 1).single;
+      final gate = Completer<void>();
+      server.beforeEpisodes = (_) => gate.future;
+      await sync.login(
+        serverUrl: 'https://example.invalid',
+        username: 'test',
+        password: 'secret',
+        deviceName: 'Fixture',
+      );
+      await until(() => server.episodesCalls[7] == 1);
+      sync.handleUnauthorized();
+      await sync.useWithoutServer();
+      await sync.whenIdle();
+      gate.complete();
+      await settle();
+      expect(library.episode(episode), isNull);
+      expect(library.podcasts, isEmpty);
+      expect((await store.load()).episodes, isEmpty);
+      expect(store.meta(MetaKey.token), isNull);
+      expect(sync.isLocal, isTrue);
+    },
+  );
 
   test(
     'identity replacement during an automatic pass discards the old result',

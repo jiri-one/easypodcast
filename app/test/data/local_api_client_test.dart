@@ -503,6 +503,40 @@ void main() {
     },
   );
 
+  test('manual progress includes failed feeds and a partial outage still completes', () async {
+    for (final name in ['working', 'failed', 'offline']) {
+      await api.subscribe('$base/$name');
+    }
+    final gate = Completer<void>();
+    final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final url = 'http://127.0.0.1:${closed.port}';
+    await closed.close();
+    handle = (r) async {
+      switch (r.uri.path) {
+        case '/working':
+          await gate.future;
+          send(r, feed());
+        case '/failed':
+          r.response.statusCode = 404;
+          r.response.close();
+        default:
+          r.response.redirect(Uri.parse(url));
+      }
+    };
+    await api.refresh();
+    while ((await api.refreshStatus()).done != 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(await api.refresh(), (running: true, done: 2, total: 3));
+    gate.complete();
+    await waitForPass(api);
+    expect(await api.refreshStatus(), (running: false, done: 0, total: 0));
+    expect(
+      (await api.podcasts())!.value.where((p) => p.lastError != null),
+      hasLength(2),
+    );
+  });
+
   test('automatic pass keeps one slot for a single manual refresh', () async {
     for (var i = 0; i < 5; i++) {
       await api.subscribe('$base/$i');
