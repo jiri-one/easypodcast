@@ -13,6 +13,11 @@ export EASYPODCAST_DATABASE_URL='postgres://easypodcast@localhost/easypodcast?ss
 ./easypodcast serve
 ```
 
+The `feed` package handles fetching, parsing, episode matching, directory search,
+text normalization, OPML and thumbnails. The server stores the results in PostgreSQL.
+The `applib` package exposes the same code through a C API for the app, which still reads
+feeds only through the server.
+
 ## Configuration
 
 | Variable | Default |

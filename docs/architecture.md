@@ -21,9 +21,12 @@ keeps a local copy so that it works offline.
 | Path | Content | Owner |
 |---|---|---|
 | `server/` | Go module `github.com/jiri-one/easypodcast/server` | WP-S |
+| `server/feed/` | shared feed client, parser, episode matching, search, OPML and thumbnails | WP-S |
+| `server/applib/` | Go shared library with a C API for the app | WP-S |
 | `.github/workflows/server.yml` | server CI and image build | WP-S |
 | `app/pubspec.yaml`, `app/lib/main.dart`, `app/lib/app.dart`, `app/lib/core/` | dependencies, entry point, shared models and interfaces | orchestrator |
-| `app/lib/data/`, `app/test/data/` | API client, local database, repository, sync | WP-D |
+| `app/hook/` | builds the Go library for each target | WP-P |
+| `app/lib/data/`, `app/test/data/` | API client, feed library bindings, local database, repository, sync | WP-D |
 | `app/bin/easypodcast_mcp.dart`, `app/lib/mcp/` | Linux stdio MCP server | orchestrator |
 | `app/lib/player/`, `app/lib/downloads/`, `app/test/player/`, `app/test/downloads/` | audio, notification, headset, Android Auto, downloads | WP-P |
 | `app/android/`, `app/linux/`, `.github/workflows/app.yml` | platform configuration, app CI | WP-P |
@@ -224,6 +227,11 @@ gets 413.
   shutdown end the wait.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
+- `server/feed` handles feed requests, parsing, directory search, text normalization, OPML and
+  thumbnails. Its pure `MatchEpisodes` takes stored identities in live then archived order, known
+  ambiguous GUID hashes and the incoming items. The server stores its decisions and new hashes in
+  the feed transaction, archives missing episodes and updates feed order and version. Scheduling,
+  configuration, logging and the HTTP API stay in the server.
 - Feeds: each subscribed podcast is fetched every refresh interval with jitter, at most 4 at a
   time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription, feed
   change and single-podcast refresh requests.
@@ -278,6 +286,24 @@ gets 413.
 - `app/lib/core/` holds the shared models and the interfaces below; the implementations live in
   the owners' folders. The UI depends only on `core/`.
 - Texts in Czech and English via `flutter gen-l10n` (`app/lib/l10n/app_cs.arb`, `app_en.arb`).
+
+### Native feed library
+
+The app still reads feeds only through the server. Its build hook compiles `server/applib` with
+Go 1.27 and cgo for the target ABI and bundles `libeasypodcast.so`. The library and Go runtime
+load on the first native call. Only tests call `FeedLibrary` in `app/lib/data/feed_library.dart`.
+
+The methods are `normalize_url`, `fetch`, `match`, `normalize_texts`, `search_directory`,
+`parse_opml`, `export_opml` and `thumbnail`. Each runs in `Isolate.run`, including UTF-8 JSON
+encoding, the blocking `easypodcast_call(method, request)`, decoding, `easypodcast_free(reply)`
+and construction of the typed result. A reply contains a result or a connection, feed or internal
+error. The local C API uses Unix milliseconds. `easypodcast_cancel()` runs directly and cancels all
+current calls. The device uses its environment proxy, allows private addresses and disables HTTP
+keep-alives.
+
+App CI installs Go from `server/go.mod` for tests and builds. It runs on changes to the app, both
+Go packages and the module files, and checks for the library in the Linux bundle and all three
+Android ABIs.
 
 ### Local MCP server
 

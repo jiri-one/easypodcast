@@ -5,8 +5,12 @@ Flutter client for Android and Linux, built for e-ink screens. See the [root REA
 ## Requirements
 
 - Flutter `3.50.3` (bundled Dart `3.14.3`)
-- **Android**: Android SDK, JDK 17, and GNU `patch` (Gradle applies `android/audio_service.patch` during the build)
-- **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libmpv-dev`
+- Go 1.27 and a C compiler for the build hook, including when running tests or building the MCP server
+- For **Android**, install the Android SDK and NDK, JDK 17, and GNU `patch` (Gradle applies `android/audio_service.patch` during the build)
+- For **Linux**, install `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libmpv-dev`
+
+The hook builds `../server/applib` for each target and bundles `libeasypodcast.so`. Only the tests
+call the library so far. The app still reads feeds through the server.
 
 ## Build
 
