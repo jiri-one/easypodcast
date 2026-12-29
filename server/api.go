@@ -50,6 +50,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.authenticated(a.logout))
 	mux.HandleFunc("GET /api/podcasts", a.authenticated(a.podcasts))
+	mux.HandleFunc("GET /api/podcasts/preview", a.authenticated(a.previewPodcast))
 	mux.HandleFunc("POST /api/podcasts", a.authenticated(a.subscribe))
 	mux.HandleFunc("POST /api/podcasts/import", a.authenticated(a.importPodcast))
 	mux.HandleFunc("DELETE /api/podcasts/{id}", a.authenticated(a.unsubscribe))
@@ -293,6 +294,23 @@ func (a *api) podcasts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conditionalJSON(w, r, items)
+}
+
+func (a *api) previewPodcast(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), feedOperationTimeout)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	address, err := feed.NormalizeURL(r.URL.Query().Get("feed_url"))
+	if err != nil {
+		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	result, err := a.refresh.feeds.Fetch(ctx, address.String(), "", "", nil)
+	if err != nil {
+		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	jsonReply(w, r, http.StatusOK, feed.NewPreview(result.Document, nullableTimestamp))
 }
 
 func (a *api) subscribe(w http.ResponseWriter, r *http.Request) {

@@ -76,6 +76,8 @@ func TestMethods(t *testing.T) {
 			"search_title":"rano 🫖","search_description":"reka","fingerprint":"` + fmt.Sprintf("%x", digest[:8]) + `"}]}}`},
 		{"fetch", `{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday"}`,
 			`{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday","document":null}`},
+		{"preview", `{"url":"` + url + `/feed"}`, `{"description":"","link":null,"episode_count":1,
+			"episodes":[{"title":"Ráno 🫖","published_at":60000,"duration_s":null}]}`},
 		{"normalize_texts", `{"texts":["Čaj 🍵","nOČNí",""]}`, `{"texts":["caj 🍵","nocni",""]}`},
 		{"normalize_texts", `{"texts":[null]}`, `{"texts":[""]}`},
 		{"match", fmt.Sprintf(`{"existing":[{"id":7,"guid":"saved","enclosure_url":"a"}],"ambiguous":["%x"],
@@ -216,13 +218,15 @@ func TestFetchDeadlineIncludesSlot(t *testing.T) {
 			t.Fatal("could not fill slots")
 		}
 	}
-	done := make(chan []byte, 1)
-	go func() { done <- l.call("fetch", `{"url":"`+server.URL+`/waiting"}`) }()
-	select {
-	case data := <-done:
-		checkReply(t, data, `{"error":{"kind":"connection","message":"feed request timed out"}}`)
-	case <-time.After(2 * time.Second):
-		t.Fatal("waiting for a slot exceeded the deadline")
+	for _, method := range []string{"fetch", "preview"} {
+		done := make(chan []byte, 1)
+		go func() { done <- l.call(method, `{"url":"`+server.URL+`/waiting"}`) }()
+		select {
+		case data := <-done:
+			checkReply(t, data, `{"error":{"kind":"connection","message":"feed request timed out"}}`)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s waiting for a slot exceeded the deadline", method)
+		}
 	}
 }
 

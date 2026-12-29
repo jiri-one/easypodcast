@@ -79,7 +79,7 @@ func (l *library) call(method, payload string) (reply []byte) {
 	l.mu.Lock()
 	ctx := l.ctx
 	l.mu.Unlock()
-	if method == "fetch" {
+	if method == "fetch" || method == "preview" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, l.fetchTimeout)
 		defer cancel()
@@ -113,7 +113,7 @@ func errorReply(kind, message string) []byte {
 
 func (l *library) dispatch(ctx context.Context, method string, r *request) (any, error) {
 	switch method {
-	case "normalize_url", "fetch", "thumbnail":
+	case "normalize_url", "fetch", "preview", "thumbnail":
 		address, err := feed.NormalizeURL(r.URL)
 		if err != nil {
 			return nil, err
@@ -124,6 +124,12 @@ func (l *library) dispatch(ctx context.Context, method string, r *request) (any,
 		case "thumbnail":
 			jpeg, err := l.client().Thumbnail(ctx, address.String())
 			return map[string][]byte{"jpeg": jpeg}, err
+		case "preview":
+			f, err := l.client().Fetch(ctx, address.String(), "", "", nil)
+			if err != nil {
+				return nil, err
+			}
+			return feed.NewPreview(f.Document, milliseconds), nil
 		default:
 			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, r.BodyHash)
 			if err != nil {

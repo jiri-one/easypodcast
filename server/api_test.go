@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -27,6 +28,51 @@ func fixture(t *testing.T, file string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestPreviewPodcast(t *testing.T) {
+	c := newTestClient(t)
+	first := fixture(t, "first.xml")
+	var calls atomic.Int32
+	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/feed?show=a&part=b":
+			calls.Add(1)
+			_, _ = w.Write(first)
+		case "/empty":
+			_, _ = io.WriteString(w, "<rss><channel><title>Empty</title></channel></rss>")
+		default:
+			_, _ = io.WriteString(w, "not a feed")
+		}
+	}))
+	defer feeds.Close()
+	const path = "/api/podcasts/preview?feed_url="
+	address := feeds.URL + "/feed?show=a&part=b"
+	preview := path + url.QueryEscape(address)
+	c.anonymous().call(t, "GET", preview, "", 401)
+	before := c.snapshot(t)
+	c.call(t, "GET", path+"file:///a", "", 422)
+	c.call(t, "GET", path+feeds.URL+"/bad", "", 422)
+	empty := c.call(t, "GET", path+feeds.URL+"/empty", "", 200)
+	if got := empty.Body.String(); got != `{"description":"","link":null,"episode_count":0,"episodes":[]}` {
+		t.Fatal(got)
+	}
+	want := fmt.Sprintf(`{"description":"Notes from the studio (%s/studio).","link":"%s/home","episode_count":2,"episodes":[`+
+		`{"title":"Copper Kite","published_at":"2026-11-26T09:15:00.000Z","duration_s":3842},`+
+		`{"title":"Paper Cloud","published_at":null,"duration_s":null}]}`, feeds.URL, feeds.URL)
+	for range 2 {
+		w := c.call(t, "GET", preview, "", 200)
+		if got := w.Body.String(); got != want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("preview: %s %s", w.Header(), got)
+		}
+	}
+	if c.snapshot(t) != before {
+		t.Fatal("preview changed the catalogue")
+	}
+	c.call(t, "POST", "/api/podcasts", fmt.Sprintf(`{"feed_url":%q}`, address), 201)
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("two previews and one subscription fetched the feed %d times", got)
+	}
 }
 
 func TestHTTPAPI(t *testing.T) {
