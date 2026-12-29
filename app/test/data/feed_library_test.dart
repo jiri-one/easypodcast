@@ -90,7 +90,7 @@ void main() {
         fingerprint: fingerprint,
         guid: 'pták 🪶',
         title: 'Ptačí zpěv',
-        publishedAt: DateTime.utc(2026, 11, 26, 9, 15),
+        publishedAt: DateTime.utc(2026, 11, 26, 9, 15).millisecondsSinceEpoch,
         durationS: 83,
         enclosureUrl: '$base/feeds/owl.mp3',
         enclosureType: 'audio/mpeg',
@@ -155,7 +155,15 @@ void main() {
   test(
     'matches by address and carries ambiguous GUID hashes forward',
     () async {
-      final date = DateTime.utc(2026, 12, 1, 0, 0, 0, 123);
+      final date = DateTime.utc(
+        2026,
+        12,
+        1,
+        0,
+        0,
+        0,
+        123,
+      ).millisecondsSinceEpoch;
       final matches = await library.match(
         existing: [(id: 42, guid: 'old', enclosureUrl: 'a')],
         ambiguous: [],

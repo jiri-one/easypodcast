@@ -153,15 +153,6 @@ Stream<_Json> _lines(Uint8List bytes) async* {
   if (line.isNotEmpty) yield decode();
 }
 
-void _url(Object? value) {
-  final uri = Uri.parse(value as String);
-  _check(
-    (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty &&
-        uri.userInfo.isEmpty,
-  );
-}
-
 DateTime _time(Object? value) {
   final time = DateTime.parse(value as String);
   _check(time.isUtc);
@@ -226,8 +217,7 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
           doc['subscribed'] is bool && doc['show_in_new_episodes'] is bool,
         );
         for (final url in [doc['feed_url'], ...doc['aliases'] as List]) {
-          _url(url);
-          _check(addresses.add(url as String));
+          _check(isHttpUrl(url as String) && addresses.add(url));
         }
         final hashes = (doc['ambiguous_guids'] as List).cast<String>();
         _check(
@@ -245,7 +235,7 @@ Future<BackupInfo> _scan(Uint8List bytes, SendPort? db) async {
         _check(id > 0 && id < (1 << 62) && ids.add(id));
         maxId = max(maxId, id);
         _fields(item, ['guid', 'title', 'description']);
-        _url(item['enclosure_url']);
+        _check(isHttpUrl(item['enclosure_url'] as String));
         _check(
           item['enclosure_type'] == null || item['enclosure_type'] is String,
         );

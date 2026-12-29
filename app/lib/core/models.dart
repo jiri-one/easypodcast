@@ -2,24 +2,30 @@ const inProgressThresholdMs = 10000;
 
 const samePositionTolerance = Duration(seconds: 1);
 
+bool isHttpUrl(String address) {
+  final url = Uri.tryParse(address);
+  return url != null &&
+      (url.scheme == 'http' || url.scheme == 'https') &&
+      url.host.isNotEmpty &&
+      url.userInfo.isEmpty;
+}
+
+DateTime utcFromMs(int ms) =>
+    DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+
 DateTime? _time(Object? value) =>
     value == null ? null : DateTime.parse(value as String).toUtc();
 
 /// Millisecond precision keeps the device's order identical after a round trip through the API.
-String formatTime(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
-  time.millisecondsSinceEpoch,
-  isUtc: true,
-).toIso8601String();
+String formatTime(DateTime time) =>
+    utcFromMs(time.millisecondsSinceEpoch).toIso8601String();
 
-DateTime nowUtc() => DateTime.fromMillisecondsSinceEpoch(
-  DateTime.now().millisecondsSinceEpoch,
-  isUtc: true,
-);
+DateTime nowUtc() => utcFromMs(DateTime.now().millisecondsSinceEpoch);
 
 DateTime stampAfter(DateTime previous, DateTime now) =>
     now.isAfter(previous) ? now : previous.add(const Duration(milliseconds: 1));
 
-final DateTime oldestTime = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+final DateTime oldestTime = utcFromMs(0);
 
 DateTime newEpisodesCutoff([DateTime? now]) =>
     (now ?? DateTime.now()).subtract(const Duration(days: 30));

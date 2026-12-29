@@ -48,7 +48,7 @@ typedef FeedDocument = ({
 typedef FeedEpisode = ({
   String guid,
   String title,
-  DateTime? publishedAt,
+  int? publishedAt,
   int? durationS,
   String enclosureUrl,
   String? enclosureType,
@@ -65,13 +65,13 @@ typedef StoredEpisode = ({int id, String guid, String enclosureUrl});
 typedef IncomingEpisode = ({
   String guid,
   String enclosureUrl,
-  DateTime? publishedAt,
+  int? publishedAt,
 });
 typedef EpisodeMatch = ({
   int index,
   int? id,
   String guid,
-  DateTime? estimatedPublication,
+  int? estimatedPublication,
 });
 typedef FeedMatches = ({List<EpisodeMatch> episodes, List<String> ambiguous});
 typedef FeedDirectoryPodcast = ({
@@ -106,10 +106,6 @@ _Json _call(String method, _Json request) {
   }
 }
 
-DateTime? _time(Object? value) => value == null
-    ? null
-    : DateTime.fromMillisecondsSinceEpoch(value as int, isUtc: true);
-
 FeedDocument _document(_Json data) => (
   title: data['title'] as String,
   author: data['author'] as String,
@@ -121,7 +117,7 @@ FeedDocument _document(_Json data) => (
       (e) => (
         guid: e['guid'] as String,
         title: e['title'] as String,
-        publishedAt: _time(e['published_at']),
+        publishedAt: e['published_at'] as int?,
         durationS: e['duration_s'] as int?,
         enclosureUrl: e['enclosure_url'] as String,
         enclosureType: e['enclosure_type'] as String?,
@@ -178,7 +174,7 @@ final class FeedLibrary {
           {
             'guid': e.guid,
             'enclosure_url': e.enclosureUrl,
-            'published_at': e.publishedAt?.millisecondsSinceEpoch,
+            'published_at': e.publishedAt,
           },
       ],
     });
@@ -189,7 +185,7 @@ final class FeedLibrary {
             index: e['index'] as int,
             id: e['id'] as int?,
             guid: e['guid'] as String,
-            estimatedPublication: _time(e['estimated_publication']),
+            estimatedPublication: e['estimated_publication'] as int?,
           ),
         ),
       ),

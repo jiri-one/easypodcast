@@ -27,18 +27,13 @@ Future<void> keepServerCopy(LocalStore store, String libraryId) async {
           (
             guid: row['guid'] as String,
             enclosureUrl: row['enclosure_url'] as String,
-            publishedAt: row['published_at'] == null
-                ? null
-                : DateTime.fromMillisecondsSinceEpoch(
-                    row['published_at'] as int,
-                    isUtc: true,
-                  ),
+            publishedAt: row['published_at'] as int?,
           ),
       ],
     );
     final estimates = {
       for (final match in matches.episodes)
-        match.index: match.estimatedPublication?.millisecondsSinceEpoch,
+        match.index: match.estimatedPublication,
     };
     for (var start = 0; start < rows.length; start += 128) {
       final part = await store.db.rawQuery(
@@ -118,7 +113,7 @@ Future<void> keepServerCopy(LocalStore store, String libraryId) async {
       );
       final queue = await txn.query('queue', columns: ['episode_ids']);
       if (queue.isNotEmpty) {
-        final ids = jsonDecode(queue.single['episode_ids'] as String) as List;
+        final ids = LocalStore.queuedIds(queue.single);
         final known = {for (final e in search) e.id};
         await txn.update('queue', {
           'episode_ids': jsonEncode(ids.where(known.contains).toList()),

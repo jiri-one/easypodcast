@@ -57,19 +57,11 @@ class LocalCatalogue {
     bool includeHidden = false,
   }) async {
     final queue = await txn.query('queue', columns: ['episode_ids']);
-    final ids = queue.isEmpty
-        ? <int>[]
-        : (jsonDecode(queue.single['episode_ids'] as String) as List)
-              .cast<int>();
-    final queued = <int>{};
-    for (var i = 0; i < ids.length; i += 900) {
-      final part = ids.sublist(i, min(ids.length, i + 900));
-      final rows = await txn.rawQuery(
-        'SELECT DISTINCT podcast_id FROM local_episodes WHERE id IN (${List.filled(part.length, '?').join(',')})',
-        part,
-      );
-      queued.addAll(rows.map((r) => r['podcast_id'] as int));
-    }
+    final ids = [for (final row in queue) ...LocalStore.queuedIds(row)];
+    final shows = await txn.rawQuery(
+      'SELECT DISTINCT podcast_id FROM local_episodes WHERE id IN (${ids.join(',')})',
+    );
+    final queued = {for (final row in shows) row['podcast_id'] as int};
     final rows = await txn.rawQuery(
       '$_podcastSelect GROUP BY p.id ORDER BY played_count DESC, p.id',
     );
@@ -125,13 +117,9 @@ class LocalCatalogue {
     return _podcast(txn, id);
   });
 
-  static const _episodeColumns = '''
-    id, podcast_id, title, enclosure_url, published_at, duration_s,
-    enclosure_length, image_url, removed_from_feed''';
-
   Future<({Episode episode, String description})> episode(int id) async {
     final rows = await _db.rawQuery(
-      'SELECT $_episodeColumns, description FROM local_episodes WHERE id = ?',
+      'SELECT ${LocalStore.episodeColumns}, description FROM local_episodes WHERE id = ?',
       [id],
     );
     if (rows.isEmpty) throw ApiException(404, 'episode not found');
@@ -196,7 +184,7 @@ class LocalCatalogue {
     if (ifNoneMatch == etag) return null;
     final rows = await txn.rawQuery(
       '''
-          SELECT $_episodeColumns, estimated_publication FROM local_episodes
+          SELECT ${LocalStore.episodeColumns}, estimated_publication FROM local_episodes
           WHERE podcast_id = ?''',
       [id],
     );
@@ -321,7 +309,7 @@ class LocalCatalogue {
     );
   });
 
-  Future<List<CatalogueRow>> identities(int id) => _db.query(
+  Future<List<CatalogueRow>> _identities(int id) => _db.query(
     'local_episodes',
     columns: [
       'id',
@@ -338,7 +326,7 @@ class LocalCatalogue {
     orderBy: 'removed_from_feed, id',
   );
 
-  Future<List<String>> ambiguous(int id) async {
+  Future<List<String>> _ambiguous(int id) async {
     final rows = await _db.query(
       'local_ambiguous_guids',
       columns: ['guid_hash'],
@@ -348,74 +336,138 @@ class LocalCatalogue {
     return rows.map((r) => r['guid_hash'] as String).toList();
   }
 
+  Future<FeedMatches> _match(
+    int? id,
+    List<CatalogueRow> existing,
+    List<FeedEpisode> incoming,
+  ) async {
+    final ambiguous = id == null ? const <String>[] : await _ambiguous(id);
+    final addresses = _newAddresses(existing, incoming);
+    return const FeedLibrary().match(
+      existing: [
+        for (final row in existing)
+          (
+            id: row['id'] as int,
+            guid: row['guid'] as String,
+            enclosureUrl:
+                addresses[row['id']] ?? row['enclosure_url'] as String,
+          ),
+      ],
+      ambiguous: ambiguous,
+      incoming: [
+        for (final e in incoming)
+          (
+            guid: e.guid,
+            enclosureUrl: e.enclosureUrl,
+            publishedAt: e.publishedAt,
+          ),
+      ],
+    );
+  }
+
+  // A copied episode may lack a GUID and have a rotating enclosure URL.
+  static Map<Object?, String> _newAddresses(
+    List<CatalogueRow> existing,
+    List<FeedEpisode> incoming,
+  ) {
+    final copied = existing.where(
+      (row) =>
+          row['guid'] == '' &&
+          row['fingerprint'] == '' &&
+          row['published_at'] != null,
+    );
+    if (copied.isEmpty) return const {};
+    final before = {for (final row in existing) row['enclosure_url']};
+    final now = {for (final e in incoming) e.enclosureUrl};
+    final added = {
+      for (final e in incoming)
+        if (!before.contains(e.enclosureUrl))
+          (e.title, e.publishedAt): e.enclosureUrl,
+    };
+    return {
+      for (final row in copied)
+        if (!now.contains(row['enclosure_url']))
+          row['id']: ?added.remove((row['title'], row['published_at'])),
+    };
+  }
+
   Future<({Podcast podcast, bool added})> save({
     int? podcastId,
     required String original,
     required FeedResponse response,
-    required FeedMatches? matches,
-    required List<CatalogueRow> existing,
     required DateTime now,
     required DateTime next,
-  }) => _write((txn) async {
-    final url = response.url;
-    final owner = await _owner(txn, url);
-    final int id;
-    if (podcastId == null) {
-      final known = await _owner(txn, original) ?? owner;
-      id = known ?? await txn.insert('local_podcasts', {'feed_url': url});
-      for (final address in {original, url}) {
-        await txn.insert('local_feed_aliases', {
-          'url': address,
-          'podcast_id': id,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-      if (known != null) {
-        await txn.update(
-          'local_podcasts',
-          {'subscribed': 1},
-          where: 'id = ?',
-          whereArgs: [id],
-        );
-        return (podcast: await _podcast(txn, id), added: false);
-      }
-    } else {
-      id = podcastId;
-      if (owner == null) {
-        await txn.insert('local_feed_aliases', {'url': url, 'podcast_id': id});
-      } else if (owner != id) {
-        throw const FeedLibraryException(
-          FeedErrorKind.feed,
-          'feed redirects to another known podcast',
-        );
-      }
-    }
+  }) async {
     final doc = response.document;
-    await txn.update(
-      'local_podcasts',
-      {
-        'feed_url': url,
-        'etag': response.etag,
-        'last_modified': response.lastModified,
-        'last_success_at': now.millisecondsSinceEpoch,
-        'last_error': null,
-        'failures': 0,
-        'next_refresh_at': next.millisecondsSinceEpoch,
-        if (doc != null) ...{
-          'title': doc.title,
-          'author': doc.author,
-          'description': doc.description,
-          'image_url': doc.imageUrl,
-          'link': doc.link,
+    final existing = podcastId == null || doc == null
+        ? const <CatalogueRow>[]
+        : await _identities(podcastId);
+    final matches = doc == null
+        ? null
+        : await _match(podcastId, existing, doc.episodes);
+    return _write((txn) async {
+      final url = response.url;
+      final owner = await _owner(txn, url);
+      final int id;
+      if (podcastId == null) {
+        final known = await _owner(txn, original) ?? owner;
+        id = known ?? await txn.insert('local_podcasts', {'feed_url': url});
+        for (final address in {original, url}) {
+          await txn.insert('local_feed_aliases', {
+            'url': address,
+            'podcast_id': id,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+        if (known != null) {
+          await txn.update(
+            'local_podcasts',
+            {'subscribed': 1},
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+          return (podcast: await _podcast(txn, id), added: false);
+        }
+      } else {
+        id = podcastId;
+        if (owner == null) {
+          await txn.insert('local_feed_aliases', {
+            'url': url,
+            'podcast_id': id,
+          });
+        } else if (owner != id) {
+          throw const FeedLibraryException(
+            FeedErrorKind.feed,
+            'feed redirects to another known podcast',
+          );
+        }
+      }
+      await txn.update(
+        'local_podcasts',
+        {
+          'feed_url': url,
+          'etag': response.etag,
+          'last_modified': response.lastModified,
+          'last_success_at': now.millisecondsSinceEpoch,
+          'last_error': null,
+          'failures': 0,
+          'next_refresh_at': next.millisecondsSinceEpoch,
+          if (doc != null) ...{
+            'title': doc.title,
+            'author': doc.author,
+            'description': doc.description,
+            'image_url': doc.imageUrl,
+            'link': doc.link,
+          },
         },
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    if (doc != null) {
-      await _saveEpisodes(txn, id, doc.episodes, matches!, existing);
-    }
-    return (podcast: await _podcast(txn, id), added: podcastId == null);
-  });
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (doc != null) {
+        await _saveEpisodes(txn, id, doc.episodes, matches!, existing);
+      }
+      return (podcast: await _podcast(txn, id), added: podcastId == null);
+    });
+  }
 
   Future<void> _saveEpisodes(
     Transaction txn,
@@ -450,7 +502,7 @@ class LocalCatalogue {
     }
     for (final match in matches.episodes) {
       final e = incoming[match.index];
-      final estimate = match.estimatedPublication?.millisecondsSinceEpoch;
+      final estimate = match.estimatedPublication;
       final old = previous.remove(match.id);
       order.add(match.id ?? 0);
       if (old != null &&
@@ -465,7 +517,7 @@ class LocalCatalogue {
         'podcast_id': id,
         'guid': match.guid,
         'title': e.title,
-        'published_at': e.publishedAt?.millisecondsSinceEpoch,
+        'published_at': e.publishedAt,
         'duration_s': e.durationS,
         'enclosure_url': e.enclosureUrl,
         'enclosure_type': e.enclosureType,

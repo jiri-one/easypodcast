@@ -14,9 +14,8 @@ Future<List<Uint8List>> _encodeEpisodes(
   List<int?> positions,
   bool withIds,
 ) => Isolate.run(() {
-  String? time(Object? ms) => ms == null
-      ? null
-      : formatTime(DateTime.fromMillisecondsSinceEpoch(ms as int, isUtc: true));
+  String? time(Object? ms) =>
+      ms == null ? null : utcFromMs(ms as int).toIso8601String();
   return [
     for (final (i, row) in rows.indexed)
       utf8.encode(

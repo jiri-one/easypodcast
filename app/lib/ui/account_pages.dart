@@ -12,14 +12,6 @@ import 'eink_widgets.dart';
 import 'library_views.dart' show CoverThumbnail, rowError;
 import 'theme.dart';
 
-bool _validAddress(String address) {
-  final url = Uri.tryParse(address);
-  return url != null &&
-      (url.scheme == 'http' || url.scheme == 'https') &&
-      url.host.isNotEmpty &&
-      url.userInfo.isEmpty;
-}
-
 class StartPage extends StatefulWidget {
   const StartPage({super.key, required this.services});
 
@@ -172,7 +164,7 @@ class _LoginPageState extends State<LoginPage> {
     final name = _name.text.trim();
     final password = _password.text;
     final device = _device.text.trim();
-    if (!_validAddress(address) ||
+    if (!isHttpUrl(address) ||
         Uri.parse(address).hasQuery ||
         Uri.parse(address).hasFragment) {
       setState(() => _error = strings.invalidServerUrl);
@@ -469,7 +461,7 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
   Future<void> _addByAddress() async {
     if (_busy) return;
     final url = _address.text.trim();
-    if (!_validAddress(url)) {
+    if (!isHttpUrl(url)) {
       setState(() => _addressError = context.strings.invalidFeedUrl);
       return;
     }

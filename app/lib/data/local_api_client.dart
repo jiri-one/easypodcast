@@ -74,22 +74,7 @@ class LocalApiClient implements ApiClient {
     final list = await _catalogue.podcasts();
     var hash = 0xcbf29ce484222325;
     for (final p in list) {
-      final fields = jsonEncode([
-        p.id,
-        p.feedUrl,
-        p.title,
-        p.author,
-        p.description,
-        p.imageUrl,
-        p.link,
-        p.subscribed,
-        p.showInNewEpisodes,
-        p.episodeCount,
-        p.playedCount,
-        p.episodesVersion,
-        p.lastSuccessAt?.millisecondsSinceEpoch,
-        p.lastError,
-      ]);
+      final fields = jsonEncode(LocalStore.podcastRow(p));
       for (final unit in fields.codeUnits) {
         hash = (hash ^ unit) * 0x100000001b3;
       }
@@ -127,76 +112,17 @@ class LocalApiClient implements ApiClient {
     int? id,
     String address,
     FeedResponse response,
-  ) async {
-    final incoming = response.document?.episodes;
-    final existing = id == null || incoming == null
-        ? const <Map<String, Object?>>[]
-        : await _catalogue.identities(id);
-    FeedMatches? matches;
-    if (incoming != null) {
-      final ambiguous = id == null
-          ? const <String>[]
-          : await _catalogue.ambiguous(id);
-      final addresses = _newAddresses(existing, incoming);
-      matches = await _call(
-        () => _feeds.match(
-          existing: [
-            for (final row in existing)
-              (
-                id: row['id'] as int,
-                guid: row['guid'] as String,
-                enclosureUrl:
-                    addresses[row['id']] ?? row['enclosure_url'] as String,
-              ),
-          ],
-          ambiguous: ambiguous,
-          incoming: [
-            for (final e in incoming)
-              (
-                guid: e.guid,
-                enclosureUrl: e.enclosureUrl,
-                publishedAt: e.publishedAt,
-              ),
-          ],
-        ),
-      );
-    }
-    final now = _clock();
-    return _catalogue.save(
-      podcastId: id,
-      original: address,
-      response: response,
-      matches: matches,
-      existing: existing,
-      now: now,
-      next: now.add(_delay(0)),
-    );
-  }
-
-  // A copy without GUIDs has only this for feeds that change addresses on every download.
-  static Map<Object?, String> _newAddresses(
-    List<CatalogueRow> existing,
-    List<FeedEpisode> incoming,
   ) {
-    final copied = existing.where(
-      (row) =>
-          row['guid'] == '' &&
-          row['fingerprint'] == '' &&
-          row['published_at'] != null,
+    final now = _clock();
+    return _call(
+      () => _catalogue.save(
+        podcastId: id,
+        original: address,
+        response: response,
+        now: now,
+        next: now.add(_delay(0)),
+      ),
     );
-    if (copied.isEmpty) return const {};
-    final before = {for (final row in existing) row['enclosure_url']};
-    final now = {for (final e in incoming) e.enclosureUrl};
-    final added = {
-      for (final e in incoming)
-        if (!before.contains(e.enclosureUrl))
-          (e.title, e.publishedAt?.millisecondsSinceEpoch): e.enclosureUrl,
-    };
-    return {
-      for (final row in copied)
-        if (!now.contains(row['enclosure_url']))
-          row['id']: ?added.remove((row['title'], row['published_at'])),
-    };
   }
 
   @override
@@ -451,8 +377,7 @@ class LocalApiClient implements ApiClient {
       final message = switch (error) {
         OfflineException(:final cause) =>
           cause?.toString() ?? 'feed request failed',
-        ApiException(:final message) ||
-        FeedLibraryException(:final message) => message,
+        ApiException(:final message) => message,
         _ => 'could not refresh feed',
       };
       final interrupted = offline && _closed;

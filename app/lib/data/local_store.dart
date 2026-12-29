@@ -194,12 +194,13 @@ class LocalStore {
     return readSnapshot(db);
   }
 
+  static List<int> queuedIds(Map<String, Object?> row) =>
+      List<int>.from(jsonDecode(row['episode_ids'] as String) as List);
+
   static Future<LocalSnapshot> readSnapshot(DatabaseExecutor db) async {
     final podcastRows = await db.query('podcasts');
     final episodeRows = await db.rawQuery('''
-      SELECT id, podcast_id, title, enclosure_url, published_at, duration_s,
-        enclosure_length, image_url, removed_from_feed
-      FROM episodes ORDER BY podcast_id, sort''');
+      SELECT $episodeColumns FROM episodes ORDER BY podcast_id, sort''');
     final stateRows = await db.query('episode_states');
     final queueRows = await db.query('queue');
     final listRows = await db.query('episode_lists');
@@ -208,7 +209,7 @@ class LocalStore {
     final states = <EpisodeState>[];
     for (final row in stateRows) {
       final id = row['episode_id'] as int;
-      final updatedAt = _fromMs(row['updated_at'] as int);
+      final updatedAt = utcFromMs(row['updated_at'] as int);
       states.add(
         EpisodeState(
           episodeId: id,
@@ -227,7 +228,7 @@ class LocalStore {
     if (queueRow != null &&
         queueRow['pending'] == 1 &&
         queueRow['clock_rejected'] == 1) {
-      clockRejections[null] = _fromMs(queueRow['updated_at'] as int);
+      clockRejections[null] = utcFromMs(queueRow['updated_at'] as int);
     }
     return LocalSnapshot(
       podcasts: [for (final row in podcastRows) podcastFromRow(row)],
@@ -238,12 +239,8 @@ class LocalStore {
       queue: queueRow == null
           ? null
           : QueueState(
-              episodeIds: [
-                for (final id
-                    in jsonDecode(queueRow['episode_ids'] as String) as List)
-                  id as int,
-              ],
-              updatedAt: _fromMs(queueRow['updated_at'] as int),
+              episodeIds: queuedIds(queueRow),
+              updatedAt: utcFromMs(queueRow['updated_at'] as int),
             ),
       queuePending: queueRow?['pending'] == 1,
       episodeLists: {
@@ -287,7 +284,7 @@ class LocalStore {
     for (final p in podcasts) {
       batch.insert(
         'podcasts',
-        _podcastRow(p),
+        podcastRow(p),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
@@ -301,7 +298,7 @@ class LocalStore {
       ..delete('meta', where: 'key = ?', whereArgs: [MetaKey.podcastsEtag])
       ..insert(
         'podcasts',
-        _podcastRow(podcast),
+        podcastRow(podcast),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     await batch.commit(noResult: true);
@@ -486,11 +483,8 @@ class LocalStore {
     return result;
   }
 
-  static DateTime _fromMs(int ms) =>
-      DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-
   static DateTime? _fromMsOrNull(Object? ms) =>
-      ms == null ? null : _fromMs(ms as int);
+      ms == null ? null : utcFromMs(ms as int);
 
   static Podcast podcastFromRow(Map<String, Object?> row) => Podcast(
     id: row['id'] as int,
@@ -509,7 +503,7 @@ class LocalStore {
     lastError: row['last_error'] as String?,
   );
 
-  static Map<String, Object?> _podcastRow(Podcast p) => {
+  static Map<String, Object?> podcastRow(Podcast p) => {
     'id': p.id,
     'feed_url': p.feedUrl,
     'title': p.title,
@@ -525,6 +519,10 @@ class LocalStore {
     'last_success_at': p.lastSuccessAt?.millisecondsSinceEpoch,
     'last_error': p.lastError,
   };
+
+  static const episodeColumns = '''
+    id, podcast_id, title, enclosure_url, published_at, duration_s,
+    enclosure_length, image_url, removed_from_feed''';
 
   static Episode episodeFromRow(Map<String, Object?> row) => Episode(
     id: row['id'] as int,
