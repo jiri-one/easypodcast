@@ -2,6 +2,8 @@
 
 Flutter client for Android and Linux, built for e-ink screens. Use it without a server to keep your library on this device, or connect to your own server for cross-device sync. See the [root README](../README.md) for the feature list and full self-hosting guide.
 
+Use **Settings → Server** to disconnect with your library or move it to a server. Without a server, **Settings → Backup** saves and restores subscriptions, episodes, the queue and listening history in a compressed file that includes private feed addresses.
+
 ## Requirements
 
 - Flutter `3.50.3` (bundled Dart `3.14.3`)

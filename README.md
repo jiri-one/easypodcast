@@ -249,6 +249,8 @@ The relocatable bundle is written to `app/build/linux/x64/release/bundle/` (or `
 
 #### Sign in
 
+Change modes in **Settings → Server** to keep your library on this device or merge it into the server. Without a server, use **Settings → Backup** to save or restore your library, including listening history and the queue.
+
 For cross-device sync, choose **Connect to a server** on each device and enter the following details.
 
 - **Server address**: `https://podcasts.example.com`
@@ -330,7 +332,7 @@ flutter analyze
 flutter test
 ```
 
-The Flutter suite exercises the bundled feed library against local HTTP servers. The app still reads feeds only through the server. The suite also includes MCP tool, journal, read-only session, and library parity tests. CI compiles the stdio server to check that its imports work without Flutter.
+The Flutter suite exercises the bundled feed library against local HTTP servers. The suite also includes MCP tool, journal, read-only session, and library parity tests. CI compiles the stdio server to check that its imports work without Flutter.
 
 On Linux, after building with `flutter build linux --release`, you can also run the native tests:
 

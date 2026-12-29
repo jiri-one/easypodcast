@@ -306,14 +306,16 @@ gets 413.
 The first screen offers a device-only library or a server sign-in. A known server address opens
 sign-in directly, with Back to the choice. `DefaultSyncService.api` selects `LocalApiClient` when
 `meta.local_mode` is `1`, otherwise `HttpApiClient`. Both `AppServices` and `SqfliteLibrary` use the
-active client. Starting a device-only library clears the old copy and pending changes and stores
-the mode and a new random UUID in `meta.server_id` in one transaction. Each catalogue write checks
-the UUID in its transaction so a late reply cannot change another library.
+active client. Switching to device-only mode keeps the copy and gives it a new random UUID in
+`meta.server_id`. Each catalogue write checks that UUID in its transaction so a late reply cannot
+change another library.
 
 SQLite schema 6 adds `local_podcasts` (including validators, refresh schedule, feed order and
 episode-list version), `local_feed_aliases`, `local_episodes` (including descriptions and normalized
-search text) and `local_ambiguous_guids`. Podcast and episode IDs use AUTOINCREMENT above 2^40.
-The library keeps its usual copy of the lists. The only listening state and queue are in
+search text) and `local_ambiguous_guids`. Newly allocated podcast and episode IDs start above 2^40.
+The library keeps its usual copy of the lists. Schema 6 also stores GUIDs in `episodes` and drops
+old list versions and ETags once so the next server pull fills them. Startup skips the GUID column.
+The only listening state and queue are in
 `episode_states` and `queue`. A push acknowledges the records sent, a state pull reports no change,
 and an episode state lookup returns null. Live waiting is disabled and a wait request raises
 `StateWaitUnsupported`.
@@ -336,6 +338,59 @@ GUID, estimated publication and archive status avoids rewriting an unchanged row
 The device supplies its country to Apple when available and uses Youradio only for Czech language
 or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only
 download setting. OPML import runs four subscriptions at a time without a deadline for the whole file.
+
+#### Disconnecting
+
+The Server page and the initial choice after sign-out both convert the saved copy. An active
+session first tries to send pending changes and pull once, with a combined ten-second deadline.
+The app invalidates outstanding requests and revokes the token on a best-effort basis. It computes
+search terms and estimated dates from the saved list before converting every podcast and episode
+in one transaction. IDs, playback, downloads, the queue and pending changes survive. Listening
+records and queue entries without a known episode are dropped.
+
+The saved list keeps undated items in place until the first refresh. Feeds start due, without
+validators or failures. Missing GUIDs fall back to enclosure matching. The device only discovers
+ambiguous GUIDs that repeat in a feed it sees. The first refresh fills in uncached descriptions
+for episodes still in the feed. An uncached archived description stays empty.
+
+#### Connecting a device library
+
+Sign-in from the Server page defaults to moving the library. Turning that off requires confirmation
+and replaces the library with the server copy. In both cases the local client remains active and
+the new token stays in memory until the app has fetched the server's podcasts and episode lists.
+
+During a move, automatic refresh pauses. The app imports each locally listed podcast in requests
+under 900 KiB, current episodes before archived ones and each group in ascending ID order. It
+keeps the returned ID mapping and rechecks for additions or changes before fetching the server
+copy. An unsubscribed show may stay hidden on the server until its first state push. The app gets
+its list via an imported episode and keeps its local title and other details until that pull.
+
+The app stops playback and verifies the mapping and catalogue again inside the replacement
+transaction. It allows up to three passes if the catalogue changed or an ID is missing. The
+transaction installs the server session and complete copy, clears the local catalogue and sync
+validators, and marks remapped states and queue pending. For collisions the newest state wins
+and the first queue entry stays. Completed downloads and automatic download exclusions move
+before listeners see the copy. Unfinished downloads are discarded. Ordinary sync then sends
+the changes and pulls. Cancellation or failure before replacement leaves the device library in
+place. The app tries to revoke the new token and subsequent imports can safely repeat.
+
+#### Device backups
+
+Settings offers backup only without a server. `file_picker` saves or opens a gzip file named
+`EasyPodcast-YYYY-MM-DD.json.gz`. The uncompressed content is UTF-8 JSON Lines with an 8 MiB
+limit per line.
+
+1. The header has `format: "easypodcast-library"`, `version: 1`, UTC `created_at` and the podcast
+   count in `podcasts`.
+2. Each `{"podcast": ...}` line holds one import document with an additional local `id` on each
+   episode. The backup includes hidden unsubscribed podcasts.
+3. The mandatory last line holds `{"state": {"episodes": [EpisodeState], "queue": Queue or null}}`.
+
+Workers process the file line by line. Only the compressed file needs to be held as bytes for
+the picker. Restore validates the whole file before confirming replacement and stopping playback.
+It reads the file again to create a fresh catalogue, search texts, queue, states and list copy in
+one transaction. It assigns new IDs and a new library UUID and makes feeds due immediately.
+Backups contain private feed addresses. Audio files are excluded and restore removes downloads.
 
 ### Native feed library
 
@@ -375,22 +430,27 @@ Android ABIs.
 ### Interfaces in `app/lib/core/`
 
 - `models.dart`: `Podcast`, `Episode`, `EpisodeState`, `QueueState`, `EpisodeStatus`, with
-  `fromJson`/`toJson` matching the API.
+  `fromJson`/`toJson` matching the API. `Episode.guid` defaults to an empty string.
 - `api.dart`: `ApiClient`, implemented by `HttpApiClient` and `LocalApiClient`, with one method per
   endpoint, throwing `ApiException` (with the HTTP status) or `OfflineException`. Local mode has no
-  login, logout or feed address change.
+  login, logout or feed address change. Only `HttpApiClient` has `importPodcast(bytes)`, which
+  returns the ordered server episode IDs.
 - `library.dart`: `Library extends ChangeNotifier`, the local view of everything: podcasts, episodes
   of a podcast, in progress, queue, new episodes, downloaded episodes, and the commands
   (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, mark unplayed, enqueue,
   dequeue, move in queue). Commands change the local database at once and schedule a send.
 - `sync.dart`: `SyncService` exposes the active `api`, `isLocal`, `useWithoutServer()`, start, stop,
   `syncNow()`, `freshStateBeforePlay(episodeId)` and `ValueListenable<SyncStatus>` for the UI.
-  `isLoggedIn` means a library is active in either mode.
+  `isLoggedIn` means a library is active in either mode. The optional `LibraryTransfer` on
+  `login` carries the move choice, progress callback and cancellation. `saveBackup()` returns
+  compressed bytes and `restoreBackup(bytes, confirm)` asks for confirmation with the date and count.
+  The app supplies `stopPlayer` and `downloads` for library replacement.
 - `player.dart`: `PlayerController extends ChangeNotifier` (current episode, playing, position,
   duration, speed, sleep timer; `play(episodeId)`, `pause()`, `seekBy`, `seekTo`, `setSpeed`,
   `setSleepTimer`).
 - `downloads.dart`: `DownloadService extends ChangeNotifier` (`download`, `delete`,
-  `statusOf(episodeId)`, `localFileOf(episodeId)`).
+  `statusOf(episodeId)`, `localFileOf(episodeId)`). `replaceLibrary(ids, replace)` serializes the
+  switch and ID changes with download commands.
 - `settings.dart`: `Settings` (server URL, device name, skip back/forward seconds, speed, keep
   screen updates sparse on e-ink) persisted in `shared_preferences`.
 
@@ -406,6 +466,9 @@ final downloads = await openDownloads(                      // lib/downloads/dow
     library: data.library, settings: settings);
 final player = await openPlayer(                            // lib/player/player.dart (WP-P)
     library: data.library, sync: data.sync, downloads: downloads, settings: settings);
+data.sync
+  ..stopPlayer = player.stop
+  ..downloads = downloads;
 await data.sync.start();
 runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.dart (WP-U)
     settings: settings, library: data.library, sync: data.sync,
