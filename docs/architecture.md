@@ -168,6 +168,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `POST /api/logout` | – | 204, revokes the token used |
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
+| `POST /api/podcasts/import` | `{"feed_url", "aliases": [URL], "title", "author", "description", "image_url", "link", "subscribed", "show_in_new_episodes", "ambiguous_guids": [hash], "episodes": [Episode]}` | 200 `{"episode_ids": [server IDs]}` in request order, including repeats. 400 for invalid input, 413 over 1 MiB, 422 above 50,000 stored episodes or ambiguous GUIDs per podcast. |
 | `DELETE /api/podcasts/{id}` | – | 204, unsubscribes and keeps everything |
 | `PUT /api/podcasts/{id}/feed` | `{"feed_url"}` | 200 Podcast after fetching the new feed (max 80 s overall). Episodes are matched as in a refresh, so episodes, listening states and the queue stay. Earlier addresses stay aliases. Errors leave the podcast, episodes and aliases as they were. 400 for an invalid ID or body, 404 for a missing or unsubscribed podcast, 422 for an unusable feed, an address belonging to another podcast (including after permanent redirects), or a feed sharing no episode with a podcast that has stored episodes. |
 | `POST /api/podcasts/{id}/refresh` | – | 204 when the attempt to fetch this subscribed podcast ends, including feed failures (see `last_error`). 400 for an invalid ID, 404 if missing or unsubscribed, 504 `feed refresh timed out` after 80 s. |
@@ -186,6 +187,16 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/opml` | – | 200 OPML of subscribed podcasts |
 | `POST /api/opml` | OPML document as the body | 200 `{"added", "existing", "failed": [{"feed_url", "error"}]}` |
 | `GET /health` | – | 200 `{"status": "ok"}` if the database is reachable and its recorded migrations match this binary, otherwise 503 |
+
+On `POST /api/podcasts/import`, each episode includes `description`, nullable `estimated_publication`
+and zero-based `feed_order` (null for archived episodes). Enclosures require HTTP(S). Invalid links
+and images become null. IDs and extra fields are ignored. Split long lists only at episode
+boundaries, repeating all other fields including the SHA-256 hashes of
+ambiguous GUIDs (64 hex digits each). The server uses the first known address, trying `feed_url`
+before the aliases, and keeps any unclaimed addresses. It preserves existing podcast details,
+the New episodes setting and all matched episodes. Only `subscribed: true` restores a subscription.
+If several episodes match by enclosure URL, those in the last fetched feed come first, then lower
+IDs. Use the returned IDs for listening states and the queue on `POST /api/state`.
 
 On `POST /api/state`, an omitted or null `server_id` is accepted for older clients. A mismatch
 aborts the transaction before any episode or queue writes. On 200, `episodes` echoes the stored
@@ -243,6 +254,7 @@ gets 413.
   GUID, without GUID by enclosure URL; changed fields are updated; episodes gone from the feed are
   marked `removed_from_feed`, never deleted. `episodes_version` changes with every change of the
   list. Feed order is stored per podcast to preserve the order of items with tied or missing dates.
+  Import works without fetching the feed and schedules a full refresh as soon as it adds episodes.
   A request to refresh all podcasts joins any queued or running manual pass. Its status lives in
   memory. The total is zero until the feeds are listed, and done counts finished attempts including
   failures and skips. Both counts are zero when idle. A request to refresh one podcast runs the
