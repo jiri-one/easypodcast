@@ -201,6 +201,7 @@ class LocalApiClient implements ApiClient {
   }) => _search(null, query, played);
 
   static final _space = RegExp(r'\p{White_Space}+', unicode: true);
+  static final _appleCountry = RegExp(r'^[A-Z]{2}$');
 
   Future<List<int>> _search(int? id, String query, bool? played) async {
     final normalized = (await _call(() => _feeds.normalizeTexts([query])))
@@ -220,20 +221,18 @@ class LocalApiClient implements ApiClient {
     if (query.trim().runes.length < 2) throw ApiException(400, 'invalid query');
     final locale = _locale ?? PlatformDispatcher.instance.locale;
     final country = locale.countryCode;
-    final apple = Uri.parse(_appleUrl);
     final results = await _call(
       () => _feeds.searchDirectory(
         query,
-        appleUrl: country == null
-            ? _appleUrl
-            : apple
-                  .replace(
-                    queryParameters: {
-                      ...apple.queryParameters,
-                      'country': country,
-                    },
-                  )
-                  .toString(),
+        appleUrl: Uri.parse(_appleUrl)
+            .replace(
+              queryParameters: {
+                // Apple answers 400 to numeric regions such as 419.
+                if (country != null && _appleCountry.hasMatch(country))
+                  'country': country,
+              },
+            )
+            .toString(),
         youradioUrl: locale.languageCode == 'cs' || country == 'CZ'
             ? _youradioUrl
             : null,

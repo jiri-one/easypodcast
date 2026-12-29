@@ -326,12 +326,14 @@ void main() {
       isFalse,
     );
     await client(const Locale('en', 'IE')).searchDirectory('News');
+    await client(const Locale('es', '419')).searchDirectory('News');
     expect(seen, [
       'apple-CZ',
       'youradio',
       'apple-null',
       'youradio',
       'apple-IE',
+      'apple-null',
     ]);
     await expectLater(cz.searchDirectory('X'), status(400));
     handle = (r) => send(r, 'bad');
