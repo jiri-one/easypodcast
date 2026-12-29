@@ -561,6 +561,21 @@ void main() {
     expect(requests, 10);
   });
 
+  test('closing during a refresh restores the failure count', () async {
+    final p = await api.subscribe(base);
+    final started = Completer<void>();
+    handle = (_) => started.complete();
+    final refresh = expectLater(
+      api.refreshPodcast(p.id),
+      throwsA(isA<OfflineException>()),
+    );
+    await started.future;
+    expect((await db.query('local_podcasts')).single['failures'], 1);
+    await api.close().timeout(const Duration(seconds: 5));
+    expect((await db.query('local_podcasts')).single['failures'], 0);
+    await refresh;
+  });
+
   test('a late fetch cannot write after library replacement', () async {
     final p = await api.subscribe(base);
     final gate = Completer<void>();

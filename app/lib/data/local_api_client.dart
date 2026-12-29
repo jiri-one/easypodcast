@@ -57,18 +57,14 @@ class LocalApiClient implements ApiClient {
     }
   }
 
-  void close() {
+  /// Completes when interrupted refreshes have restored their failure counts.
+  Future<void> close() async {
     _closed = true;
-    if (_calls == 0) return;
-    _feeds.cancel();
-    // A worker isolate may still be starting when the first cancel arrives.
-    Timer.periodic(const Duration(milliseconds: 25), (timer) {
-      if (_calls == 0) {
-        timer.cancel();
-      } else {
-        _feeds.cancel();
-      }
-    });
+    while (_calls > 0 || _running.isNotEmpty) {
+      // A worker isolate may still be starting when the first cancel arrives.
+      _feeds.cancel();
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
   }
 
   @override

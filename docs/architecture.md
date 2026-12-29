@@ -323,7 +323,7 @@ every 15 minutes while in the foreground or playing. It skips automatic passes w
 network. There is no background job. Up to three feeds run at once. The library pulls once at the
 end of a changed pass. A manual pass reports progress separately and single-feed refreshes can run
 at once. Concurrent requests for one podcast share an attempt. On exit the app cancels native
-requests and starts no more.
+requests, starts no more and waits up to a second for the interrupted feeds to be saved as due.
 
 Each attempt commits the next failure count and backoff before making the request. Success schedules
 another fetch in one hour with ±10% jitter. Failures double the delay with up to 10% subtracted,

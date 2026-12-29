@@ -755,7 +755,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   @override
   Future<AppExitResponse> didRequestAppExit() async {
     _exiting = true;
-    _local?.close();
+    await _local?.close().timeout(const Duration(seconds: 1), onTimeout: () {});
     return AppExitResponse.exit;
   }
 
