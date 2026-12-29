@@ -64,7 +64,8 @@ Oddíly 4.1 až 4.4 popisují používání se serverem. Co se bez něj liší, 
 
 - Nový podcast se přidá hledáním podle názvu v adresářích podcastů nebo vložením adresy
   feedu. Podcasty, které už jsou v odběrech, jsou ve výsledcích označené a klepnutí je rovnou
-  otevře. U ostatních se klepnutí nejdřív potvrdí, pak se podcast přidá a otevře (O14).
+  otevře. U ostatních ukáže popis, odkaz na web, počet dílů a pět nejnovějších dílů (O14).
+  Tlačítkem „Přidat podcast“ ho lze přidat a otevřít už během načítání těchto informací.
 - Import a export OPML.
 - Feedy čte server, aplikace jen tehdy, když běží bez něj. Server je stahuje každou hodinu,
   podmíněně přes `ETag` a `Last-Modified`, po chybách s delší prodlevou. Na stránce podcastu
@@ -320,6 +321,7 @@ API (náčrt, JSON):
 | `POST /api/state` | dávka stavů dílů, případně fronta |
 | `GET /api/episodes/{id}/state` | rychlý dotaz před spuštěním (pravidlo 4) |
 | `GET /api/podcasts` | odběry a stav feedů |
+| `GET /api/podcasts/preview?feed_url=…` | popis, web, počet dílů a pět nejnovějších dílů bez uložení podcastu |
 | `GET /api/podcasts/{id}/episodes` | díly podcastu, s `ETag` |
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
 | `GET /api/episodes/{id}/thumbnail` | malý náhled vlastního obrázku dílu pro seznam dílů podcastu |
@@ -402,7 +404,8 @@ položky s krátkými popisky, pátá už těžko (O7).
 - Na Linuxu aplikace při startu odebere ostatním uživatelům přístup ke složce s daty, kde je
   místní databáze i token. Když to systém nedovolí, aplikace běží dál.
 - Žádná telemetrie. Navenek se server připojuje jen k adresám feedů, k obrázkům dílů, ze kterých dělá náhledy, a při hledání podcastu k adresářům Apple Podcasts a Youradio Talk (O14). Oba dostanou jen hledaný text, a to od serveru, ne od telefonu. Když adresář hledání přesměruje jinam, dostane text i cíl přesměrování. Youradio se server ptá, jen když Apple nic odpovídajícího nenajde. Náhledy obrázků ve výsledcích načítá aplikace přímo ze serverů Applu a Youradia (`i.actve.net`), stejně jako obrázky podcastů a celé obrázky dílů načítá od vydavatelů.
-- Bez serveru se k feedům, adresářům i obrázkům připojuje přímo zařízení, takže tyto služby vidí jeho
+- Server čte i feed podcastu, o kterém si posluchač otevře informace ve výsledcích hledání.
+  Bez serveru se k feedům, adresářům i obrázkům připojuje přímo zařízení, takže tyto služby vidí jeho
   adresu. Na rozdíl od serveru smí i na adresy v místní síti.
 - Záloha knihovny není šifrovaná a jsou v ní i adresy soukromých feedů s přístupovými klíči. Aplikace
   na to před uložením upozorňuje.

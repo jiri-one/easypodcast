@@ -13,8 +13,8 @@ export EASYPODCAST_DATABASE_URL='postgres://easypodcast@localhost/easypodcast?ss
 ./easypodcast serve
 ```
 
-The `feed` package handles fetching, parsing, episode matching, directory search,
-text normalization, OPML and thumbnails. The server stores the results in PostgreSQL.
+The `feed` package handles fetching, parsing, previews, episode matching, directory search,
+text normalization, OPML and thumbnails. The server keeps the library in PostgreSQL.
 Without a server, the app reads feeds directly through the C API in `applib`, which uses
 the same `feed` package.
 
@@ -84,9 +84,9 @@ or not valid UTF-8 is ignored, and so is an address over 8 KiB in the feed. The 
 and namespaces in scope of one element may take 2 KiB, with 20 bytes for each namespace. The
 fetch and parse budget is 60 seconds, excluding waits for a request or parser slot. Up to eight
 requests run at once and up to three read and parse bodies. Background refresh leaves one slot
-of each kind available for subscriptions, feed changes and single-podcast refreshes.
-Responses larger than 8 MiB are read past that threshold and parsed one at a time. HTTP
-subscription work, feed changes and single-podcast refreshes have an overall 80-second limit.
+of each kind available for previews, subscriptions, feed changes and single-podcast refreshes.
+Responses larger than 8 MiB are read past that threshold and parsed one at a time. Each preview,
+subscription, feed change or single-podcast refresh has an overall 80-second limit.
 Automated feed updates can store up to 50,000 episodes per podcast, including archived
 episodes. A refresh that would exceed these limits records an error and preserves the stored
 episodes and their states.
@@ -102,6 +102,10 @@ title or author, ignoring case and diacritics. The response has up to 25 results
 fails, the server returns Apple's list with 200. Both requests share an 8-second deadline.
 The directories receive only the search text and the server's User-Agent. The server neither
 caches nor logs searches. See `docs/architecture.md` for the API contract.
+
+`GET /api/podcasts/preview?feed_url=<address>` reads a feed and returns its description,
+website, episode count and five newest episodes. It stores nothing, leaves the address out
+of logs and returns 422 for an invalid address or unusable feed.
 
 ## Episode thumbnails
 

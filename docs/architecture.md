@@ -168,6 +168,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `POST /api/login` | `{"username", "password", "device_name"}` | 200 `{"token", "device_id", "server_id"}`, 401 for wrong credentials, 429 when the per-address or global login limit is reached |
 | `POST /api/logout` | – | 204, revokes the token used |
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
+| `GET /api/podcasts/preview` | `feed_url` | 200 `{"description", "link", "episode_count", "episodes": [{"title", "published_at", "duration_s"}]}` with at most five episodes, newest first. `link`, `published_at` and `duration_s` are nullable. An empty feed has `"episodes": []`. 422 for an invalid address or unusable feed. |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
 | `POST /api/podcasts/import` | `{"feed_url", "aliases": [URL], "title", "author", "description", "image_url", "link", "subscribed", "show_in_new_episodes", "ambiguous_guids": [hash], "episodes": [Episode]}` | 200 `{"episode_ids": [server IDs]}` in request order, including repeats. 400 for invalid input, 413 over 1 MiB, 422 above 50,000 stored episodes or ambiguous GUIDs per podcast. |
 | `DELETE /api/podcasts/{id}` | – | 204, unsubscribes and keeps everything |
@@ -241,17 +242,17 @@ gets 413.
   shutdown end the wait.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
   bytes, stored as SHA-256), revocable individually or together.
-- `server/feed` handles feed requests, parsing, directory search, text normalization, OPML and
-  thumbnails. Both the server and the app export subscriptions without a title as OPML outlines
-  with `xmlUrl` and no `text` attribute.
+- `server/feed` handles feed requests, parsing, previews, directory search, text normalization,
+  OPML and thumbnails. Both the server and the app export subscriptions without a title as OPML
+  outlines with `xmlUrl` and no `text` attribute.
   The pure function `MatchEpisodes` takes stored identities in live then archived order, known
   ambiguous GUID hashes and the incoming items. The server stores its decisions and new hashes in
   the feed transaction, archives missing episodes and updates feed order and version. Scheduling,
   configuration, logging and the HTTP API stay in the server.
 - Feeds: each subscribed podcast is fetched every refresh interval with jitter and
   `ETag`/`Last-Modified`. Up to eight requests run at once. Three may read and parse bodies at
-  once. A background refresh leaves one request and one parser available for subscription,
-  feed change and single-podcast refresh. Fetching and parsing share a 60-second budget.
+  once. A background refresh leaves one request and one parser available for a preview,
+  subscription, feed change or single-podcast refresh. Fetching and parsing share a 60-second budget.
   Waiting for a parser counts only towards the caller's deadline.
   The decompressed size cap is 64 MiB, and only one
   response over 8 MiB is processed at a time. On errors the interval doubles up to 24 h. A permanent
@@ -264,7 +265,7 @@ gets 413.
   memory. The total is zero until the feeds are listed, and done counts finished attempts including
   failures and skips. Both counts are zero when idle. A request to refresh one podcast runs the
   fetch attempt of a scheduled pass for that feed at once, due or not, and answers when it ends.
-  Subscription, feed change and single-podcast refresh requests have an overall 80-second limit.
+  Previews, subscriptions, feed changes and single-podcast refreshes have an overall 80-second limit.
   Only the manual pass over all feeds reports progress.
 - Directory search makes at most two directory requests through the feed HTTP client (public
   addresses only unless `EASYPODCAST_ALLOW_PRIVATE_FEEDS`, the server User-Agent, no feed slot,
@@ -278,6 +279,10 @@ gets 413.
   is dropped when its normalized feed URL repeats an Apple or earlier Youradio feed, or its title
   matches an Apple title after folding case and diacritics and collapsing whitespace. The answer
   has at most 25 results. The server never caches searches or logs the search text.
+  Opening an unsubscribed result fetches its feed on the server or, without a server, on the
+  device. The preview counts all episodes and takes the newest five in episode list order.
+  Estimates only affect sorting. A missing date stays null. Neither side caches the preview
+  or logs the address. Adding a new podcast fetches its feed again.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.
 - Logs: plain text via `log/slog`. HTTP 500 logs include the method, route pattern, status and
@@ -432,7 +437,7 @@ The build hook compiles `server/applib` with Go 1.27 and cgo for the target ABI 
 `libeasypodcast.so`. The library and Go runtime load on the first native call through
 `FeedLibrary` in `app/lib/data/feed_library.dart`.
 
-The methods are `normalize_url`, `fetch`, `match`, `normalize_texts`, `search_directory`,
+The methods are `normalize_url`, `fetch`, `preview`, `match`, `normalize_texts`, `search_directory`,
 `parse_opml`, `export_opml` and `thumbnail`. Each runs in `Isolate.run`, including UTF-8 JSON
 encoding, the blocking `easypodcast_call(method, request)`, decoding, `easypodcast_free(reply)`
 and construction of the typed result. A reply contains a result or a connection, feed or internal
