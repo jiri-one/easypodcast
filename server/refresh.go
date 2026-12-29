@@ -116,10 +116,10 @@ func (r *refresher) refreshDue(ctx context.Context, force bool) {
 		r.manual.Total = len(targets)
 		r.manualMu.Unlock()
 	}
-	// Keep a slot available when background hosts are slow.
+	feeds := r.feeds.Background()
 	runWorkers(ctx, len(targets), feed.FetchSlots-1, func(i int) {
 		target := targets[i]
-		if err := r.refresh(ctx, target); err != nil && ctx.Err() == nil {
+		if err := r.refresh(ctx, target, feeds); err != nil && ctx.Err() == nil {
 			logFeedRefreshFailure(target.ID, refreshProblem(err))
 		}
 		if force {
@@ -155,7 +155,7 @@ send:
 	workers.Wait()
 }
 
-func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr error) {
+func (r *refresher) refresh(ctx context.Context, target feedTarget, feeds *feed.Client) (resultErr error) {
 	failures := min(target.Failures+1, 63)
 	backoff := r.delay(failures)
 	// A process crash during parsing must leave the feed on backoff.
@@ -173,7 +173,7 @@ func (r *refresher) refresh(ctx context.Context, target feedTarget) (resultErr e
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	result, err := r.feeds.Fetch(ctx, target.URL, target.ETag, target.LastModified)
+	result, err := feeds.Fetch(ctx, target.URL, target.ETag, target.LastModified)
 	if err == nil {
 		err = r.store.applyRefresh(ctx, target, result, time.Now().Add(r.delay(0)))
 	}

@@ -360,7 +360,7 @@ func (a *api) refreshPodcast(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	target, err := a.store.feedTarget(ctx, id)
 	if err == nil {
-		err = a.refresh.refresh(ctx, target)
+		err = a.refresh.refresh(ctx, target, a.refresh.feeds)
 	}
 	var problem feed.Error
 	switch {

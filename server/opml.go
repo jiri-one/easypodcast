@@ -30,7 +30,7 @@ func (r *refresher) importOPML(ctx context.Context, urls []string) (opmlResult, 
 	outcomes := make([]outcome, len(urls))
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	runWorkers(ctx, len(urls), feed.FetchSlots, func(i int) {
+	runWorkers(ctx, len(urls), 4, func(i int) {
 		_, added, err := r.subscribe(ctx, urls[i])
 		var issue feed.Error
 		switch {

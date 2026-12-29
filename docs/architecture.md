@@ -247,10 +247,12 @@ gets 413.
   ambiguous GUID hashes and the incoming items. The server stores its decisions and new hashes in
   the feed transaction, archives missing episodes and updates feed order and version. Scheduling,
   configuration, logging and the HTTP API stay in the server.
-- Feeds: each subscribed podcast is fetched every refresh interval with jitter, at most 4 at a
-  time, with `ETag`/`Last-Modified`; background refresh leaves a slot for subscription, feed
-  change and single-podcast refresh requests.
-  Fetching and parsing share a 60-second budget. The decompressed size cap is 64 MiB, and only one
+- Feeds: each subscribed podcast is fetched every refresh interval with jitter and
+  `ETag`/`Last-Modified`. Up to eight requests run at once. Three may read and parse bodies at
+  once. A background refresh leaves one request and one parser available for subscription,
+  feed change and single-podcast refresh. Fetching and parsing share a 60-second budget.
+  Waiting for a parser counts only towards the caller's deadline.
+  The decompressed size cap is 64 MiB, and only one
   response over 8 MiB is processed at a time. On errors the interval doubles up to 24 h. A permanent
   redirect updates `feed_url`. Items without an enclosure are skipped. Episodes are matched by
   GUID, without GUID by enclosure URL; changed fields are updated; episodes gone from the feed are

@@ -22,7 +22,7 @@ import (
 	"github.com/mmcdole/gofeed"
 )
 
-const FetchSlots = 4
+const FetchSlots = 8
 const fetchTimeout = 60 * time.Second
 const maxFeedBytes = 64 << 20
 const largeFeedBytes = 8 << 20
@@ -99,6 +99,8 @@ type Client struct {
 	HTTP       http.Client
 	userAgent  string
 	slots      chan struct{}
+	parsers    chan struct{}
+	reserved   chan struct{}
 	large      chan struct{}
 	thumbnails *thumbnails
 }
@@ -113,10 +115,17 @@ func NewClient(userAgent string, allowPrivate bool) *Client {
 	transport.DialContext = dialer.DialContext
 	client := &Client{
 		HTTP: http.Client{Transport: transport}, userAgent: userAgent,
-		slots: make(chan struct{}, FetchSlots), large: make(chan struct{}, 1),
+		slots: make(chan struct{}, FetchSlots), parsers: make(chan struct{}, 2),
+		reserved: make(chan struct{}, 1), large: make(chan struct{}, 1),
 	}
 	client.thumbnails = newThumbnails(&client.HTTP, userAgent)
 	return client
+}
+
+// Slow response bodies must leave a parser available for the listener.
+func (r Client) Background() *Client {
+	r.reserved = nil
+	return &r
 }
 
 func publicFeedAddress(_, address string, _ syscall.RawConn) error {
@@ -205,7 +214,7 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string) 
 	case <-ctx.Done():
 		return Response{}, feedTransportError(ctx.Err(), "feed request canceled")
 	}
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	canonical := address
 	permanent := true
@@ -233,8 +242,14 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string) 
 	if lastModified != "" {
 		req.Header.Set("If-Modified-Since", lastModified)
 	}
+	deadline := time.Now().Add(fetchTimeout)
+	timer := time.AfterFunc(fetchTimeout, cancel)
+	defer timer.Stop()
 	resp, err := client.Do(req)
 	if err != nil {
+		if !timer.Stop() {
+			err = context.DeadlineExceeded
+		}
 		return Response{}, feedTransportError(err, "feed request failed")
 	}
 	defer resp.Body.Close()
@@ -251,14 +266,31 @@ func (r *Client) Fetch(ctx context.Context, address, etag, lastModified string) 
 	if resp.StatusCode != http.StatusOK {
 		return Response{}, Error(fmt.Sprintf("feed returned HTTP %d", resp.StatusCode))
 	}
+	if resp.ContentLength > maxFeedBytes {
+		return result, errFeedTooLarge
+	}
+	// Pause the feed budget in the queue, but never the caller's deadline.
+	if !timer.Stop() {
+		return Response{}, connectionError{ErrTimeout}
+	}
+	remaining := time.Until(deadline)
+	select {
+	case r.parsers <- struct{}{}:
+		defer func() { <-r.parsers }()
+	case r.reserved <- struct{}{}:
+		defer func() { <-r.reserved }()
+	case <-ctx.Done():
+		return Response{}, feedTransportError(ctx.Err(), "feed request canceled")
+	}
+	timer.Reset(remaining)
 	err = r.parseFeedBody(ctx, resp, &result)
+	if !timer.Stop() {
+		err = connectionError{ErrTimeout}
+	}
 	return result, err
 }
 
 func (r *Client) parseFeedBody(ctx context.Context, resp *http.Response, result *Response) error {
-	if resp.ContentLength > maxFeedBytes {
-		return errFeedTooLarge
-	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, largeFeedBytes+1))
 	if err != nil {
 		return feedTransportError(err, "could not read feed")

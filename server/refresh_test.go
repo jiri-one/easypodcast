@@ -355,7 +355,7 @@ func TestCanceledRefreshRestoresSchedule(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan error, 1)
-			go func() { done <- r.refresh(ctx, target) }()
+			go func() { done <- r.refresh(ctx, target, r.feeds) }()
 			select {
 			case <-entered:
 			case err := <-done:
@@ -404,14 +404,18 @@ func TestCanceledRefreshRestoresSchedule(t *testing.T) {
 func TestSubscribeHasSlotDuringBackgroundRefresh(t *testing.T) {
 	s := integrationStore(t)
 	testExec(t, s.db, `INSERT INTO podcasts (feed_url)
-		SELECT 'https://feed.invalid/slow/' || n FROM generate_series(1,4) n`)
+		SELECT 'https://feed.invalid/slow/' || n FROM generate_series(1,8) n`)
 	r := newRefresher(s, "EasyPodcast/test", time.Hour)
-	entered := make(chan struct{}, 4)
+	entered := make(chan struct{}, 8)
 	r.feeds.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(req.URL.Path, "/slow/") {
 			entered <- struct{}{}
-			<-req.Context().Done()
-			return nil, req.Context().Err()
+			body, writer := io.Pipe()
+			go func() {
+				<-req.Context().Done()
+				writer.Close()
+			}()
+			return &http.Response{StatusCode: 200, Request: req, Body: body}, nil
 		}
 		return &http.Response{
 			StatusCode: http.StatusOK, Request: req,
@@ -423,7 +427,7 @@ func TestSubscribeHasSlotDuringBackgroundRefresh(t *testing.T) {
 	go func() { r.refreshDue(ctx, false); close(done) }()
 	defer func() { cancel(); <-done }()
 	wait := time.After(5 * time.Second)
-	for range 3 {
+	for range 7 {
 		select {
 		case <-entered:
 		case <-wait:
