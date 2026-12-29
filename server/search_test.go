@@ -4,25 +4,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jiri-one/easypodcast/server/feed"
 )
 
 func TestEpisodeSearch(t *testing.T) {
-	s := integrationStore(t)
+	c := newTestClient(t)
+	s := c.store
 	ctx := t.Context()
 	const base = "https://fixture.invalid/test"
 	const date = "26 Nov 26 09:15 GMT"
 	const second = `<item><guid>guest</guid><title>The Interview</title><pubDate>` + date + `</pubDate>
 		<description><![CDATA[<p>Tech guys meet <b>Tomáš Roud</b>.</p><script>hidden</script>]]></description>
 		<enclosure url="/guest.mp3"/></item>`
-	client := feed.NewClient("EasyPodcast/test", false)
+	client := c.refresh.feeds
 	client.HTTP.Transport = feedRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := testRSS(testRSSItem("title", "Tech Guys", date, "/title.mp3"), second)
 		return &http.Response{StatusCode: http.StatusOK, Request: req, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -42,26 +40,7 @@ func TestEpisodeSearch(t *testing.T) {
 		FROM generate_series(1, 201) n
 		UNION ALL SELECT id, '', 'Tech Guys', '/other.mp3', timestamptz '2030-01-01 UTC', 'Tomáš Roud', 'tech guys tomas roud'
 		FROM podcasts WHERE id <> $1`, podcastID)
-	testExec(t, s.db, `INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))`)
-	token, _, err := s.createDevice(ctx, "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := newAPI(s, nil).routes()
 	path := fmt.Sprintf("/api/podcasts/%d/search", podcastID)
-	get := func(path, token string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, req)
-		if res.Code != status {
-			t.Fatalf("GET %s: got %d, want %d: %s", path, res.Code, status, res.Body)
-		}
-		return res
-	}
 	search := func(path, query string, want []int64, played ...string) {
 		t.Helper()
 		params := url.Values{"q": {query}}
@@ -69,7 +48,7 @@ func TestEpisodeSearch(t *testing.T) {
 			params["played"] = played
 		}
 		requestPath := path + "?" + params.Encode()
-		res := get(requestPath, token, http.StatusOK)
+		res := c.call(t, "GET", requestPath, "", http.StatusOK)
 		got := response[struct {
 			IDs []int64 `json:"episode_ids"`
 		}](t, res).IDs
@@ -77,12 +56,12 @@ func TestEpisodeSearch(t *testing.T) {
 			t.Fatalf("search %q: got IDs %v, want %v", requestPath, got, want)
 		}
 	}
-	get(path+"?q=tech", "", http.StatusUnauthorized)
-	get(path, token, http.StatusBadRequest)
+	c.anonymous().call(t, "GET", path+"?q=tech", "", http.StatusUnauthorized)
+	c.call(t, "GET", path, "", http.StatusBadRequest)
 	for _, q := range []string{"", " \t ", " š ", "a\x00b"} {
-		get(path+"?q="+url.QueryEscape(q), token, http.StatusBadRequest)
+		c.call(t, "GET", path+"?q="+url.QueryEscape(q), "", http.StatusBadRequest)
 	}
-	get("/api/podcasts/999999/search?q=tech", token, http.StatusNotFound)
+	c.call(t, "GET", "/api/podcasts/999999/search?q=tech", "", http.StatusNotFound)
 	items, err := s.episodes(ctx, podcastID)
 	if err != nil || len(items) != 203 {
 		t.Fatalf("episode list: got %d items, %v", len(items), err)
@@ -104,8 +83,8 @@ func TestEpisodeSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	const global = "/api/search"
-	get(global+"?q=tech", "", http.StatusUnauthorized)
-	get(global+"?q=t", token, http.StatusBadRequest)
+	c.anonymous().call(t, "GET", global+"?q=tech", "", http.StatusUnauthorized)
+	c.call(t, "GET", global+"?q=t", "", http.StatusBadRequest)
 	search(global, " ROUD\tTOMÁŠ ", []int64{otherID, items[1].ID})
 	search(global, "tech guys", ordered[1:101])
 	search(global, "interview", nil)
@@ -123,7 +102,7 @@ func TestEpisodeSearch(t *testing.T) {
 	search(global, "tech guys", ordered[2:102], "false")
 	for _, endpoint := range []string{path, global} {
 		for _, filter := range []string{"", "1", "TRUE", "yes", "true&played=false", "true;false", "%zz"} {
-			get(endpoint+"?q=tech&played="+filter, token, http.StatusBadRequest)
+			c.call(t, "GET", endpoint+"?q=tech&played="+filter, "", http.StatusBadRequest)
 		}
 	}
 

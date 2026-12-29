@@ -377,8 +377,8 @@ func TestHTTPAPI(t *testing.T) {
 }
 
 func TestPodcastRefreshAPI(t *testing.T) {
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
-	s := integrationStore(t)
+	c := newTestClient(t)
+	s := c.store
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	const modified = "Thu, 26 Nov 2026 09:15:00 GMT"
@@ -412,12 +412,11 @@ func TestPodcastRefreshAPI(t *testing.T) {
 		_, _ = io.WriteString(w, testRSS(testRSSItem("other", "Other episode", "", "/other.mp3")))
 	}))
 	t.Cleanup(other.Close)
-	r := newRefresher(s, "EasyPodcast/test", time.Hour)
-	p, _, err := r.subscribe(ctx, feed.URL)
+	p, _, err := c.refresh.subscribe(ctx, feed.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherPodcast, _, err := r.subscribe(ctx, other.URL)
+	otherPodcast, _, err := c.refresh.subscribe(ctx, other.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,21 +425,6 @@ func TestPodcastRefreshAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
-	token, _, err := s.createDevice(ctx, "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := newAPI(s, r).routes()
-	call := func(method, path, token string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(ctx, method, path, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		handler.ServeHTTP(w, req)
-		return w
-	}
 	check := func(w *httptest.ResponseRecorder, status int, body string) {
 		t.Helper()
 		if w.Code != status || w.Body.String() != body {
@@ -448,15 +432,15 @@ func TestPodcastRefreshAPI(t *testing.T) {
 		}
 	}
 	path := fmt.Sprintf("/api/podcasts/%d/refresh", p.ID)
-	check(call("POST", path, ""), 401, `{"error":"valid bearer token required"}`)
-	check(call("POST", "/api/podcasts/bad/refresh", token), 400, `{"error":"invalid id"}`)
-	check(call("POST", "/api/podcasts/99999/refresh", token), 404, `{"error":"not found"}`)
+	check(c.anonymous().request(ctx, "POST", path, "", ""), 401, `{"error":"valid bearer token required"}`)
+	check(c.request(ctx, "POST", "/api/podcasts/bad/refresh", "", ""), 400, `{"error":"invalid id"}`)
+	check(c.request(ctx, "POST", "/api/podcasts/99999/refresh", "", ""), 404, `{"error":"not found"}`)
 	checkIdle := func() {
 		t.Helper()
-		check(call("GET", "/api/refresh", token), 200, `{"running":false,"done":0,"total":0}`)
+		check(c.request(ctx, "GET", "/api/refresh", "", ""), 200, `{"running":false,"done":0,"total":0}`)
 	}
 	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- call("POST", path, token) }()
+	go func() { done <- c.request(ctx, "POST", path, "", "") }()
 	select {
 	case <-started:
 	case w := <-done:
@@ -487,7 +471,7 @@ func TestPodcastRefreshAPI(t *testing.T) {
 	if err := s.unsubscribe(ctx, otherPodcast.ID); err != nil {
 		t.Fatal(err)
 	}
-	check(call("POST", fmt.Sprintf("/api/podcasts/%d/refresh", otherPodcast.ID), token), 404, `{"error":"not found"}`)
+	check(c.request(ctx, "POST", fmt.Sprintf("/api/podcasts/%d/refresh", otherPodcast.ID), "", ""), 404, `{"error":"not found"}`)
 	if got := otherCalls.Load(); got != 1 {
 		t.Fatal("unsubscribed feed was fetched")
 	}
@@ -496,7 +480,7 @@ func TestPodcastRefreshAPI(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
-	check(call("POST", path, token), 204, "")
+	check(c.request(ctx, "POST", path, "", ""), 204, "")
 	if log := logs.String(); !strings.Contains(log, `level=WARN msg="Feed refresh failed"`) || !strings.Contains(log, "feed returned HTTP 503") {
 		t.Fatalf("unexpected feed failure log: %s", log)
 	}
@@ -512,7 +496,7 @@ func TestPodcastRefreshAPI(t *testing.T) {
 	checkIdle()
 	testExec(t, s.db, "ALTER TABLE podcasts ADD CHECK (failures < 3 OR last_error IS NULL)")
 	testExec(t, s.db, "UPDATE podcasts SET last_error = NULL, failures = 2 WHERE id = $1", p.ID)
-	check(call("POST", path, token), 500, `{"error":"internal server error"}`)
+	check(c.request(ctx, "POST", path, "", ""), 500, `{"error":"internal server error"}`)
 }
 
 func TestPodcastRefreshInterrupted(t *testing.T) {
@@ -565,28 +549,16 @@ func TestPodcastRefreshInterrupted(t *testing.T) {
 }
 
 func TestStateETagAndServerIdentity(t *testing.T) {
-	s := integrationStore(t)
-	testExec(t, s.db, `INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'));
-		INSERT INTO podcasts (feed_url) VALUES ('https://fixture.invalid');
+	c := newTestClient(t)
+	s := c.store
+	testExec(t, s.db, `INSERT INTO podcasts (feed_url) VALUES ('https://fixture.invalid');
 		INSERT INTO episodes (podcast_id, guid, title, enclosure_url, description, search_text)
 			VALUES (1, 'fixture', 'Episode', 'https://fixture.invalid/audio.mp3', '', 'episode ')`)
-	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := newAPI(s, nil)
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	a.now = func() time.Time { return now }
-	handler := a.routes()
+	c.now = func() time.Time { return now }
 	call := func(ctx context.Context, method, etag, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequestWithContext(ctx, method, "/api/state", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+token)
-		if etag != "" {
-			r.Header.Set("If-None-Match", etag)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		w := c.request(ctx, method, "/api/state", body, etag)
 		if w.Code != want {
 			t.Fatalf("%s state: %d, want %d: %s", method, w.Code, want, w.Body.String())
 		}
@@ -661,22 +633,14 @@ func TestStateETagAndServerIdentity(t *testing.T) {
 }
 
 func TestAPIDatabaseErrorLog(t *testing.T) {
-	s := integrationStore(t)
-	testExec(t, s.db, `INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'));
-		DROP TABLE episode_state`)
-	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := newTestClient(t)
+	testExec(t, c.store.db, "DROP TABLE episode_state")
 	var logged bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
 	defer slog.SetDefault(old)
-	r := httptest.NewRequest("GET", "/api/episodes/123/state?filter=query-fixture", strings.NewReader("body-fixture"))
-	r.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	newAPI(s, nil).routes().ServeHTTP(w, r)
-	if w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal server error"}` {
+	w := c.call(t, "GET", "/api/episodes/123/state?filter=query-fixture", "body-fixture", http.StatusInternalServerError)
+	if w.Body.String() != `{"error":"internal server error"}` {
 		t.Fatalf("unexpected database error response: %d %s", w.Code, w.Body)
 	}
 	var entry struct {
@@ -689,7 +653,7 @@ func TestAPIDatabaseErrorLog(t *testing.T) {
 		entry.Route != "GET /api/episodes/{id}/state" || entry.Status != 500 || entry.SQLState != "42P01" {
 		t.Fatalf("missing safe database error diagnostics: %+v, %v", entry, err)
 	}
-	for _, sensitive := range []string{token, "123/state", "query-fixture", "body-fixture"} {
+	for _, sensitive := range []string{c.token, "123/state", "query-fixture", "body-fixture"} {
 		if strings.Contains(logged.String(), sensitive) {
 			t.Fatal("database error log exposed request data")
 		}
@@ -764,6 +728,52 @@ func TestLoginGlobalLimitAtAPI(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a fresh server still had a login block: HTTP %d", rec.Code)
 	}
+}
+
+type testClient struct {
+	*api
+	handler http.Handler
+	token   string
+}
+
+func newTestClient(t *testing.T) testClient {
+	t.Helper()
+	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
+	s := integrationStore(t)
+	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
+	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(s, newRefresher(s, "EasyPodcast/test", time.Hour))
+	return testClient{api: a, handler: a.routes(), token: token}
+}
+
+func (c testClient) anonymous() testClient {
+	c.token = ""
+	return c
+}
+
+func (c testClient) request(ctx context.Context, method, path, body, tag string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if tag != "" {
+		req.Header.Set("If-None-Match", tag)
+	}
+	w := httptest.NewRecorder()
+	c.handler.ServeHTTP(w, req)
+	return w
+}
+
+func (c testClient) call(t *testing.T, method, path, body string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	w := c.request(t.Context(), method, path, body, "")
+	if w.Code != status {
+		t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, status, w.Body)
+	}
+	return w
 }
 
 func response[T any](t *testing.T, w *httptest.ResponseRecorder) T {

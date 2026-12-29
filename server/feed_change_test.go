@@ -7,15 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestPodcastChangeFeedAPI(t *testing.T) {
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
-	s := integrationStore(t)
+	c := newTestClient(t)
+	s := c.store
 	ctx := t.Context()
 	feedBody := func(title, directory string) string {
 		return fmt.Sprintf("<rss><channel><title>%s</title><link>/%s/show</link>%s%s</channel></rss>", title, directory,
@@ -56,24 +55,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 		_, _ = io.WriteString(w, bodies[req.URL.Path])
 	}))
 	t.Cleanup(feeds.Close)
-	r := newRefresher(s, "EasyPodcast/test", time.Hour)
-	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
-	token, _, err := s.createDevice(ctx, "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := newAPI(s, r).routes()
-	call := func(t *testing.T, method, path, body string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != status {
-			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, status, w.Body)
-		}
-		return w
-	}
+	call := c.call
 	body := func(address string) string { return fmt.Sprintf(`{"feed_url":%q}`, address) }
 	const cataloguePath = "/api/podcasts"
 	oldAddress, newAddress := feeds.URL+"/old", feeds.URL+"/canonical"
@@ -101,7 +83,7 @@ func TestPodcastChangeFeedAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale, err := r.feeds.Fetch(ctx, oldTarget.URL, oldTarget.ETag, oldTarget.LastModified)
+	stale, err := c.refresh.feeds.Fetch(ctx, oldTarget.URL, oldTarget.ETag, oldTarget.LastModified)
 	if err != nil {
 		t.Fatal(err)
 	}

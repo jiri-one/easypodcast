@@ -18,47 +18,7 @@ import (
 
 const importPath = "/api/podcasts/import"
 
-type importClient struct {
-	store
-	handler http.Handler
-	token   string
-}
-
-func newImportClient(t *testing.T) importClient {
-	t.Helper()
-	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
-	s := integrationStore(t)
-	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
-	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return importClient{s, newAPI(s, newRefresher(s, "EasyPodcast/test", time.Hour)).routes(), token}
-}
-
-func (c importClient) request(method, path, body, tag string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	if tag != "" {
-		req.Header.Set("If-None-Match", tag)
-	}
-	w := httptest.NewRecorder()
-	c.handler.ServeHTTP(w, req)
-	return w
-}
-
-func (c importClient) call(t *testing.T, method, path, body string, status int) *httptest.ResponseRecorder {
-	t.Helper()
-	w := c.request(method, path, body, "")
-	if w.Code != status {
-		t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, status, w.Body)
-	}
-	return w
-}
-
-func (c importClient) send(t *testing.T, body string) []int64 {
+func (c testClient) sendImport(t *testing.T, body string) []int64 {
 	t.Helper()
 	ids := response[map[string][]int64](t, c.call(t, "POST", importPath, body, 200))["episode_ids"]
 	if ids == nil {
@@ -67,16 +27,16 @@ func (c importClient) send(t *testing.T, body string) []int64 {
 	return ids
 }
 
-func importValue[T any](t *testing.T, c importClient, query string) T {
+func importValue[T any](t *testing.T, c testClient, query string) T {
 	t.Helper()
 	var value T
-	if err := c.db.QueryRow(t.Context(), query).Scan(&value); err != nil {
+	if err := c.store.db.QueryRow(t.Context(), query).Scan(&value); err != nil {
 		t.Fatal(err)
 	}
 	return value
 }
 
-func (c importClient) snapshot(t *testing.T) string {
+func (c testClient) snapshot(t *testing.T) string {
 	t.Helper()
 	return importValue[string](t, c, `SELECT jsonb_build_array(
 		(SELECT jsonb_agg((p, xmin) ORDER BY id) FROM podcasts p),
@@ -108,9 +68,9 @@ func paperImport(episodes []string) string {
 }
 
 func TestPodcastImportAPI(t *testing.T) {
-	c := newImportClient(t)
+	c := newTestClient(t)
 	body := paperImport(paperEpisodes)
-	ids := c.send(t, body)
+	ids := c.sendImport(t, body)
 	if !slices.Equal(ids, []int64{1, 2, 3, 4, 5, 6, 7}) {
 		t.Fatalf("import IDs: %v", ids)
 	}
@@ -158,13 +118,13 @@ func TestPodcastImportAPI(t *testing.T) {
 		t.Fatalf("search: %s", got)
 	}
 
-	testExec(t, c.db, `UPDATE podcasts SET etag = 'saved', last_modified = 'yesterday', next_refresh_at = now() + interval '1 day'`)
+	testExec(t, c.store.db, `UPDATE podcasts SET etag = 'saved', last_modified = 'yesterday', next_refresh_at = now() + interval '1 day'`)
 	before := c.snapshot(t)
-	if got := c.send(t, body); !slices.Equal(got, ids) || c.snapshot(t) != before {
+	if got := c.sendImport(t, body); !slices.Equal(got, ids) || c.snapshot(t) != before {
 		t.Fatalf("second import changed the library or returned different IDs: %v", got)
 	}
 	tag := list.Header().Get("ETag")
-	if w := c.request("GET", "/api/podcasts", "", tag); tag == "" || w.Code != 304 || w.Header().Get("ETag") != tag {
+	if w := c.request(t.Context(), "GET", "/api/podcasts", "", tag); tag == "" || w.Code != 304 || w.Header().Get("ETag") != tag {
 		t.Fatalf("podcast list validator changed: %d, %s", w.Code, w.Header().Get("ETag"))
 	}
 
@@ -199,14 +159,14 @@ func TestPodcastImportChunks(t *testing.T) {
 		(SELECT jsonb_agg(a ORDER BY url) FROM feed_aliases a),
 		(SELECT jsonb_agg(e ORDER BY id) FROM episodes e),
 		(SELECT jsonb_agg(g ORDER BY guid_hash) FROM ambiguous_feed_guids g))::text`
-	whole := newImportClient(t)
-	wantIDs := whole.send(t, paperImport(items))
+	whole := newTestClient(t)
+	wantIDs := whole.sendImport(t, paperImport(items))
 	want := importValue[string](t, whole, content)
 	for cut := 0; cut <= len(items); cut++ {
 		t.Run(fmt.Sprint(cut), func(t *testing.T) {
-			c := newImportClient(t)
-			first := c.send(t, paperImport(items[:cut]))
-			second := c.send(t, paperImport(items[cut:]))
+			c := newTestClient(t)
+			first := c.sendImport(t, paperImport(items[:cut]))
+			second := c.sendImport(t, paperImport(items[cut:]))
 			if got := append(first, second...); !slices.Equal(got, wantIDs) {
 				t.Fatalf("IDs %v, want %v", got, wantIDs)
 			}
@@ -240,24 +200,24 @@ func TestPodcastImportSharedEnclosures(t *testing.T) {
 		`{"enclosure_url":"https://paper.invalid/c","removed_from_feed":true}`,
 		`{"enclosure_url":"https://paper.invalid/d","removed_from_feed":true}`,
 	}
-	whole, split := newImportClient(t), newImportClient(t)
-	for _, c := range []importClient{whole, split} {
-		c.send(t, seed)
-		testExec(t, c.db, "UPDATE podcasts SET feed_episode_order = ARRAY[1,2,3,6]")
+	whole, split := newTestClient(t), newTestClient(t)
+	for _, c := range []testClient{whole, split} {
+		c.sendImport(t, seed)
+		testExec(t, c.store.db, "UPDATE podcasts SET feed_episode_order = ARRAY[1,2,3,6]")
 	}
 	body := paperImport(append(first, second...))
-	got := whole.send(t, body)
-	again := whole.send(t, body)
-	parts := append(split.send(t, paperImport(first)), split.send(t, paperImport(second))...)
+	got := whole.sendImport(t, body)
+	again := whole.sendImport(t, body)
+	parts := append(split.sendImport(t, paperImport(first)), split.sendImport(t, paperImport(second))...)
 	if !slices.Equal(got, []int64{1, 2, 7, 4, 8, 6, 1, 9, 3, 4}) || !slices.Equal(got, again) || !slices.Equal(got, parts) {
 		t.Fatalf("whole %v, repeat %v, split %v", got, again, parts)
 	}
 }
 
 func TestPodcastImportExisting(t *testing.T) {
-	c := newImportClient(t)
-	c.send(t, `{"feed_url":"https://other.invalid/feed","subscribed":true,"title":"Other"}`)
-	c.send(t, `{"feed_url":"https://wings.invalid/feed","aliases":["https://wings.invalid/old"],
+	c := newTestClient(t)
+	c.sendImport(t, `{"feed_url":"https://other.invalid/feed","subscribed":true,"title":"Other"}`)
+	c.sendImport(t, `{"feed_url":"https://wings.invalid/feed","aliases":["https://wings.invalid/old"],
 		"title":"Wings","author":"Studio","description":"Original","link":"file:///bad","image_url":"bad",
 		"subscribed":false,"show_in_new_episodes":false,"episodes":[
 			{"guid":"one","enclosure_url":"https://wings.invalid/1","title":"One","removed_from_feed":true},
@@ -275,7 +235,7 @@ func TestPodcastImportExisting(t *testing.T) {
 			{"guid":"three","enclosure_url":"https://wings.invalid/3"},
 			{"guid":"new","enclosure_url":"https://new.invalid/4","title":"Repeat"}]}`
 	for range 2 {
-		if got := c.send(t, byAlias); !slices.Equal(got, []int64{1, 2, 3, 4, 3, 4}) {
+		if got := c.sendImport(t, byAlias); !slices.Equal(got, []int64{1, 2, 3, 4, 3, 4}) {
 			t.Fatalf("matched IDs: %v", got)
 		}
 	}
@@ -286,19 +246,19 @@ func TestPodcastImportExisting(t *testing.T) {
 		Description: "Original", EpisodeCount: 4, EpisodesVersion: "2"}
 	check := func() {
 		t.Helper()
-		if got, err := c.podcast(t.Context(), 2); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := c.store.podcast(t.Context(), 2); err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("podcast: %+v, want %+v, %v", got, want, err)
 		}
 	}
 	check()
-	testExec(t, c.db, "UPDATE podcasts SET next_refresh_at = now() + interval '1 day', etag = 'keep' WHERE id = 2")
-	c.send(t, `{"feed_url":"https://NEW.invalid/show#part","aliases":["https://other.invalid/feed"],"subscribed":true}`)
+	testExec(t, c.store.db, "UPDATE podcasts SET next_refresh_at = now() + interval '1 day', etag = 'keep' WHERE id = 2")
+	c.sendImport(t, `{"feed_url":"https://NEW.invalid/show#part","aliases":["https://other.invalid/feed"],"subscribed":true}`)
 	want.Subscribed = true
 	check()
 	if !importValue[bool](t, c, "SELECT etag = 'keep' AND next_refresh_at <= now() FROM podcasts WHERE id = 2") {
 		t.Fatal("subscription alone lost validators or left the feed unscheduled")
 	}
-	c.send(t, byAlias)
+	c.sendImport(t, byAlias)
 	check()
 	aliases := importValue[map[string]int64](t, c, "SELECT jsonb_object_agg(url, podcast_id) FROM feed_aliases")
 	if !maps.Equal(aliases, map[string]int64{"https://other.invalid/feed": 1, want.FeedURL: 2,
@@ -308,14 +268,14 @@ func TestPodcastImportExisting(t *testing.T) {
 }
 
 func TestPodcastImportAmbiguousGUIDs(t *testing.T) {
-	c := newImportClient(t)
+	c := newTestClient(t)
 	const address = `"feed_url":"https://paper.invalid/feed"`
-	c.send(t, `{`+address+`,"episodes":[
+	c.sendImport(t, `{`+address+`,"episodes":[
 		{"guid":"server","enclosure_url":"https://paper.invalid/a"},
 		{"guid":"client","enclosure_url":"https://paper.invalid/b"},
 		{"guid":"both","enclosure_url":"https://paper.invalid/c"}]}`)
 	server, client, both := sha256.Sum256([]byte("server")), sha256.Sum256([]byte("client")), sha256.Sum256([]byte("both"))
-	c.send(t, fmt.Sprintf(`{%s,"ambiguous_guids":["%x","%x"]}`, address, server, both))
+	c.sendImport(t, fmt.Sprintf(`{%s,"ambiguous_guids":["%x","%x"]}`, address, server, both))
 	const episodes = `"episodes":[
 		{"guid":"server","enclosure_url":"https://paper.invalid/d"},
 		{"guid":"client","enclosure_url":"https://paper.invalid/e"},
@@ -324,7 +284,7 @@ func TestPodcastImportAmbiguousGUIDs(t *testing.T) {
 		{"guid":"discovered","enclosure_url":"https://paper.invalid/h"}]`
 	body := fmt.Sprintf(`{%s,"ambiguous_guids":["%X","%x","%x"],%s}`, address, client, both, client, episodes)
 	for _, doc := range []string{body, `{` + address + `,` + episodes + `}`} {
-		if got := c.send(t, doc); !slices.Equal(got, []int64{4, 5, 6, 7, 8}) {
+		if got := c.sendImport(t, doc); !slices.Equal(got, []int64{4, 5, 6, 7, 8}) {
 			t.Fatalf("ambiguous GUIDs: %v", got)
 		}
 	}
@@ -335,7 +295,7 @@ func TestPodcastImportAmbiguousGUIDs(t *testing.T) {
 }
 
 func TestPodcastImportRefresh(t *testing.T) {
-	c := newImportClient(t)
+	c := newTestClient(t)
 	const modified = "Fri, 27 Nov 2026 09:15:00 GMT"
 	var calls, conditional atomic.Int32
 	original := testRSSItem("first", "First", "", "/a")
@@ -367,7 +327,7 @@ func TestPodcastImportRefresh(t *testing.T) {
 		{"guid":"second","enclosure_url":"https://paper.invalid/b","feed_order":1},
 		{"enclosure_url":%q,"description":"Fog","feed_order":null,"removed_from_feed":true},
 		{"guid":"missing","enclosure_url":"https://paper.invalid/d","feed_order":0}]}`, feed.URL, feed.URL+"/c")
-	if ids := c.send(t, body); !slices.Equal(ids, []int64{2, 3, 4}) || calls.Load() != 2 {
+	if ids := c.sendImport(t, body); !slices.Equal(ids, []int64{2, 3, 4}) || calls.Load() != 2 {
 		t.Fatalf("import IDs %v, feed requests %d", ids, calls.Load())
 	}
 	if !importValue[bool](t, c, `SELECT episodes_version = 2 AND next_refresh_at <= now() FROM podcasts`) {
@@ -393,7 +353,7 @@ func TestPodcastImportRefresh(t *testing.T) {
 }
 
 func TestPodcastImportDuringRefresh(t *testing.T) {
-	c := newImportClient(t)
+	c := newTestClient(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
@@ -406,15 +366,15 @@ func TestPodcastImportDuringRefresh(t *testing.T) {
 	}))
 	t.Cleanup(feed.Close)
 	body := fmt.Sprintf(`{"feed_url":%q,"subscribed":true}`, feed.URL)
-	c.send(t, body)
+	c.sendImport(t, body)
 	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- c.request("POST", "/api/podcasts/1/refresh", "", "") }()
+	go func() { done <- c.request(t.Context(), "POST", "/api/podcasts/1/refresh", "", "") }()
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("refresh did not start")
 	}
-	c.send(t, fmt.Sprintf(`{"feed_url":%q,"episodes":[{"enclosure_url":"https://paper.invalid/a"}]}`, feed.URL))
+	c.sendImport(t, fmt.Sprintf(`{"feed_url":%q,"episodes":[{"enclosure_url":"https://paper.invalid/a"}]}`, feed.URL))
 	after := c.snapshot(t)
 	close(release)
 	select {
@@ -428,13 +388,11 @@ func TestPodcastImportDuringRefresh(t *testing.T) {
 }
 
 func TestPodcastImportErrors(t *testing.T) {
-	c := newImportClient(t)
-	c.send(t, paperImport(paperEpisodes))
+	c := newTestClient(t)
+	c.sendImport(t, paperImport(paperEpisodes))
 	c.call(t, "DELETE", "/api/podcasts/1", "", 204)
 	before := c.snapshot(t)
-	anonymous := c
-	anonymous.token = ""
-	anonymous.call(t, "POST", importPath, paperImport(paperEpisodes), 401)
+	c.anonymous().call(t, "POST", importPath, paperImport(paperEpisodes), 401)
 	c.call(t, "POST", importPath, strings.Repeat(" ", maxRequestBytes+1), 413)
 	if c.snapshot(t) != before {
 		t.Fatal("unauthorized or oversized request changed the library")
@@ -483,9 +441,9 @@ func TestPodcastImportErrors(t *testing.T) {
 }
 
 func TestPodcastImportLimits(t *testing.T) {
-	c := newImportClient(t)
-	c.send(t, `{"feed_url":"https://full.invalid","subscribed":false}`)
-	testExec(t, c.db, `INSERT INTO episodes (podcast_id, guid, title, enclosure_url, removed_from_feed, description, search_text)
+	c := newTestClient(t)
+	c.sendImport(t, `{"feed_url":"https://full.invalid","subscribed":false}`)
+	testExec(t, c.store.db, `INSERT INTO episodes (podcast_id, guid, title, enclosure_url, removed_from_feed, description, search_text)
 		SELECT 1, '', 'Archive', 'https://full.invalid/' || n, true, '', 'archive ' FROM generate_series(1,49999) n;
 		INSERT INTO ambiguous_feed_guids (podcast_id, guid_hash)
 		SELECT 1, sha256(n::text::bytea) FROM generate_series(1,49999) n`)
@@ -493,7 +451,7 @@ func TestPodcastImportLimits(t *testing.T) {
 	last := fmt.Sprintf(`{"feed_url":"https://full.invalid","ambiguous_guids":["%x","%X"],
 		"episodes":[{"enclosure_url":"https://full.invalid/last"}]}`, hash, hash)
 	for range 2 {
-		if ids := c.send(t, last); !slices.Equal(ids, []int64{50000}) {
+		if ids := c.sendImport(t, last); !slices.Equal(ids, []int64{50000}) {
 			t.Fatalf("at the limit: %v", ids)
 		}
 	}
@@ -514,7 +472,7 @@ func TestPodcastImportLimits(t *testing.T) {
 }
 
 func TestPodcastImportOneMiB(t *testing.T) {
-	c := newImportClient(t)
+	c := newTestClient(t)
 	const count = 1000
 	items := make([]string, count)
 	for i := range items {
@@ -524,7 +482,7 @@ func TestPodcastImportOneMiB(t *testing.T) {
 	body := paperImport(items)
 	body += strings.Repeat(" ", maxRequestBytes-len(body))
 	start := time.Now()
-	ids := c.send(t, body)
+	ids := c.sendImport(t, body)
 	t.Logf("%d bytes, %d episodes in %v", len(body), len(ids), time.Since(start))
 	if len(ids) != count || ids[0] != 1 || ids[count-1] != count {
 		t.Fatal("incomplete import")
