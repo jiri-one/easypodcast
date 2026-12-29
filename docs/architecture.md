@@ -296,7 +296,7 @@ gets 413.
 - Flutter 3.50, Dart 3.14, `material_ui` (Material as a package, like the listener's other apps),
   Android and Linux. Android package `one.jiri.easypodcast`.
 - Packages already in `pubspec.yaml`: `just_audio`, `audio_service`, `just_audio_media_kit` and
-  `media_kit_libs_linux` (Linux audio), `sqflite` and `sqflite_common_ffi` (Linux), `path`,
+  `media_kit_libs_linux` (Linux audio), `sqflite_common_ffi` (Android and Linux), `path`,
   `path_provider`, `http`, `shared_preferences`, `background_downloader`, `url_launcher`, `intl`,
   `flutter_localizations`.
 - State management as in the listener's apps: plain `ChangeNotifier` and `ValueNotifier`, no
@@ -519,9 +519,9 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 ## Work packages
 
 - **WP-S, server** (Codex): everything under `server/` and the server CI.
-- **WP-D, data and sync** (Gemini): `app/lib/data/`: the API client, the local database (sqflite;
-  `sqflite_common_ffi` on Linux), the `Library` and `SyncService` implementations, with unit tests
-  of the rules above against a fake server.
+- **WP-D, data and sync** (Gemini): `app/lib/data/`: the API client, the local database
+  (`sqflite_common_ffi`), the `Library` and `SyncService` implementations, with unit tests of the
+  rules above against a fake server.
 - **WP-P, player and platform** (Codex): `app/lib/player/`, `app/lib/downloads/`, Android and Linux
   configuration: background playback with `audio_service` (notification, lock screen, headset and
   Bluetooth buttons, audio focus, becoming noisy), Android Auto browse tree (Rozposlouchané,

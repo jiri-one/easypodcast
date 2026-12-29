@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart' show databaseFactorySqflitePlugin;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/library.dart';
@@ -18,18 +17,12 @@ import 'sqflite_library.dart';
 typedef DataLayer = ({Library library, SyncService sync});
 
 Future<DataLayer> openDataLayer(Settings settings) async {
-  final DatabaseFactory factory;
-  if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
-    factory = databaseFactorySqflitePlugin;
-  } else {
-    sqfliteFfiInit();
-    factory = databaseFactoryFfi;
-  }
+  sqfliteFfiInit();
   final directory = await getApplicationSupportDirectory();
   await directory.create(recursive: true);
   await protectDataDirectory(directory);
   final db = await LocalStore.open(
-    factory,
+    databaseFactoryFfi,
     p.join(directory.path, 'easypodcast.db'),
   );
   final store = LocalStore(db);
