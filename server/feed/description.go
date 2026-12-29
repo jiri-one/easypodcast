@@ -47,7 +47,7 @@ func (d *descriptionText) write(s string) {
 	}
 }
 
-func plainText(source string, base *url.URL) string {
+func htmlDescription(source string, base *url.URL) string {
 	if len(source) > maxDescriptionBytes {
 		n := maxDescriptionBytes
 		for n > 0 && !utf8.RuneStart(source[n]) {
@@ -129,4 +129,29 @@ func plainText(source string, base *url.URL) string {
 	}
 	closeLink()
 	return out.text.String()
+}
+
+func plainText(source string, base *url.URL) string {
+	if len(source) <= maxDescriptionChars && isPlainText(source) {
+		return source
+	}
+	return htmlDescription(source, base)
+}
+
+func isPlainText(s string) bool {
+	space := true
+	for _, r := range s {
+		if r == '<' || r == '&' || r == utf8.RuneError {
+			return false
+		}
+		if (r <= ' ' || r >= utf8.RuneSelf) && unicode.IsSpace(r) {
+			if space || r != ' ' && r != '\n' {
+				return false
+			}
+			space = true
+		} else {
+			space = false
+		}
+	}
+	return !space || s == ""
 }
