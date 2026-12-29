@@ -330,8 +330,8 @@ another fetch in one hour with ±10% jitter. Failures double the delay with up t
 capped at 24 hours. Connection errors restore the previous count and retry in a minute. A next
 refresh more than 24 hours ahead counts as due after a clock change. A successful response updates
 the catalogue in one transaction using bounded batches. Each episode carries the first eight bytes
-of SHA-256 over its JSON fields as 16 hex digits. Matching this fingerprint, resolved GUID, estimated
-publication and archive status avoids rewriting an unchanged row.
+of SHA-256 over its JSON fields without the GUID as 16 hex digits. Matching this fingerprint, resolved
+GUID, estimated publication and archive status avoids rewriting an unchanged row.
 
 The device supplies its country to Apple when available and uses Youradio only for Czech language
 or country. The app generates thumbnails from publisher images and respects the Android Wi-Fi-only

@@ -413,17 +413,12 @@ class LocalCatalogue {
     final previous = {for (final row in existing) row['id'] as int: row};
     final order = <int>[];
     final inserted = <int, int>{};
-    final comparisons = <int>[];
     var batch = txn.batch();
     var size = 0;
     var changed = false;
 
     Future<void> flush() async {
-      final results = await batch.commit(
-        noResult: inserted.isEmpty && comparisons.isEmpty,
-      );
-      changed |= comparisons.any((i) => (results[i] as List).isNotEmpty);
-      comparisons.clear();
+      final results = await batch.commit(noResult: inserted.isEmpty);
       for (final entry in inserted.entries) {
         order[entry.value] = results[entry.key] as int;
       }
@@ -451,6 +446,7 @@ class LocalCatalogue {
           old['removed_from_feed'] == 0) {
         continue;
       }
+      changed = true;
       final fields = {
         'podcast_id': id,
         'guid': match.guid,
@@ -467,21 +463,8 @@ class LocalCatalogue {
         'search_description': e.searchDescription,
         'estimated_publication': estimate,
         'removed_from_feed': 0,
+        'fingerprint': e.fingerprint,
       };
-      if (old == null) {
-        changed = true;
-      } else if (!changed) {
-        // Dropping a feed GUID can change its fingerprint but keep the matched GUID.
-        comparisons.add(batch.length);
-        final differs = fields.keys
-            .map((column) => '$column IS NOT ?')
-            .join(' OR ');
-        batch.rawQuery(
-          'SELECT 1 FROM local_episodes WHERE id = ? AND ($differs)',
-          [match.id, ...fields.values],
-        );
-      }
-      fields['fingerprint'] = e.fingerprint;
       if (match.id == null) {
         inserted[batch.length] = order.length - 1;
         batch.insert('local_episodes', fields);

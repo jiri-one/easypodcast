@@ -38,14 +38,15 @@ func fetchResult(f feed.Response) map[string]any {
 		episodes := make([]episode, len(d.Episodes))
 		for i, e := range d.Episodes {
 			episodes[i] = episode{
-				GUID: e.GUID, Title: e.Title, PublishedAt: milliseconds(e.PublishedAt), DurationSeconds: e.DurationSeconds,
+				Title: e.Title, PublishedAt: milliseconds(e.PublishedAt), DurationSeconds: e.DurationSeconds,
 				EnclosureURL: e.EnclosureURL, EnclosureType: e.EnclosureType, EnclosureLength: e.EnclosureLength,
 				Link: e.Link, ImageURL: e.ImageURL, Description: e.Description,
 				SearchTitle: feed.NormalizeSearchText(e.Title), SearchDescription: feed.NormalizeSearchText(e.Description),
 			}
+			// The matcher may keep the stored GUID when the feed changes it.
 			data, _ := json.Marshal(episodes[i])
 			digest := sha256.Sum256(data)
-			episodes[i].Fingerprint = hex.EncodeToString(digest[:8])
+			episodes[i].GUID, episodes[i].Fingerprint = e.GUID, hex.EncodeToString(digest[:8])
 		}
 		result["document"] = map[string]any{
 			"title": d.Title, "author": d.Author, "description": d.Description, "image_url": d.ImageURL, "link": d.Link, "episodes": episodes,

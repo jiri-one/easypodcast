@@ -45,7 +45,7 @@ func TestMethods(t *testing.T) {
 				return
 			}
 			w.Header().Set("ETag", "v2")
-			_, _ = io.WriteString(w, `<rss><channel><title>Čaj</title><item><title>Ráno 🫖</title><description>Řeka</description>
+			_, _ = io.WriteString(w, `<rss><channel><title>Čaj</title><item><guid>tea</guid><title>Ráno 🫖</title><description>Řeka</description>
 				<pubDate>Thu, 01 Jan 1970 00:01:00 GMT</pubDate><enclosure url="/a.mp3"/></item></channel></rss>`)
 		case "/apple":
 			_, _ = io.WriteString(w, `{"results":[{"collectionName":"Tea","feedUrl":"https://example.invalid/a"}]}`)
@@ -68,7 +68,7 @@ func TestMethods(t *testing.T) {
 		{"normalize_url", `{"url":" HTTP://ExAMple.invalid:80/Test#frag "}`, `{"url":"http://example.invalid/Test"}`},
 		{"fetch", `{"url":"` + url + `/feed"}`, `{"url":"` + url + `/feed","etag":"v2","last_modified":"",
 			"document":{"title":"Čaj","author":"","image_url":null,"description":"","link":null,
-			"episodes":[{"guid":"","title":"Ráno 🫖","published_at":60000,"duration_s":null,"enclosure_url":"` + url + `/a.mp3",
+			"episodes":[{"guid":"tea","title":"Ráno 🫖","published_at":60000,"duration_s":null,"enclosure_url":"` + url + `/a.mp3",
 			"enclosure_type":null,"enclosure_length":null,"link":null,"image_url":null,"description":"Řeka",
 			"search_title":"rano 🫖","search_description":"reka","fingerprint":"` + fmt.Sprintf("%x", digest[:8]) + `"}]}}`},
 		{"fetch", `{"url":"` + url + `/feed","etag":"old","last_modified":"yesterday"}`,
