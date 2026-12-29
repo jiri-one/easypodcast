@@ -212,7 +212,7 @@ func TestChangeFeedKeepsPartlyOverlappingHistory(t *testing.T) {
 		}
 		byGUID := make(map[string]episode)
 		for _, e := range list {
-			byGUID[e.GUID] = e
+			byGUID[e.GUID] = *e
 		}
 		return byGUID
 	}

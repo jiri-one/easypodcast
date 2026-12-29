@@ -188,13 +188,9 @@ func (s store) setShowInNewEpisodes(ctx context.Context, id int64, show bool) er
 const episodeColumns = `id, podcast_id, guid, title, published_at, duration_s, enclosure_url,
 	enclosure_type, enclosure_length, link, image_url, removed_from_feed`
 
-func scanEpisode(row scanner, e *episode, extra ...any) error {
-	var published *time.Time
-	args := []any{&e.ID, &e.PodcastID, &e.GUID, &e.Title, &published, &e.DurationSeconds, &e.EnclosureURL,
+func (e *episode) scanArgs(published **time.Time) []any {
+	return []any{&e.ID, &e.PodcastID, &e.GUID, &e.Title, published, &e.DurationSeconds, &e.EnclosureURL,
 		&e.EnclosureType, &e.EnclosureLength, &e.Link, &e.ImageURL, &e.RemovedFromFeed}
-	err := row.Scan(append(args, extra...)...)
-	e.PublishedAt = nullableTimestamp(published)
-	return err
 }
 
 const episodeListFrom = ` FROM episodes
@@ -219,7 +215,7 @@ func (s store) requirePodcast(ctx context.Context, podcastID int64) error {
 	return nil
 }
 
-func (s store) episodes(ctx context.Context, podcastID int64) ([]episode, error) {
+func (s store) episodes(ctx context.Context, podcastID int64) ([]*episode, error) {
 	if err := s.requirePodcast(ctx, podcastID); err != nil {
 		return nil, err
 	}
@@ -227,17 +223,23 @@ func (s store) episodes(ctx context.Context, podcastID int64) ([]episode, error)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (episode, error) {
-		var e episode
-		err := scanEpisode(row, &e)
-		return e, err
+	items := []*episode{}
+	var e episode
+	var published *time.Time
+	_, err = pgx.ForEachRow(rows, e.scanArgs(&published), func() error {
+		e.PublishedAt = nullableTimestamp(published)
+		items = append(items, new(e))
+		return nil
 	})
+	return items, err
 }
 
 func (s store) episode(ctx context.Context, id int64) (episodeDetail, error) {
 	var result episodeDetail
-	err := scanEpisode(s.db.QueryRow(ctx, "SELECT "+episodeColumns+", description FROM episodes WHERE id = $1", id),
-		&result.episode, &result.Description)
+	var published *time.Time
+	err := s.db.QueryRow(ctx, "SELECT "+episodeColumns+", description FROM episodes WHERE id = $1", id).
+		Scan(append(result.scanArgs(&published), &result.Description)...)
+	result.PublishedAt = nullableTimestamp(published)
 	return result, err
 }
 
