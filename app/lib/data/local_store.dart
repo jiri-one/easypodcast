@@ -334,25 +334,48 @@ class LocalStore {
     List<Episode> episodes,
     EpisodeListInfo info,
   ) async {
-    var batch = txn.batch()
-      ..delete('episodes', where: 'podcast_id = ?', whereArgs: [podcastId]);
-    for (var i = 0; i < episodes.length; i++) {
-      batch.insert(
-        'episodes',
-        _episodeRow(episodes[i], i),
-        conflictAlgorithm: ConflictAlgorithm.replace,
+    await txn.delete(
+      'episodes',
+      where: 'podcast_id = ? AND id NOT IN (SELECT value FROM json_each(?))',
+      whereArgs: [
+        podcastId,
+        jsonEncode([for (final e in episodes) e.id]),
+      ],
+    );
+    for (var start = 0; start < episodes.length; start += 256) {
+      final part = episodes.skip(start).take(256);
+      final values = List.filled(
+        part.length,
+        '(?,?,?,?,?,?,?,?,?,?,?)',
+      ).join(',');
+      await txn.execute(
+        '''
+        INSERT INTO episodes ($_storedColumns) VALUES $values
+        ON CONFLICT(id) DO UPDATE SET ($_storedColumns) = ($_incomingColumns)
+        WHERE ($_storedColumns) IS NOT ($_incomingColumns)''',
+        [
+          for (final (i, e) in part.indexed) ...[
+            e.id,
+            e.podcastId,
+            e.title,
+            e.enclosureUrl,
+            e.publishedAt?.millisecondsSinceEpoch,
+            e.durationS,
+            e.enclosureLength,
+            e.imageUrl,
+            e.removedFromFeed ? 1 : 0,
+            // Prepending episodes leaves the older rows in place.
+            start + i - episodes.length,
+            e.guid,
+          ],
+        ],
       );
-      if (batch.length >= 256) {
-        await batch.commit(noResult: true);
-        batch = txn.batch();
-      }
     }
-    batch.insert('episode_lists', {
+    await txn.insert('episode_lists', {
       'podcast_id': podcastId,
       'episodes_version': info.version,
       'etag': info.etag,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    await batch.commit(noResult: true);
   }
 
   Future<void> setEpisodeListInfo(int podcastId, EpisodeListInfo info) =>
@@ -559,17 +582,9 @@ class LocalStore {
     removedFromFeed: row['removed_from_feed'] == 1,
   );
 
-  static Map<String, Object?> _episodeRow(Episode e, int sort) => {
-    'id': e.id,
-    'podcast_id': e.podcastId,
-    'sort': sort,
-    if (e.guid.isNotEmpty) 'guid': e.guid,
-    'title': e.title,
-    'enclosure_url': e.enclosureUrl,
-    'published_at': e.publishedAt?.millisecondsSinceEpoch,
-    'duration_s': e.durationS,
-    'enclosure_length': e.enclosureLength,
-    'image_url': e.imageUrl,
-    'removed_from_feed': e.removedFromFeed ? 1 : 0,
-  };
+  static const _storedColumns = '$episodeColumns, sort, guid';
+  static final _incomingColumns = _storedColumns
+      .split(',')
+      .map((column) => 'excluded.${column.trim()}')
+      .join(', ');
 }

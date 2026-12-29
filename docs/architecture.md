@@ -320,8 +320,9 @@ episode-list version), `local_feed_aliases`, `local_episodes` (including descrip
 search text) and `local_ambiguous_guids`. Newly allocated podcast and episode IDs start above 2^40.
 The library keeps its usual copy of the lists. Schema 6 also stores GUIDs in `episodes` and drops
 old list versions and ETags once so the next server pull fills them. Startup skips the GUID column.
-The only listening state and queue are in
-`episode_states` and `queue`. A push acknowledges the records sent, a state pull reports no change,
+Lists sort by ascending position relative to the end, so prepending a new episode leaves older
+rows untouched. Existing positions stay valid until the list next changes.
+The only listening state and queue are in `episode_states` and `queue`. A push acknowledges the records sent, a state pull reports no change,
 and an episode state lookup returns null. Live waiting is disabled and a wait request raises
 `StateWaitUnsupported`.
 

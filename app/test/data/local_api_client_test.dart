@@ -637,14 +637,15 @@ void main() {
     await old.replacePodcasts([
       Podcast(id: 1, title: 'Show', feedUrl: base, showInNewEpisodes: false),
     ], {});
-    await old.replaceEpisodes(1, [
-      Episode(
-        id: 2,
-        podcastId: 1,
-        title: 'Episode',
-        enclosureUrl: '$base/audio',
-      ),
-    ], const EpisodeListInfo('3', 'tag'));
+    await legacy.insert('episodes', {
+      'id': 2,
+      'podcast_id': 1,
+      'sort': 0,
+      'title': 'Episode',
+      'enclosure_url': '$base/audio',
+      'removed_from_feed': 0,
+    });
+    await old.setEpisodeListInfo(1, const EpisodeListInfo('3', 'tag'));
     await old.setDescription(2, 'Notes', '3', replace: true);
     await old.writeStates(
       [EpisodeState.initial(2)],

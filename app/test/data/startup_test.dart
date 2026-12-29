@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/data/local_store.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'fake_server.dart';
+import 'local_test_support.dart';
 
 void main() {
   setUpAll(sqfliteFfiInit);
@@ -139,6 +141,85 @@ void main() {
       expect(updated.pendingStates, {7});
     },
   );
+
+  test(
+    'prepending one episode writes only that row and the list version',
+    () async {
+      final store = await openTestStore(local: false);
+      addTearDown(store.db.close);
+      Future<int> changes() async =>
+          (await store.db.rawQuery('SELECT total_changes() AS n')).single['n']
+              as int;
+      final list = [
+        for (var i = 0; i < 300; i++)
+          Episode(id: i, podcastId: 1, title: 'Show $i', enclosureUrl: '/$i'),
+      ];
+      await store.replaceEpisodes(1, list, const EpisodeListInfo('1', null));
+      final before = await changes();
+      await store.replaceEpisodes(1, [
+        const Episode(
+          id: 301,
+          podcastId: 1,
+          title: 'New',
+          enclosureUrl: '/new',
+        ),
+        ...list,
+      ], const EpisodeListInfo('2', 'new'));
+      expect(await changes() - before, 2);
+      final copy = await store.load();
+      expect(copy.episodes.first.id, 301);
+      expect(copy.episodeLists[1]!.etag, 'new');
+    },
+  );
+
+  test('changed lists match a full replacement in server order', () async {
+    final store = await openTestStore(local: false);
+    addTearDown(store.db.close);
+    final random = Random(42);
+    const podcastId = 1 << 40;
+    final ids = List.generate(320, (i) => podcastId + i);
+    for (var round = 0; round < 40; round++) {
+      ids.shuffle(random);
+      final list = [
+        for (final id in ids.take(round % 10 == 9 ? 0 : random.nextInt(321)))
+          Episode(
+            id: id,
+            podcastId: podcastId,
+            guid: random.nextBool() ? 'guid-$id' : '',
+            title: 'Díl $id #${random.nextInt(2)}',
+            enclosureUrl: '/$id/${random.nextInt(2)}',
+            publishedAt: random.nextBool() ? utcFromMs(id) : null,
+            durationS: random.nextBool() ? 0 : null,
+            enclosureLength: random.nextBool() ? id : null,
+            imageUrl: random.nextBool() ? '/image' : null,
+            removedFromFeed: random.nextBool(),
+          ),
+      ];
+      await store.replaceEpisodes(
+        podcastId,
+        list,
+        EpisodeListInfo('$round', null),
+      );
+      final rows = await store.db.rawQuery(
+        'SELECT ${LocalStore.episodeColumns}, guid FROM episodes ORDER BY sort',
+      );
+      expect(rows, [
+        for (final e in list)
+          {
+            'id': e.id,
+            'podcast_id': e.podcastId,
+            'guid': e.guid,
+            'title': e.title,
+            'enclosure_url': e.enclosureUrl,
+            'published_at': e.publishedAt?.millisecondsSinceEpoch,
+            'duration_s': e.durationS,
+            'enclosure_length': e.enclosureLength,
+            'image_url': e.imageUrl,
+            'removed_from_feed': e.removedFromFeed ? 1 : 0,
+          },
+      ]);
+    }
+  });
 
   test('50 podcasts with 20 000 episodes open quickly', () async {
     final db = await LocalStore.open(databaseFactoryFfi, inMemoryDatabasePath);
