@@ -563,7 +563,7 @@ void main() {
     expect(requests, 10);
   });
 
-  test('closing during a refresh restores the failure count', () async {
+  test('closing during a refresh leaves the feed due', () async {
     final p = await api.subscribe(base);
     final started = Completer<void>();
     handle = (_) => started.complete();
@@ -574,7 +574,10 @@ void main() {
     await started.future;
     expect((await db.query('local_podcasts')).single['failures'], 1);
     await api.close().timeout(const Duration(seconds: 5));
-    expect((await db.query('local_podcasts')).single['failures'], 0);
+    final closed = (await db.query('local_podcasts')).single;
+    expect(closed['failures'], 0);
+    expect(closed['last_error'], isNull);
+    expect(closed['next_refresh_at'], now.millisecondsSinceEpoch);
     await refresh;
   });
 

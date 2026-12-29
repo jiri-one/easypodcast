@@ -53,12 +53,10 @@ class LocalApiClient implements ApiClient {
     } on FeedLibraryException catch (error) {
       if (error.kind == FeedErrorKind.connection) throw OfflineException(error);
       throw ApiException(status, error.message);
-    } finally {
-      _calls--;
     }
   }
 
-  /// Completes when interrupted refreshes have restored their failure counts.
+  /// Completes when interrupted refreshes are due again.
   Future<void> close() async {
     _closed = true;
     while (_calls > 0 || _running.isNotEmpty) {
@@ -429,12 +427,16 @@ class LocalApiClient implements ApiClient {
         FeedLibraryException(:final message) => message,
         _ => 'could not refresh feed',
       };
+      final interrupted = offline && _closed;
+      final delay = interrupted
+          ? Duration.zero
+          : offline
+          ? const Duration(minutes: 1)
+          : target.backoff;
       await _catalogue.updatePodcast(id, {
-        'last_error': message,
+        if (!interrupted) 'last_error': message,
         if (offline) 'failures': target.failures,
-        'next_refresh_at': _clock()
-            .add(offline ? const Duration(minutes: 1) : target.backoff)
-            .millisecondsSinceEpoch,
+        'next_refresh_at': _clock().add(delay).millisecondsSinceEpoch,
       });
       return offline ? _Attempt.offline : _Attempt.reached;
     }
