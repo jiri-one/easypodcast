@@ -16,11 +16,8 @@ import (
 )
 
 type directoryPodcast struct {
-	FeedURL    string  `json:"feed_url"`
-	Title      string  `json:"title"`
-	Author     string  `json:"author"`
-	ImageURL   *string `json:"image_url"`
-	Subscribed bool    `json:"subscribed"`
+	feed.DirectoryPodcast
+	Subscribed bool `json:"subscribed"`
 }
 
 func configuredDirectoryURL(name, defaultURL string) (*url.URL, error) {
@@ -72,7 +69,7 @@ func (r *refresher) searchDirectory(ctx context.Context, query string) ([]direct
 	}
 	results := make([]directoryPodcast, len(podcasts))
 	for i, p := range podcasts {
-		results[i] = directoryPodcast{FeedURL: p.FeedURL, Title: p.Title, Author: p.Author, ImageURL: p.ImageURL}
+		results[i] = directoryPodcast{DirectoryPodcast: p}
 	}
 	return results, nil
 }

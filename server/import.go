@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -51,14 +49,10 @@ func (a *api) importPodcast(w http.ResponseWriter, r *http.Request) {
 		}
 		addresses[i] = u.String()
 	}
-	hashes := make([][]byte, len(input.AmbiguousGUIDs))
-	for i, value := range input.AmbiguousGUIDs {
-		hash, err := hex.DecodeString(value)
-		if err != nil || len(hash) != sha256.Size {
-			apiError(w, http.StatusBadRequest, "invalid ambiguous GUID hash")
-			return
-		}
-		hashes[i] = hash
+	hashes, err := feed.DecodeGUIDHashes(input.AmbiguousGUIDs)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if hasNUL(&input.Title, &input.Author, &input.Description, input.Link, input.ImageURL) {
 		apiError(w, http.StatusBadRequest, "invalid podcast text")

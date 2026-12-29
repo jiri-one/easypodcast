@@ -475,6 +475,9 @@ func TestPodcastImportErrors(t *testing.T) {
 			if response[map[string]string](t, w)["error"] == "" || c.snapshot(t) != before {
 				t.Fatal("missing error message or partial import")
 			}
+			if (name == "short hash" || name == "nonhex hash") && w.Body.String() != `{"error":"invalid ambiguous GUID hash"}` {
+				t.Fatalf("unexpected hash error: %s", w.Body)
+			}
 		})
 	}
 }

@@ -3,6 +3,7 @@ package feed
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"time"
 )
@@ -116,6 +117,18 @@ func matchEpisodes(existing []Identity, hashes [][]byte, incoming []Episode, kee
 		}
 	}
 	return matches, newHashes, nil
+}
+
+func DecodeGUIDHashes(values []string) ([][]byte, error) {
+	hashes := make([][]byte, len(values))
+	for i, value := range values {
+		hash, err := hex.DecodeString(value)
+		if err != nil || len(hash) != sha256.Size {
+			return nil, Error("invalid ambiguous GUID hash")
+		}
+		hashes[i] = hash
+	}
+	return hashes, nil
 }
 
 func ambiguousGUIDs(hashes [][]byte, counts map[string]int) (map[string]bool, [][]byte, error) {

@@ -56,13 +56,9 @@ type matchedEpisode struct {
 }
 
 func match(r *request) (map[string]any, error) {
-	hashes := make([][]byte, len(r.Ambiguous))
-	for i, s := range r.Ambiguous {
-		hash, err := hex.DecodeString(s)
-		if err != nil || len(hash) != sha256.Size {
-			return nil, errInvalidRequest
-		}
-		hashes[i] = hash
+	hashes, err := feed.DecodeGUIDHashes(r.Ambiguous)
+	if err != nil {
+		return nil, errInvalidRequest
 	}
 	incoming := make([]feed.Episode, len(r.Incoming))
 	for i, e := range r.Incoming {

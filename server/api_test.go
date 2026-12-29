@@ -143,13 +143,12 @@ func TestHTTPAPI(t *testing.T) {
 	}
 	checkDirectory := func(subscribed bool) {
 		t.Helper()
-		results := response[[]directoryPodcast](t, call("GET", directoryPath, "", "", "", 200))
-		if len(results) != 3 || results[0].FeedURL != feeds.URL+"/old" ||
-			results[1].FeedURL != feeds.URL+"/feeds/cloudberry.xml" ||
-			results[2].FeedURL != "https://paper.example/feed" ||
-			results[0].Subscribed != subscribed || results[1].Subscribed != subscribed ||
-			results[2].Subscribed {
-			t.Fatalf("directory subscribed = %t: %+v", subscribed, results)
+		want := fmt.Sprintf(`[{"feed_url":"%s/old","title":"Cloudberry alias","author":"","image_url":null,"subscribed":%t},`+
+			`{"feed_url":"%s/feeds/cloudberry.xml","title":"Cloudberry","author":"","image_url":null,"subscribed":%t},`+
+			`{"feed_url":"https://paper.example/feed","title":"Paper Planes","author":"","image_url":null,"subscribed":false}]`,
+			feeds.URL, subscribed, feeds.URL, subscribed)
+		if got := call("GET", directoryPath, "", "", "", 200).Body.String(); got != want {
+			t.Fatalf("directory: got %s, want %s", got, want)
 		}
 	}
 	checkDirectory(false)

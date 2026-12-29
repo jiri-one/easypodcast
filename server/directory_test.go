@@ -305,8 +305,8 @@ func TestYouradioFallbackSkipped(t *testing.T) {
 			}
 			got, err := r.searchDirectory(t.Context(), tc.query)
 			want := []directoryPodcast{
-				{FeedURL: "https://feeds.example/desk", Title: "Psací stůl"},
-				{FeedURL: "https://feeds.example/window", Title: "Ranní okno", Author: "Studio 2"},
+				{DirectoryPodcast: feed.DirectoryPodcast{FeedURL: "https://feeds.example/desk", Title: "Psací stůl"}},
+				{DirectoryPodcast: feed.DirectoryPodcast{FeedURL: "https://feeds.example/window", Title: "Ranní okno", Author: "Studio 2"}},
 			}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("directory results = %+v (%v), want %+v", got, err, want)
@@ -442,7 +442,7 @@ func TestYouradioFallbackSharesDeadline(t *testing.T) {
 		return nil, context.DeadlineExceeded
 	})
 	got, err := r.searchDirectory(t.Context(), "listener-query")
-	want := []directoryPodcast{{FeedURL: "https://feeds.example/sound", Title: "Folding Sounds"}}
+	want := []directoryPodcast{{DirectoryPodcast: feed.DirectoryPodcast{FeedURL: "https://feeds.example/sound", Title: "Folding Sounds"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("directory results = %+v (%v), want %+v", got, err, want)
 	}
