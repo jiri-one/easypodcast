@@ -41,7 +41,7 @@ class SqfliteLibrary extends Library {
   final _queueEdits = <void Function(List<int>)>[];
   bool _clearing = false;
   bool _disconnecting = false;
-  bool _replaced = false;
+  int _replacements = 0;
   int _generation = 0;
 
   bool _current(int generation) =>
@@ -434,9 +434,9 @@ class SqfliteLibrary extends Library {
 
   @override
   Future<void> dismissOlder(int episodeId) async {
-    final serverId = _store.meta(MetaKey.serverId);
+    final replacements = _replacements;
     final refreshed = await refreshStatesAndQueue?.call();
-    if (!_sameServer(serverId)) return;
+    if (!_sameContent(replacements)) return;
     if (refreshed == null) throw BulkDismissNeedsConnection();
     final protectedIds = {
       for (final state in refreshed)
@@ -510,15 +510,17 @@ class SqfliteLibrary extends Library {
 
   Future<void> _editQueue(void Function(List<int>) edit, {int? revive}) {
     if (_clearing ||
-        (_replaced && revive != null && !_episodes.containsKey(revive))) {
+        (_replacements > 0 &&
+            revive != null &&
+            !_episodes.containsKey(revive))) {
       return Future.value();
     }
-    final serverId = _store.meta(MetaKey.serverId);
+    final replacements = _replacements;
     final command = _queueCommands
         .then((_) async {
-          if (!_sameServer(serverId)) return;
+          if (!_sameContent(replacements)) return;
           await refreshStatesAndQueue?.call();
-          if (!_sameServer(serverId)) return;
+          if (!_sameContent(replacements)) return;
           final ids = _editableQueueIds();
           edit(ids);
           final states = [
@@ -540,9 +542,8 @@ class SqfliteLibrary extends Library {
     return command;
   }
 
-  bool _sameServer(String? serverId) =>
-      !_clearing &&
-      (serverId == null || serverId == _store.meta(MetaKey.serverId));
+  bool _sameContent(int replacements) =>
+      !_clearing && replacements == _replacements;
 
   List<int> _editableQueueIds() => [
     for (final id in _queue?.episodeIds ?? const <int>[])
@@ -601,7 +602,7 @@ class SqfliteLibrary extends Library {
     bool notify = true,
   }) async {
     if (_clearing) return;
-    if (_replaced &&
+    if (_replacements > 0 &&
         states.any(
           (s) =>
               !_episodes.containsKey(s.episodeId) &&
@@ -893,7 +894,6 @@ class SqfliteLibrary extends Library {
   }
 
   Future<void> disconnect(String libraryId, void Function() activate) async {
-    _generation++;
     _disconnecting = true;
     try {
       await keepServerCopy(_store, libraryId);
@@ -922,13 +922,12 @@ class SqfliteLibrary extends Library {
     required Map<int, int> ids,
   }) async {
     await _queueCommands;
-    _generation++;
     _clearing = true;
     try {
       Future<void> commit() async {
         _loadFrom(await install());
         playingEpisodeId = null;
-        _replaced = true;
+        _replacements++;
         activate();
       }
 
@@ -945,7 +944,6 @@ class SqfliteLibrary extends Library {
   }
 
   Future<void> clear(String serverId, {bool local = false}) async {
-    _generation++;
     _positionTimer?.cancel();
     _positionTimer = null;
     _clearing = true;
@@ -953,8 +951,10 @@ class SqfliteLibrary extends Library {
     try {
       await _store.clearLibrary(serverId, local: local);
       _loadFrom(await _store.load());
+      _replacements++;
       playingEpisodeId = null;
     } finally {
+      _generation++;
       _clearing = false;
     }
     _notify();

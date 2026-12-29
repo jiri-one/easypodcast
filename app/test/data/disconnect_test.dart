@@ -180,6 +180,38 @@ void main() {
     expect(items.map((e) => e['feed_order']), [0, 1, 2, null, null]);
   });
 
+  for (final action in ['enqueue', 'dismiss older']) {
+    test('a pending $action survives disconnect', () async {
+      api.server.addPodcast(1, 'Studio');
+      api.server.listEpisodes(1)!.addAll(library.episodesOf(1));
+      final waiting = Completer<void>();
+      final reply = Completer<void>();
+      api.beforeStateReply = () {
+        waiting.complete();
+        return reply.future;
+      };
+      final command = action == 'enqueue'
+          ? library.enqueue(3)
+          : library.dismissOlder(2);
+      await waiting.future;
+      api.online = false;
+      await sync.useWithoutServer();
+      reply.complete();
+      await command;
+
+      final saved = await store.load();
+      if (action == 'enqueue') {
+        expect(saved.queue!.episodeIds, [1, 5, 3]);
+        expect(saved.queuePending, isTrue);
+      } else {
+        expect(library.stateOf(2).status, EpisodeStatus.dismissed);
+        expect(library.stateOf(4).isDismissed, isTrue);
+        expect(saved.pendingStates, contains(2));
+        expect(library.stateOf(5).isNew, isTrue);
+      }
+    });
+  }
+
   test('a replacement server cannot overwrite the copy being kept', () async {
     api.server.serverId = 'different';
     api.server.addPodcast(1, 'Different');

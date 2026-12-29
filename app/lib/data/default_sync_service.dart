@@ -689,6 +689,12 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   Future<List<EpisodeState>?> _refreshStatesAndQueue() async {
     if (!isLoggedIn || _loggingOut) return null;
     if (isLocal) return const [];
+    final states = await _refreshServerQueue();
+    // Disconnect keeps the episodes and makes the local queue authoritative.
+    return isLocal ? const [] : states;
+  }
+
+  Future<List<EpisodeState>?> _refreshServerQueue() async {
     final session = _session;
     final watch = Stopwatch()..start();
     try {
