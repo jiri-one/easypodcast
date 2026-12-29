@@ -381,7 +381,7 @@ class LocalCatalogue {
     };
   }
 
-  Future<({Podcast podcast, bool added})> save({
+  Future<({Podcast podcast, bool added})?> save({
     int? podcastId,
     required String original,
     required FeedResponse response,
@@ -456,7 +456,8 @@ class LocalCatalogue {
       if (doc != null) {
         await _saveEpisodes(txn, id, doc.episodes, matches!, existing);
       }
-      return (podcast: await _podcast(txn, id), added: podcastId == null);
+      if (podcastId != null) return null;
+      return (podcast: await _podcast(txn, id), added: true);
     });
   }
 

@@ -105,10 +105,10 @@ class LocalApiClient implements ApiClient {
     final known = await _catalogue.resubscribe(address, _clock());
     if (known != null) return (podcast: known, added: false);
     final response = await _call(() => _feeds.fetch(address));
-    return _save(null, address, response);
+    return (await _save(null, address, response))!;
   }
 
-  Future<({Podcast podcast, bool added})> _save(
+  Future<({Podcast podcast, bool added})?> _save(
     int? id,
     String address,
     FeedResponse response,

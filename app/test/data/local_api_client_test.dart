@@ -8,6 +8,7 @@ import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/data/local_api_client.dart';
+import 'package:easypodcast/data/local_catalogue.dart';
 import 'package:easypodcast/data/local_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,6 +146,26 @@ void main() {
       expect((await api.podcasts())!.value, isEmpty);
     },
   );
+
+  test('only a subscription needs a podcast back from a save', () async {
+    final show = await api.subscribe(base);
+    final catalogue = LocalCatalogue(db, store.meta(MetaKey.serverId)!);
+    final result = await catalogue.save(
+      podcastId: show.id,
+      original: show.feedUrl,
+      response: (
+        url: show.feedUrl,
+        etag: 'fresh',
+        lastModified: '',
+        bodyHash: '',
+        document: null,
+      ),
+      now: now,
+      next: now.add(const Duration(hours: 1)),
+    );
+    expect(result, isNull);
+    expect((await row(show.id))['etag'], 'fresh');
+  });
 
   test('a body hash survives a 304 and changes with the final URL', () async {
     var path = 'first';
