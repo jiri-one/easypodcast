@@ -13,8 +13,12 @@ bool isHttpUrl(String address) {
 DateTime utcFromMs(int ms) =>
     DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
 
-DateTime? _time(Object? value) =>
-    value == null ? null : DateTime.parse(value as String).toUtc();
+// The HTTP API sends RFC 3339, the native library milliseconds.
+DateTime? _time(Object? value) => switch (value) {
+  null => null,
+  int ms => utcFromMs(ms),
+  _ => DateTime.parse(value as String).toUtc(),
+};
 
 /// Millisecond precision keeps the device's order identical after a round trip through the API.
 String formatTime(DateTime time) =>
@@ -192,6 +196,40 @@ double playedFraction(Duration elapsed, Duration? duration) =>
     duration == null || duration <= Duration.zero
     ? 0
     : (elapsed.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+
+typedef PreviewEpisode = ({
+  String title,
+  DateTime? publishedAt,
+  int? durationS,
+});
+
+class PodcastPreview {
+  const PodcastPreview({
+    required this.description,
+    required this.link,
+    required this.episodeCount,
+    required this.episodes,
+  });
+
+  final String description;
+  final String? link;
+  final int episodeCount;
+  final List<PreviewEpisode> episodes;
+
+  factory PodcastPreview.fromJson(Map<String, Object?> json) => PodcastPreview(
+    description: json['description'] as String,
+    link: json['link'] as String?,
+    episodeCount: json['episode_count'] as int,
+    episodes: [
+      for (final e in (json['episodes'] as List).cast<Map<String, Object?>>())
+        (
+          title: e['title'] as String,
+          publishedAt: _time(e['published_at']),
+          durationS: e['duration_s'] as int?,
+        ),
+    ],
+  );
+}
 
 class EpisodeState {
   const EpisodeState({

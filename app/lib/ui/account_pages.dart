@@ -466,16 +466,16 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
     await _subscribe(url);
   }
 
-  Future<void> _selectResult(DirectoryPodcast result, {bool add = false}) =>
-      guardAction(() async {
-        if (_busy) return;
-        if (add || result.subscribed) {
-          await _subscribe(result.feedUrl, fromDirectory: true);
-        } else {
-          _releaseField();
-          widget.onPreview(result);
-        }
-      });
+  Future<void> _openResult(DirectoryPodcast result) => guardAction(() async {
+    if (_busy) return;
+    _releaseField();
+    widget.onPreview(result);
+  });
+
+  Future<void> _addResult(DirectoryPodcast result) => guardAction(() async {
+    if (_busy) return;
+    await _subscribe(result.feedUrl, fromDirectory: true);
+  });
 
   Future<void> _subscribe(String url, {bool fromDirectory = false}) async {
     final strings = context.strings;
@@ -539,7 +539,7 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
           result: result,
           adding: _addingResult == result.feedUrl,
           addError: _resultErrors[result.feedUrl],
-          onAdd: () => _selectResult(result, add: true),
+          onAdd: () => _addResult(result),
         ),
     ],
   );
@@ -595,7 +595,8 @@ class _AddPodcastPageState extends State<AddPodcastPage> with ActionTapGuard {
               if (_resultErrors[result.feedUrl] case final String error)
                 rowError(error),
             ],
-            onPressed: () => _selectResult(result),
+            onPressed: () =>
+                result.subscribed ? _addResult(result) : _openResult(result),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),

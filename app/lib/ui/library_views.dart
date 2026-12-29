@@ -73,10 +73,12 @@ class ListProblems extends StatelessWidget {
 
 Widget listHeading(String text) => Padding(
   padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-  child: Semantics(
-    header: true,
-    child: Text(text, style: detailStyle.copyWith(fontWeight: FontWeight.w700)),
-  ),
+  child: sectionHeading(text),
+);
+
+Widget sectionHeading(String text) => Semantics(
+  header: true,
+  child: Text(text, style: detailStyle.copyWith(fontWeight: FontWeight.w700)),
 );
 
 Widget rowError(String message) => Padding(

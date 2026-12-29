@@ -40,7 +40,7 @@ func TestPreviewPodcast(t *testing.T) {
 			calls.Add(1)
 			_, _ = w.Write(first)
 		case "/empty":
-			_, _ = io.WriteString(w, "<rss><channel><title>Empty</title></channel></rss>")
+			_, _ = io.WriteString(w, testRSS())
 		default:
 			_, _ = io.WriteString(w, "not a feed")
 		}

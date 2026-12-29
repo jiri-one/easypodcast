@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import '../core/api.dart';
+import '../core/models.dart';
 
 // A leaf call would block garbage collection while the network is slow.
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(

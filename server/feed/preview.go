@@ -28,19 +28,10 @@ func NewPreview[T any](d *Document, timestamp func(*time.Time) *T) Preview[T] {
 		order[i] = i
 		dates[i] = cmp.Or(e.PublishedAt, dates[i])
 	}
-	slices.SortStableFunc(order, func(i, j int) int {
-		a, b := dates[i], dates[j]
-		switch {
-		case a == b:
-			return 0
-		case a == nil:
-			return 1
-		case b == nil:
-			return -1
-		default:
-			return b.Compare(*a)
-		}
-	})
+	// Estimates leave a nil only when no episode has a date.
+	if !slices.Contains(dates, nil) {
+		slices.SortStableFunc(order, func(i, j int) int { return dates[j].Compare(*dates[i]) })
+	}
 	episodes := make([]PreviewEpisode[T], min(previewEpisodes, len(order)))
 	for i := range episodes {
 		e := d.Episodes[order[i]]

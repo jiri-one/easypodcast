@@ -280,9 +280,8 @@ gets 413.
   matches an Apple title after folding case and diacritics and collapsing whitespace. The answer
   has at most 25 results. The server never caches searches or logs the search text.
   Opening an unsubscribed result fetches its feed on the server or, without a server, on the
-  device. The preview counts all episodes and takes the newest five in episode list order.
-  Estimates only affect sorting. A missing date stays null. Neither side caches the preview
-  or logs the address. Adding a new podcast fetches its feed again.
+  device. Estimated dates only affect which episodes are newest. Neither side caches the
+  preview or logs the address.
 - Description: HTML turned into plain text, a link written as `text (url)` when the text differs
   from the URL, at most 20 000 characters.
 - Logs: plain text via `log/slog`. HTTP 500 logs include the method, route pattern, status and
@@ -472,8 +471,9 @@ Android ABIs.
 
 ### Interfaces in `app/lib/core/`
 
-- `models.dart`: `Podcast`, `Episode`, `EpisodeState`, `QueueState`, `EpisodeStatus`, with
-  `fromJson`/`toJson` matching the API. `Episode.guid` defaults to an empty string.
+- `models.dart`: `Podcast`, `Episode`, `PodcastPreview`, `EpisodeState`, `QueueState`,
+  `EpisodeStatus`, with `fromJson`/`toJson` matching the API. `Episode.guid` defaults to an
+  empty string.
 - `api.dart`: `ApiClient` defines the operations shared by `HttpApiClient` and `LocalApiClient`.
   Both throw `ApiException` (with the HTTP status) or `OfflineException`. Only `HttpApiClient`
   has `login`, `logout`, `changeFeed` and `importPodcast(bytes)`. The last returns the ordered

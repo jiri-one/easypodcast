@@ -85,6 +85,9 @@ String dateText(AppLocalizations strings, DateTime time) {
       : DateFormat.MMMd(strings.localeName).format(date);
 }
 
+String fullDateText(AppLocalizations strings, DateTime time) =>
+    DateFormat.yMMMd(strings.localeName).format(time.toLocal());
+
 String dayGroup(AppLocalizations strings, DateTime? time) {
   if (time == null) return strings.noDate;
   final now = DateTime.now();

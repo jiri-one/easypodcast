@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -850,8 +849,7 @@ class _BackupPageState extends State<BackupPage> {
         final bytes = await file.readAsBytes();
         final restored = await sync.restoreBackup(bytes, (time, count) async {
           if (!mounted) return false;
-          final date = DateFormat.yMMMd(strings.localeName)
-              .format(time.toLocal());
+          final date = fullDateText(strings, time);
           return confirmAction(
             context,
             title: strings.backupRestoreTitle,

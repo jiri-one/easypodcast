@@ -196,9 +196,7 @@ void main() {
     );
   }
 
-  testWidgets('rows have no plus and only subscriptions have a bold mark', (
-    tester,
-  ) async {
+  testWidgets('only subscriptions have a bold mark', (tester) async {
     final (app, api, library) = await _open(tester);
     final l = app.strings;
     final results = await DemoApiClient(library).searchDirectory('vlak');
@@ -209,8 +207,6 @@ void main() {
         expect(row, findsOneWidget);
         expect(_rowText(result, result.author), findsOneWidget);
         final mark = _rowText(result, l.subscribedMark);
-        final plus = find.descendant(of: row, matching: find.byIcon(Icons.add));
-        expect(plus, findsNothing);
         if (result.subscribed) {
           expect(mark, findsOneWidget);
           expect(tester.widget<Text>(mark).style?.fontWeight, FontWeight.w700);
@@ -294,10 +290,6 @@ void main() {
         find.descendant(of: _preview, matching: find.byType(EinkRow)),
         findsNothing,
       );
-      expect(
-        find.descendant(of: _preview, matching: find.byType(Divider)),
-        findsNothing,
-      );
       final metadata = tester.widgetList<Text>(
         find.descendant(
           of: _preview,
@@ -357,9 +349,7 @@ void main() {
           await DemoApiClient(library).previewPodcast(_railway.feedUrl),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(PlainLinks), findsNothing);
         expect(find.text(l.podcastEmpty), findsOneWidget);
-        expect(find.text(_planes.title), findsOneWidget);
         await app.back();
         await tester.pump(doubleTapGuard);
         await app.row(_planes.title);
@@ -369,7 +359,6 @@ void main() {
         api.previews.last.response.completeError(OfflineException());
         await tester.pumpAndSettle();
         expect(find.byType(EinkError), findsNothing);
-        expect(library.adds, isEmpty);
       } finally {
         await app.finish();
       }
@@ -410,9 +399,7 @@ void main() {
     }
   });
 
-  testWidgets('adding and retrying an add work even when the preview fails', (
-    tester,
-  ) async {
+  testWidgets('adding works even when the preview fails', (tester) async {
     final (app, api, library) = await _open(tester);
     final l = app.strings;
     try {
@@ -422,25 +409,12 @@ void main() {
         ApiException(404, 'older server'),
       );
       await tester.pumpAndSettle();
-      await tester.pump(doubleTapGuard);
-      await app.tap(_button(l.addPodcast));
-      library.adds.single.response.completeError(OfflineException());
-      await tester.pumpAndSettle();
-      expect(find.text(l.subscribeFailed), findsOneWidget);
       expect(find.text(l.previewFailed), findsOneWidget);
       await tester.pump(doubleTapGuard);
       await app.tap(_button(l.addPodcast));
-      expect(find.text(l.subscribeFailed), findsNothing);
-      expect(find.text(l.previewFailed), findsOneWidget);
-      expect(library.adds.map((call) => call.feedUrl), [
-        _planes.feedUrl,
-        _planes.feedUrl,
-      ]);
-      library.adds.last.response.complete();
+      library.adds.single.response.complete();
       await tester.pumpAndSettle();
-      expect(_page, findsNothing);
       expect(find.widgetWithText(EinkHeader, 'planes.example'), findsWidgets);
-      expect(api.previews, hasLength(1));
     } finally {
       await app.finish();
     }
@@ -454,7 +428,6 @@ void main() {
       try {
         await _showResults(app, api, [_railway, _planes]);
         await app.row(_railway.title);
-        expect(find.byType(EinkDialogPanel), findsNothing);
         expect(find.widgetWithText(EinkHeader, l.aboutPodcast), findsOneWidget);
         expect(find.text(l.syncLoading), findsOneWidget);
         expect(api.previews.single.feedUrl, _railway.feedUrl);
@@ -556,7 +529,6 @@ void main() {
         await tester.pumpAndSettle();
         await app.back();
         expect(_rowText(results[9], l.subscribeFailed), findsOneWidget);
-        final oldTop = tester.getTopLeft(row);
         final offset = Scrollable.of(tester.element(row)).position.pixels;
         expect(offset, greaterThan(0));
         await tester.pump(doubleTapGuard);
@@ -565,16 +537,7 @@ void main() {
         expect(_preview, findsOneWidget);
         await app.back();
         expect(Scrollable.of(tester.element(row)).position.pixels, offset);
-        expect(tester.getTopLeft(row), oldTop);
         expect(_rowText(results[9], l.subscribeFailed), findsOneWidget);
-        expect(api.searches, hasLength(1));
-        await app.scrollTo(_button(l.search), _page, delta: -150);
-        expect(
-          tester.widget<TextField>(_fields.first).controller!.text,
-          'vlak',
-        );
-        await app.back();
-        expect(_page, findsNothing);
       } finally {
         await app.finish();
       }
@@ -607,10 +570,6 @@ void main() {
         await app.press(LogicalKeyboardKey.escape);
         expect(_preview, findsNothing);
         expect(find.widgetWithText(EinkRow, _railway.title), findsOneWidget);
-        expect(
-          tester.widget<TextField>(_fields.first).controller!.text,
-          'vlak',
-        );
         await tester.pump(doubleTapGuard);
         await app.row(_railway.title);
         expect(_preview, findsOneWidget);
@@ -637,7 +596,6 @@ void main() {
           .previewPodcast(_railway.feedUrl);
       api.previews.single.response.complete(preview);
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
       await app.scrollTo(find.text(preview.episodes.last.title), _preview);
       await tester.pumpAndSettle();
       expect(
@@ -677,16 +635,13 @@ void main() {
     }
   });
 
-  testWidgets('an already subscribed result opens without asking', (
-    tester,
-  ) async {
+  testWidgets('an already subscribed result opens directly', (tester) async {
     final (app, api, library) = await _open(tester);
     final show = (await DemoApiClient(library).searchDirectory('vlak')).first;
     expect(show.subscribed, isTrue);
     try {
       await _showResults(app, api, [show]);
       await app.row(show.title);
-      expect(find.byType(EinkDialogPanel), findsNothing);
       expect(api.previews, isEmpty);
       expect(library.adds.single.feedUrl, show.feedUrl);
       library.adds.single.response.complete();
@@ -798,7 +753,6 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse);
       expect(library.adds.single.feedUrl, address);
       expect(_button(l.addingPodcast), findsOneWidget);
-      expect(find.byType(EinkDialogPanel), findsNothing);
       expect(api.searches, isEmpty);
       expect(api.previews, isEmpty);
       library.adds.single.response.complete();

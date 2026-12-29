@@ -321,7 +321,7 @@ API (náčrt, JSON):
 | `POST /api/state` | dávka stavů dílů, případně fronta |
 | `GET /api/episodes/{id}/state` | rychlý dotaz před spuštěním (pravidlo 4) |
 | `GET /api/podcasts` | odběry a stav feedů |
-| `GET /api/podcasts/preview?feed_url=…` | popis, web, počet dílů a pět nejnovějších dílů bez uložení podcastu |
+| `GET /api/podcasts/preview` | informace o podcastu z jeho feedu, nic neukládá |
 | `GET /api/podcasts/{id}/episodes` | díly podcastu, s `ETag` |
 | `GET /api/episodes/{id}` | díl s popisem, až když se otevře |
 | `GET /api/episodes/{id}/thumbnail` | malý náhled vlastního obrázku dílu pro seznam dílů podcastu |

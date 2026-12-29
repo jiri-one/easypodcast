@@ -124,16 +124,13 @@ func (l *library) dispatch(ctx context.Context, method string, r *request) (any,
 		case "thumbnail":
 			jpeg, err := l.client().Thumbnail(ctx, address.String())
 			return map[string][]byte{"jpeg": jpeg}, err
-		case "preview":
-			f, err := l.client().Fetch(ctx, address.String(), "", "", nil)
-			if err != nil {
-				return nil, err
-			}
-			return feed.NewPreview(f.Document, milliseconds), nil
 		default:
 			f, err := l.client().Fetch(ctx, address.String(), r.ETag, r.LastModified, r.BodyHash)
 			if err != nil {
 				return nil, err
+			}
+			if method == "preview" {
+				return feed.NewPreview(f.Document, milliseconds), nil
 			}
 			result := fetchResult(f)
 			if f.BodyHash != nil {

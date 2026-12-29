@@ -103,9 +103,8 @@ fails, the server returns Apple's list with 200. Both requests share an 8-second
 The directories receive only the search text and the server's User-Agent. The server neither
 caches nor logs searches. See `docs/architecture.md` for the API contract.
 
-`GET /api/podcasts/preview?feed_url=<address>` reads a feed and returns its description,
-website, episode count and five newest episodes. It stores nothing, leaves the address out
-of logs and returns 422 for an invalid address or unusable feed.
+`GET /api/podcasts/preview?feed_url=<address>` reads a found podcast's feed for the app's
+preview and stores nothing.
 
 ## Episode thumbnails
 

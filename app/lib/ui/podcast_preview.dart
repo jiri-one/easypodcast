@@ -1,11 +1,11 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
+import '../core/models.dart';
 import 'cover_image.dart';
 import 'eink_widgets.dart';
 import 'episode_text.dart';
-import 'library_views.dart' show CoverThumbnail;
+import 'library_views.dart' show CoverThumbnail, sectionHeading;
 import 'plain_links.dart';
 import 'theme.dart';
 
@@ -101,13 +101,7 @@ class _PodcastPreviewPageState extends State<PodcastPreviewPage> {
           if (preview.episodes.isEmpty)
             Text(strings.podcastEmpty, style: detailStyle)
           else
-            Semantics(
-              header: true,
-              child: Text(
-                strings.latestEpisodes(preview.episodeCount),
-                style: detailStyle.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
+            sectionHeading(strings.latestEpisodes(preview.episodeCount)),
           for (final episode in preview.episodes) _episode(context, episode),
         ],
       ],
@@ -117,8 +111,7 @@ class _PodcastPreviewPageState extends State<PodcastPreviewPage> {
   Widget _episode(BuildContext context, PreviewEpisode episode) {
     final strings = context.strings;
     final meta = [
-      if (episode.publishedAt case final date?)
-        DateFormat.yMMMd(strings.localeName).format(date.toLocal()),
+      if (episode.publishedAt case final date?) fullDateText(strings, date),
       if (episode.durationS case final seconds?)
         minuteLength(strings, Duration(seconds: seconds)),
     ];
