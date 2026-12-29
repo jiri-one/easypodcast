@@ -350,8 +350,9 @@ session first tries to send pending changes and pull once, with a combined ten-s
 The app invalidates outstanding requests and revokes the token on a best-effort basis. It computes
 search terms and, for lists with undated episodes, estimated dates before converting every podcast
 and episode in one transaction. Saved lists start at local version 0 without a server ETag, so the
-first pull reuses them until a feed changes. IDs, playback, downloads, the queue and pending changes survive. Listening
-records and queue entries without a known episode are dropped.
+first pull reuses them until a feed changes. IDs, playback, downloads, the queue and pending
+changes survive. Queue edits and bulk dismissals waiting for the server still apply to the saved
+episodes. Listening records and queue entries without a known episode are dropped.
 
 The saved list keeps undated items in place until the first refresh. Feeds start due, without
 validators or failures. Missing GUIDs fall back to enclosure matching and, for an address the feed
@@ -365,14 +366,16 @@ Sign-in from the Server page defaults to moving the library. Turning that off re
 and replaces the library with the server copy. In both cases the local client remains active and
 the new token stays in memory until the app has fetched the server's podcasts and episode lists.
 
-Automatic refresh pauses during a move or restore, including backup validation and confirmation.
-The app checks for due feeds again when the operation ends, even on failure or cancellation.
-During a move it imports each locally listed podcast in requests
-under 900 KiB, current episodes before archived ones and each group in ascending ID order. It
-keeps the returned ID mapping and rechecks for additions or changes before fetching the server
-copy. It reads up to four episode lists at a time and waits for active requests to end on
-cancellation. An unsubscribed show may stay hidden on the server until its first state push. The app gets
-its list via an imported episode and keeps its local title and other details until that pull.
+The app starts no automatic refresh during a move or restore, including backup validation and
+confirmation. If the device library is active afterwards, the app checks for due feeds at once,
+even on failure or cancellation.
+
+During a move the app imports each locally listed podcast in requests under 900 KiB, current
+episodes before archived ones and each group in ascending ID order. It keeps the returned ID
+mapping and rechecks for additions or changes before fetching the server copy. It reads up to
+four episode lists at a time and waits for active requests to end on cancellation. An unsubscribed
+show may stay hidden on the server until its first state push. The app gets its list via an
+imported episode and keeps its local title and other details until that pull.
 
 The app stops playback and verifies the mapping and catalogue again inside the replacement
 transaction. It allows up to three passes if the catalogue changed or an ID is missing. The
