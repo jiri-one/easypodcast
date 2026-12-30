@@ -227,22 +227,25 @@ class EpisodeList extends StatelessWidget {
               queued: queued.contains(episode.id),
               images: images,
             );
-            final newDay =
-                kind == EpisodeListKind.newEpisodes &&
-                (index == 0 ||
-                    !DateUtils.isSameDay(
-                      episode.publishedAt?.toLocal(),
-                      episodes[index - 1].publishedAt?.toLocal(),
-                    ));
-            final heading = index == descriptionMatchesFrom
-                ? strings.foundInDescription
-                : newDay
-                ? dayGroup(strings, episode.publishedAt)
-                : null;
-            if (heading != null) {
+            final published = episode.publishedAt?.toLocal();
+            final above = _dateAbove(index);
+            final dateHeading = switch (kind) {
+              EpisodeListKind.newEpisodes
+                  when index == 0 || !DateUtils.isSameDay(published, above) =>
+                dayGroup(strings, published),
+              EpisodeListKind.podcast || EpisodeListKind.search
+                  when published != null && published.year != above.year =>
+                '${published.year}',
+              _ => null,
+            };
+            final headings = [
+              if (index == descriptionMatchesFrom) strings.foundInDescription,
+              ?dateHeading,
+            ];
+            if (headings.isNotEmpty) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [listHeading(heading), row],
+                children: [...headings.map(listHeading), row],
               );
             }
             return row;
@@ -259,6 +262,16 @@ class EpisodeList extends StatelessWidget {
     return refresh == null
         ? list
         : _PullToRefresh(onRefresh: refresh, child: list);
+  }
+
+  DateTime _dateAbove(int index) {
+    while (index > 0 && index != descriptionMatchesFrom) {
+      if (episodes[--index].publishedAt case final published?) {
+        return published.toLocal();
+      }
+    }
+    // A date with no year above it means this year.
+    return DateTime.now();
   }
 
   Widget _episodeRow(

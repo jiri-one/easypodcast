@@ -113,6 +113,90 @@ void main() {
     }
   });
 
+  testWidgets('other years head their episodes in a podcast and in search', (
+    tester,
+  ) async {
+    final year = DateTime.now().year;
+    final app = await UiHarness.open(
+      tester,
+      size: const Size(400, 1600),
+      library: DemoLibrary.withContent((
+        podcasts: const {
+          1: Podcast(
+            id: 1,
+            feedUrl: 'https://podcast.example/feed.xml',
+            title: 'Noční vlak',
+            description: 'Každý díl končí v jiné stanici.',
+          ),
+        },
+        episodes: {
+          for (final (id, title, date) in [
+            (1, 'Díl 1', DateTime(year)),
+            (2, 'Bonus 2', DateTime(year - 1, 12, 31, 23, 59)),
+            (3, 'Bonus 3', null),
+            (4, 'Bonus 4', DateTime(year - 1, 6)),
+            (5, 'Díl 5', DateTime(year - 1)),
+          ])
+            id: Episode(
+              id: id,
+              podcastId: 1,
+              title: title,
+              enclosureUrl: 'https://podcast.example/$id.mp3',
+              publishedAt: date?.toUtc(),
+            ),
+        },
+        states: {},
+        queue: QueueState(episodeIds: const [], updatedAt: DateTime.now()),
+      )),
+    );
+    final found = app.strings.foundInDescription;
+    final lastYear = '${year - 1}';
+    void expectLines(List<String> lines) => expect([
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byType(EpisodeList),
+          matching: find.byType(Text),
+        ),
+      ))
+        if (text.data case final line?
+            when line == found || line.contains(RegExp(r'\d$')))
+          line,
+    ], lines);
+    Future<void> search(String query) async {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    final results = ['Díl 1', lastYear, 'Díl 5', found, lastYear, 'Bonus 2'];
+    try {
+      await app.section(LibrarySection.podcasts);
+      await app.row('Noční vlak');
+      expectLines([
+        'Díl 1',
+        lastYear,
+        'Bonus 2',
+        'Bonus 3',
+        'Bonus 4',
+        'Díl 5',
+      ]);
+
+      await app.row(app.strings.searchThisPodcast);
+      await search('bonus');
+      expectLines([lastYear, 'Bonus 2', 'Bonus 3', 'Bonus 4']);
+      await search('díl');
+      expectLines([...results, 'Bonus 3', 'Bonus 4']);
+
+      await app.back();
+      await app.back();
+      await app.section(LibrarySection.search);
+      await search('díl');
+      expectLines([...results, 'Bonus 4', 'Bonus 3']);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('a decorative clock precedes only the remaining time', (
     tester,
   ) async {

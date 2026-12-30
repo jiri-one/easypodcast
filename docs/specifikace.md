@@ -80,7 +80,8 @@ Oddíly 4.1 až 4.4 popisují používání se serverem. Co se bez něj liší, 
   rozposlouchaný se zbývajícím časem, přehraný, vyřazený, stažený. Díl, který není přehraný ani
   vyřazený a má pozici pod 10 s, je „nový“, jen když vyšel v posledních 30 dnech, stejně
   jako v Nových dílech. Starší díly a díly bez data jsou „nepřehrané“. Popis dílu je prostý text
-  s klikacími odkazy. Detail dílu z minulých let ukazuje datum i s rokem.
+  s klikacími odkazy. Detail dílu z minulých let ukazuje datum i s rokem. V detailu podcastu
+  i ve výsledcích hledání mají díly z minulých let nad sebou nadpis s rokem.
 - Hledat jde v jednom podcastu nebo přes nabídku „Hledat“ ve všech odběrech. Hledání ve všech
   odběrech ukáže podcasty podle názvu a až 100 dílů s hledanými slovy v názvu, od nejnovějšího.
   Názvy fungují i bez připojení. Až 100 dílů nalezených v popisu doplní server pod nadpis
