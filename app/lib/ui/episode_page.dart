@@ -104,7 +104,11 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
     final length = episodeDuration(episode, state);
     final meta = [
       if (episode.publishedAt case final DateTime time)
-        strings.published(dateText(strings, time)),
+        strings.published(
+          time.toLocal().year == DateTime.now().year
+              ? dateText(strings, time)
+              : fullDateText(strings, time),
+        ),
       if (length != null) minuteLength(strings, length),
     ];
     final subtitle = episodeStatusText(

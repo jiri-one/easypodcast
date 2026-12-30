@@ -867,6 +867,48 @@ void main() {
     },
   );
 
+  testWidgets('an episode page shows the year only for other years', (
+    tester,
+  ) async {
+    final year = DateTime.now().year;
+    final app = await UiHarness.open(
+      tester,
+      size: palmaSize,
+      textScale: palmaTextScale,
+      library: DemoLibrary.withContent((
+        podcasts: const {
+          1: Podcast(id: 1, feedUrl: 'https://1.example', title: 'Noční vlak'),
+        },
+        episodes: {
+          for (final (id, date) in [
+            (1, DateTime(year)),
+            (2, DateTime(year - 1, 12, 31, 23, 59)),
+          ])
+            id: Episode(
+              id: id,
+              podcastId: 1,
+              title: 'Díl $id',
+              enclosureUrl: 'https://1.example/$id.mp3',
+              publishedAt: date.toUtc(),
+            ),
+        },
+        states: {},
+        queue: QueueState(episodeIds: const [], updatedAt: DateTime.now()),
+      )),
+    );
+    try {
+      await app.section(LibrarySection.podcasts);
+      await app.row('Noční vlak');
+      for (final (id, date) in [(1, '1. 1.'), (2, '31. 12. ${year - 1}')]) {
+        await app.openEpisode(id);
+        expect(find.text(app.strings.published(date)), findsOneWidget);
+        await app.back();
+      }
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets(
     'Back restores the podcast scroll position and long headings wrap',
     (tester) async {
