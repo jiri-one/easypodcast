@@ -928,9 +928,14 @@ class EpisodePlayer extends PlayerController with WidgetsBindingObserver {
   @override
   Future<AppExitResponse> didRequestAppExit() async {
     _exiting = true;
-    await pause().whenComplete(
-      () => _sync.sendPending(timeout: const Duration(seconds: 2)),
-    );
+    await pause().whenComplete(() async {
+      // An edit first waits for the server's queue, two seconds at most.
+      await _library.whenQueueSaved().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+      await _sync.sendPending(timeout: const Duration(seconds: 2));
+    });
     return AppExitResponse.exit;
   }
 

@@ -52,6 +52,8 @@ abstract class Library extends ChangeNotifier {
 
   bool get queueSaving => false;
 
+  Future<void> whenQueueSaved() async {}
+
   int? get queueHeadId => queue.firstOrNull?.id;
 
   Future<Episode?> resolveQueueEpisode(int episodeId) async =>

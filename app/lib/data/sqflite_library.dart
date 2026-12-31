@@ -467,6 +467,9 @@ class SqfliteLibrary extends Library {
   bool get queueSaving => _queueEdits.isNotEmpty;
 
   @override
+  Future<void> whenQueueSaved() => _queueCommands;
+
+  @override
   List<Episode> get projectedQueue {
     if (!queueSaving) return queue;
     final ids = _editableQueueIds();

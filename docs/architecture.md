@@ -151,6 +151,7 @@ Derived values, the same everywhere:
     before the next queue item starts.
 11. The queue is written only by manual edits (add, remove, move). Before such an edit the client
     refreshes the queue from the server when it can (2 s limit), so it edits the current list.
+    The Linux app waits for such an edit before it closes.
     Played and dismissed episodes drop out of the stored list at the next manual edit. Enqueueing
     a played or dismissed episode first clears its status and position.
 12. A state or a queue entry for an episode the client does not have yet is kept, never dropped;

@@ -1418,6 +1418,18 @@ void main() {
     expect(sync.fullSyncs, 0);
   });
 
+  testWidgets('a stuck queue edit does not keep the Linux app open', (
+    tester,
+  ) async {
+    openPlayer(android: false);
+    library.savingQueue = Completer<void>().future;
+    var closed = false;
+    unawaited(player.didRequestAppExit().whenComplete(() => closed = true));
+    await tester.pump(const Duration(seconds: 3));
+    expect(closed, isTrue);
+    expect(calls.last, 'send:2000');
+  });
+
   testWidgets('Linux keeps MPRIS after stop and publishes the playback rate', (
     tester,
   ) async {
@@ -1498,6 +1510,24 @@ void main() {
         expect(local.api.podcastsCalls, podcastsCalls);
       },
     );
+
+    test('closing saves and sends a queue edit just made', () async {
+      await remote.library.enqueue(ids.last);
+      await remote.sync.whenIdle();
+      final reading = Completer<void>();
+      final reply = Completer<void>();
+      local.api.beforeStateReply = () {
+        reading.complete();
+        return reply.future;
+      };
+      unawaited(local.library.enqueue(ids.first));
+      await reading.future;
+      final closing = activePlayer.didRequestAppExit();
+      await pumpEventQueue();
+      reply.complete();
+      expect(await closing, AppExitResponse.exit);
+      expect(server.queue?.episodeIds, [ids.last, ids.first]);
+    });
 
     test('closing bounds a stuck pause send and skips an empty send', () async {
       await activePlayer.play(ids.first);
@@ -2020,6 +2050,11 @@ class _Library extends Library {
       change(id, position: position);
     }
   }
+
+  Future<void> savingQueue = Future.value();
+
+  @override
+  Future<void> whenQueueSaved() => savingQueue;
 
   @override
   void requestPendingSend() => pendingSendRequests++;
