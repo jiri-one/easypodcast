@@ -26,6 +26,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class PlayerTest {
@@ -292,6 +293,23 @@ class PlayerTest {
         until { Store.playing == 2L }
         assertFalse(Store.file(1).exists())
         assertEquals("2", player.currentMediaItem?.mediaId)
+    }
+
+    @Test fun aLongCallUsesTheServerBeforeResuming() {
+        tap(1)
+        until { Store.playing == 1L && player.duration > 0 }
+        val audio = shadowOf(Store.context.getSystemService(AudioManager::class.java))
+        val focus = ReflectionHelpers.callInstanceMethod<AudioManager.OnAudioFocusChangeListener>(
+            audio.lastAudioFocusRequest.audioFocusRequest, "getOnAudioFocusChangeListener",
+        )
+        focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        until { Store.playing == null }
+        main.idleFor(Duration.ofSeconds(31))
+        states[1] = episode(1, positionMs = 23_000, minute = 100).state
+        focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        until { Store.playing == 1L }
+        assertEquals(2, checks.size)
+        assertTrue(player.currentPosition in 23_000..23_999)
     }
 
     @Test fun directPlayContinuesWithNothingLoaded() {
