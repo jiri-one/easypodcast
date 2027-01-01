@@ -16,7 +16,7 @@
     <string name="volume">volume %d%%</string>
     <string name="continue_listening">Continue</string>
     <string name="empty">Nothing here yet</string>
-    <string name="sign_in">Sign in the watch on your phone: Settings → Server</string>
+    <string name="sign_in">Sign in the watch on your phone: Settings →\u00A0Server</string>
     <string name="queue_empty">Nothing is in progress or in the queue</string>
     <string name="downloading">Downloading… %d%%</string>
     <string name="waiting_charger">Episodes download on the charger and Wi-Fi</string>

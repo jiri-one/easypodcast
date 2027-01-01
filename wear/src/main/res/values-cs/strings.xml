@@ -10,7 +10,7 @@
     <string name="volume">hlasitost %d %%</string>
     <string name="continue_listening">Pokračovat</string>
     <string name="empty">Zatím tu nic není</string>
-    <string name="sign_in">Přihlas hodinky v\u00A0telefonu: Nastavení → Server</string>
+    <string name="sign_in">Přihlas hodinky v\u00A0telefonu: Nastavení →\u00A0Server</string>
     <string name="queue_empty">Nic není rozposlouchané ani ve frontě</string>
     <string name="downloading">Stahuji… %d %%</string>
     <string name="waiting_charger">Díly se stáhnou na\u00A0nabíječce a\u00A0Wi-Fi</string>
