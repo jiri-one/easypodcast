@@ -103,26 +103,29 @@ object Downloads {
         }
     }
 
-    fun cleanup(lowSpace: Boolean = false) {
-        Store.update { library ->
-            val wanted = library.wanted
-            val deleteOld = lowSpace || library.missing.isEmpty()
-            val keep = mutableSetOf<String>()
-            val episodes = library.episodes.map { episode ->
-                val id = episode.id
-                if (id == Store.loaded || (!episode.finished && (id in wanted || !deleteOld))) {
-                    if (episode.bytes != null) keep.add("$id")
-                    else if (id in wanted) {
-                        keep.add("$id.part")
-                        keep.add("$id.validator")
-                    }
-                    episode
-                } else episode.copy(bytes = null)
+    fun cleanup(lowSpace: Boolean = false) = Store.update { cleaned(it, lowSpace) }
+
+    fun cleaned(library: Library, lowSpace: Boolean = false): Library {
+        val wanted = library.wanted
+        val deleteOld = lowSpace || library.missing.isEmpty()
+        val keep = mutableSetOf<String>()
+        val episodes = library.episodes.mapNotNull { episode ->
+            val id = episode.id
+            val loaded = id == Store.loaded
+            val save = loaded || (!episode.finished && (id in wanted || !deleteOld))
+            if (save && episode.bytes != null) {
+                keep.add("$id")
+                return@mapNotNull episode
             }
-            Store.directory.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
-            val finished = episodes.filter { it.finished }.map { it.id }.toSet()
-            library.copy(episodes = episodes, queue = library.queue - finished)
+            if (id in wanted) {
+                keep.add("$id.part")
+                keep.add("$id.validator")
+            }
+            if (loaded || episode.unsent || id in wanted) episode.copy(bytes = null) else null
         }
+        Store.directory.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
+        val finished = library.episodes.filter { it.finished }.map { it.id }.toSet()
+        return library.copy(episodes = episodes, queue = library.queue - finished)
     }
 
     private fun reserve(bytes: Long) {

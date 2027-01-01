@@ -1,5 +1,7 @@
 package one.jiri.easypodcast
 
+import androidx.work.NetworkType
+import androidx.work.WorkManager
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
@@ -91,7 +93,7 @@ class SyncTest {
 
     @Test fun repairsFutureDropsUnknownAndConfirmsOnlyTheStateSent() = runBlocking {
         val batch = (1L..4L).map { episode(it, positionMs = 4_000, minute = 100).copy(unsent = true) }
-        server.install(*batch.toTypedArray())
+        server.install(*batch.toTypedArray(), queue = listOf(2, 3, 4))
         val changed = episode(3, positionMs = 8_000, minute = 101).copy(unsent = true)
         val before = now()
         server.answer = {
@@ -180,5 +182,52 @@ class SyncTest {
         assertEquals("played", ended.state.status)
         assertEquals(0L, ended.state.positionMs)
         assertEquals(ended, ended.record(10_000, null))
+    }
+
+    @Test fun finishingDuringAPullMakesRoomForAnotherQueueEntry() = runBlocking {
+        server.install(episode(1))
+        server.answer = {
+            when (requestURI.path) {
+                "/api/state" -> snapshot(listOf(1, 2, 3, 4))
+                "/api/episodes/2" -> {
+                    Store.update { it.change(1) { first -> first.record(0, 60_000, ended = true) } }
+                    reply(server.details(2))
+                }
+                "/api/podcasts" -> reply("""[{"id":9,"title":"Test"}]""")
+                else -> reply(server.details(requestURI.path.substringAfterLast('/').toLong()))
+            }
+        }
+        assertTrue(Sync.sync())
+        assertEquals(listOf(2L, 3L, 4L), library.missing)
+        assertEquals("Test 4", saved(4).title)
+        assertTrue(saved(1).unsent)
+        assertNull(saved(1).bytes)
+        assertEquals(1, server.calls.count { it == "GET /api/podcasts" })
+    }
+
+    @Test fun aPositionIgnoredDuringPlaybackIsFetchedAgainAfterPausing() = runBlocking {
+        server.install(episode(1))
+        server.answer = {
+            if (requestHeaders.getFirst("If-None-Match") == "\"2\"") reply("", 304)
+            else snapshot(listOf(1), episode(1, minute = 5, positionMs = 45_000).state)
+        }
+        Store.playing = 1
+        assertTrue(Sync.sync())
+        assertEquals(0L, saved(1).state.positionMs)
+        Store.playing = null
+        assertTrue(Sync.sync())
+        assertEquals(45_000L, saved(1).state.positionMs)
+    }
+
+    @Test fun failedSendsLeaveOneNetworkJobAndKeepTheOriginalChange() = runBlocking {
+        val local = episode(1, positionMs = 10_000).copy(unsent = true)
+        server.install(local)
+        server.answer = { reply("", 503) }
+        assertFalse(Sync.send())
+        assertFalse(Sync.send())
+        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWork("send").get().single()
+        assertEquals(NetworkType.CONNECTED, work.constraints.requiredNetworkType)
+        assertNull(work.periodicityInfo)
+        assertEquals(local, saved(1))
     }
 }

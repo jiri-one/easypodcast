@@ -1,20 +1,25 @@
 package one.jiri.easypodcast
 
+import android.net.ConnectivityManager
 import com.sun.net.httpserver.HttpExchange
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowStatFs
 
 @RunWith(RobolectricTestRunner::class)
@@ -189,5 +194,81 @@ class DownloadsTest {
         server.answer = { snapshot(listOf(1)) }
         assertEquals(Waiting.CHARGER, Downloads.run())
         assertEquals(listOf("GET /api/state"), server.calls)
+    }
+
+    @Test fun releasesTheNetworkRequestWhenWifiIsUnavailable() = runBlocking {
+        server.answer = { snapshot(listOf(1)) }
+        val connectivity = shadowOf(Store.context.getSystemService(ConnectivityManager::class.java))
+        val before = connectivity.networkCallbacks.toSet()
+        val job = async { Downloads.run() }
+        withTimeout(2_000) {
+            while (connectivity.networkCallbacks == before) delay(10)
+            (connectivity.networkCallbacks - before).single().onUnavailable()
+            assertEquals(Waiting.WIFI, job.await())
+            assertEquals(before, connectivity.networkCallbacks)
+        }
+    }
+
+    @Test fun reportsProgressAndChecksSpaceAgainWhileWriting() = runBlocking {
+        val release = CountDownLatch(1)
+        audio {
+            sendResponseHeaders(200, 8)
+            responseBody.write("half".toByteArray())
+            responseBody.flush()
+            release.await(3, TimeUnit.SECONDS)
+            responseBody.write("more".toByteArray())
+        }
+        val job = async(Dispatchers.IO) { runCatching { Downloads.download(api, 1) }.exceptionOrNull() }
+        withTimeout(2_000) {
+            while (Downloads.progress.value != 50) delay(10)
+        }
+        space(256)
+        release.countDown()
+        assertTrue(job.await() is Downloads.NoSpace)
+        assertNull(Downloads.progress.value)
+        assertFalse(file.exists())
+    }
+
+    @Test fun restartsWhenAPartialResponseHasADifferentTag() = runBlocking {
+        interrupt()
+        audio {
+            responseHeaders.set("ETag", "\"v2\"")
+            if ("Range" in requestHeaders) {
+                responseHeaders.set("Content-Range", "bytes 4-7/8")
+                reply("more", 206)
+            } else reply("changed")
+        }
+        Downloads.download(api, 1)
+        assertEquals("changed", file.readText())
+    }
+
+    @Test fun refusesAMisalignedRange() = runBlocking {
+        interrupt()
+        audio {
+            responseHeaders.set("Content-Range", "bytes 5-7/8")
+            reply("fgh", 206)
+        }
+        assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
+        assertFalse(file.exists())
+        assertEquals("abcd", part.readText())
+    }
+
+    @Test fun usesLastModifiedWhenTheTagIsWeak() = runBlocking {
+        val date = "Fri, 01 Jan 2027 01:00:00 GMT"
+        audio {
+            responseHeaders.set("Last-Modified", date)
+            responseHeaders.set("ETag", "W/\"weak\"")
+            if (requestHeaders.getFirst("If-Range") == date) {
+                responseHeaders.set("Content-Range", "bytes 4-7/8")
+                reply("more", 206)
+            } else {
+                sendResponseHeaders(200, 8)
+                responseBody.write("half".toByteArray())
+                responseBody.flush()
+            }
+        }
+        assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
+        Downloads.download(api, 1)
+        assertEquals("halfmore", file.readText())
     }
 }

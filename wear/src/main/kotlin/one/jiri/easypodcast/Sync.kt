@@ -38,8 +38,7 @@ object Sync {
                 try {
                     val pending = library.episodes.mapNotNull { it.pending }
                     if (pending.isNotEmpty()) push(api, pending)
-                    if (pull || attempt > 0) fetch(api)
-                    Downloads.cleanup()
+                    if (pull || attempt > 0) fetch(api) else Downloads.cleanup()
                     return true
                 } catch (e: ServerChanged) {
                     Store.update {
@@ -100,33 +99,37 @@ object Sync {
         val (snapshot, etag) = api.state(if (unknown) null else before.etag) ?: return
         val remote = snapshot.episodes.associateBy { it.episodeId }
         val queue = snapshot.queue?.episodeIds.orEmpty()
-        val known = before.episodes.associateBy { it.id }
-        val states = remote.toMutableMap()
-        for (episode in before.episodes) {
-            states[episode.id] = if (episode.id == Store.playing) episode.state else episode.merge(remote[episode.id]).state
-        }
-        val details = (wanted(states.values, queue) - known.keys).map { api.episode(it) }
         val names = before.episodes.associate { it.podcastId to it.podcast }.toMutableMap()
-        if (details.any { it.podcastId !in names }) {
-            for (podcast in api.podcasts()) names[podcast.id] = podcast.title
-        }
-        val added = details.map {
-            val state = remote[it.id] ?: EpisodeState(it.id, 0, "", null, Instant.DISTANT_PAST)
-            Episode(it.id, it.title, names.getValue(it.podcastId), it.enclosureUrl, it.durationS?.times(1000),
-                state, podcastId = it.podcastId)
-        }
-        Store.update { current ->
-            check(current.session == api.session)
-            val episodes = current.episodes.map {
-                if (it.id == Store.playing) it else it.merge(remote[it.id])
-            } + added
-            val finished = remote.values.filter { it.status.isNotEmpty() }.map { it.episodeId }.toMutableSet()
-            for (episode in episodes) {
-                if (episode.finished) finished.add(episode.id) else finished.remove(episode.id)
+        val added = mutableListOf<Episode>()
+        while (true) {
+            var needed = emptyList<Long>()
+            Store.update { current ->
+                check(current.session == api.session)
+                val playing = Store.playing
+                val episodes = current.episodes.map {
+                    if (it.id == playing) it else it.merge(remote[it.id])
+                } + added
+                val states = remote + episodes.associate { it.id to it.state }
+                needed = wanted(states.values, queue) - episodes.map { it.id }.toSet()
+                // Playback may have made room for another queue entry during the previous request.
+                if (needed.isNotEmpty()) return@update current
+                val visible = queue.filter { states[it]?.status.isNullOrEmpty() }
+                val skipped = playing != null && remote[playing] != states[playing] && playing in remote
+                val next = current.copy(episodes = episodes, queue = visible, etag = if (skipped) current.etag else etag)
+                Downloads.cleaned(next)
             }
-            val merged = current.copy(episodes = episodes, queue = queue - finished, etag = etag)
-            val keep = merged.wanted
-            merged.copy(episodes = episodes.filter { it.id in keep || it.bytes != null || it.unsent || it.id == Store.loaded })
+            if (needed.isEmpty()) return
+            val details = needed.map { api.episode(it) }
+            if (details.any { it.podcastId !in names }) {
+                for (podcast in api.podcasts()) names[podcast.id] = podcast.title
+            }
+            for (item in details) {
+                val state = remote[item.id] ?: EpisodeState(item.id, 0, "", null, Instant.DISTANT_PAST)
+                added += Episode(
+                    item.id, item.title, names.getValue(item.podcastId), item.enclosureUrl,
+                    item.durationS?.times(1000), state, podcastId = item.podcastId,
+                )
+            }
         }
     }
 
@@ -136,10 +139,10 @@ object Sync {
         try {
             val remote = withTimeoutOrNull(2_000) { Api(session).position(id) } ?: return
             Store.update { library ->
-                if (library.session != session || Store.playing == id) library
-                else library.change(id) { it.merge(remote) }
+                if (library.session != session || Store.playing == id) return@update library
+                val merged = library.change(id) { it.merge(remote) }
+                if (remote.status.isNotEmpty()) Downloads.cleaned(merged) else merged
             }
-            if (remote.status.isNotEmpty()) Downloads.cleanup()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
