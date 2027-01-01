@@ -13,7 +13,8 @@ vyřazení podle stavu dílu a fronty, scénář 11 a rozhodnuté otázky O1 až
 Úpravy z 29. 12.: aplikace umí běžet i bez serveru, přejít na server a zpátky bez ztráty knihovny
 a uložit ji do souboru (oddíl 4.5).
 
-Úpravy z 1. 1. 2027: malá aplikace pro hodinky na poslech bez telefonu (oddíl 4.6).
+Úpravy z 1. 1. 2027: malá aplikace pro hodinky na poslech bez telefonu a výběr dílů pro ně v telefonu
+nebo na počítači (oddíl 4.6).
 
 ## 1. Cíl
 
@@ -151,7 +152,7 @@ Oddíly 4.1 až 4.4 popisují používání se serverem. Co se bez něj liší, 
 
 - Stejná aplikace pro Linux: přehrávání, rozposlouchané, fronta, podcasty s díly, označení
   přehraných a vyřazení. Stahování pro poslech bez sítě tu není potřeba, takže odpadá
-  i obrazovka Stažené.
+  i obrazovka Stažené. Vybrat díl do hodinek (oddíl 4.6) jde i tady.
 - Písmo a velikost podle GTK, mediální klávesy přes MPRIS.
 - Okno široké aspoň 42 em (u písma Liberation Sans 18 asi 1150 px) má nahoře lištu se seznamy
   Rozposlouchané, Fronta, Nové díly a Podcasty, časem načtení feedů, obnovením všech podcastů,
@@ -230,15 +231,23 @@ u serveru další zařízení a telefon jim přehrávání nezprostředkuje.
 
 - **Přihlášení**: v telefonu Nastavení → Server → „Přihlásit hodinky“. Telefon si pro ně vyžádá vlastní
   token a předá jim ho. Na hodinkách se nic nepíše.
+- **Výběr odjinud**: na počítači i v telefonu má díl akci „Stáhnout do hodinek“. Hodinky si ho stáhnou
+  samy přes Wi-Fi a nic se na nich nedělá: na nabíječce do 15 minut, na ruce do půl hodiny, pokud je
+  telefon na Wi-Fi, a po výběru v telefonu, který je u nich, hned. U dílu je vidět „čeká na hodinky“,
+  potom „v hodinkách“, a všechny takové díly ukazuje v nabídce seznam „Hodinky“. Vybraných dílů může
+  být víc, jsou navíc ke třem z dalšího bodu a hrají před nimi, v pořadí výběru. Výběr končí, když se
+  díl doposlouchá nebo vyřadí, nebo akcí „Odebrat z hodinek“. Díl, který si hodinky stáhly samy, v nich
+  podrží akce „Nechat v hodinkách“.
 - **Stahování**: na nabíječce si hodinky přes Wi-Fi samy stáhnou tři díly: naposledy rozposlouchaný
   a další podle fronty. Přehrané a vyřazené díly smažou hned, ostatní přebytečné až po stažení těch
   nových, aby bylo pořád co poslouchat. Aspoň 256 MB nechají volných.
-- **Seznam**: nejvýš tři stažené díly se zbývajícím časem a velikostí. Když něco chybí, je tam napsané,
+- **Seznam**: stažené díly se zbývajícím časem a velikostí, vybrané a k nim nejvýš tři další. První je
+  ten, který na hodinkách hrál naposledy, a po novém výběru vybraný. Když něco chybí, je tam napsané,
   na co se čeká.
 - **Přehrávač**: název, pauza, −15 a +30 s, zbývající čas a průběh po obvodu displeje. Posouvat se po
-  obvodu nedá, aby pozici nezměnil náhodný dotyk. Po dohrání pokračuje další díl z fronty, který
-  v hodinkách je.
-- **Dlaždice Pokračovat** pustí první díl ze seznamu.
+  obvodu nedá, aby pozici nezměnil náhodný dotyk. Po dohrání pokračuje další vybraný díl, potom díl
+  z fronty, který v hodinkách je.
+- **Dlaždice Pokračovat** i tlačítko na sluchátkách pustí první díl ze seznamu.
 - **Zvuk** jde jen do sluchátek nebo reproduktoru připojeného k hodinkám. Bez nich se otevře systémový
   výběr výstupu.
 - **Pozice** se řídí oddílem 6. Bez sítě si je hodinky pamatují a pošlou později, i když je aplikace
@@ -314,7 +323,7 @@ používá server; bez něj není co synchronizovat.
    skryje a z uložené fronty zmizí při příští ruční úpravě. Přidání přehraného nebo vyřazeného dílu
    do fronty zruší jeho stav přehraný nebo vyřazený a vynuluje pozici.
 9. **Odběry** se mění jen online, přímo na serveru. Přidání podcastu totiž vyžaduje stažení
-   feedu.
+   feedu. Stejně se vybírají díly do hodinek, ty bez serveru nefungují.
 
 ## 7. Server
 
@@ -338,7 +347,8 @@ Datový model (náčrt):
 | `episodes` | podcast, GUID, adresa souboru, název, datum, délka z feedu, popis, zmizel z feedu |
 | `episode_state` | díl, pozice, stav (žádný, přehráno, vyřazeno), délka z přehrávače, čas změny ze zařízení |
 | `queue` | díly v pořadí, čas změny ze zařízení |
-| `devices` | název, otisk tokenu, poslední spojení |
+| `watch_picks` | díly vybrané do hodinek v pořadí výběru |
+| `devices` | název, otisk tokenu, poslední spojení, u hodinek díly, které v nich jsou |
 
 API (náčrt, JSON):
 
@@ -347,9 +357,11 @@ API (náčrt, JSON):
 | `POST /api/login` | jméno, heslo a název zařízení → token zařízení |
 | `POST /api/logout` | zrušit token tohoto zařízení |
 | `POST /api/devices` | token pro další zařízení téhož posluchače, třeba pro hodinky |
-| `GET /api/state` | stav všech dílů a fronta |
+| `GET /api/state` | stav všech dílů, fronta a díly pro hodinky |
 | `POST /api/state` | dávka stavů dílů, případně fronta |
 | `GET /api/episodes/{id}/state` | rychlý dotaz před spuštěním (pravidlo 4) |
+| `PUT` a `DELETE /api/episodes/{id}/watch` | vybrat díl do hodinek a výběr zrušit |
+| `PUT /api/watch` | hodinky ohlásí, které díly v nich jsou |
 | `GET /api/podcasts` | odběry a stav feedů |
 | `GET /api/podcasts/preview` | informace o podcastu z jeho feedu, nic neukládá |
 | `GET /api/podcasts/{id}/episodes` | díly podcastu, s `ETag` |
@@ -404,7 +416,7 @@ API (náčrt, JSON):
 2. **Fronta.**
 3. **Podcasty**, odtud detail podcastu s díly.
 4. **Nové díly** (O7).
-5. **Stažené.**
+5. **Stažené** a s přihlášenými hodinkami **Hodinky**.
 6. **Přehrávač** se otevře z malého přehrávače, který je vidět na všech ostatních obrazovkách.
 7. **Nastavení:** server a přihlášení, skoky, přepínač rychlosti a časovače spánku (rychlost jen
    když je zapnutý), pokračování fronty, živé změny z ostatních zařízení, stahování, stav feedů. Bez
@@ -479,6 +491,7 @@ pravidlo 6).
 | 15 | obnovení ze zálohy v jiném zařízení | odběry, díly, stavy i fronta jsou stejné |
 | 16 | hodinky přes noc na nabíječce | ráno je v nich co pouštět, i když je předtím nikdo neotevřel |
 | 17 | hodina poslechu z hodinek bez telefonu a bez sítě, potom poslech v telefonu | poslech nevypadl a telefon pokračuje tam, kde hodinky skončily |
+| 18 | díl vybraný na počítači, hodinky na ruce a telefon doma na Wi-Fi | do půl hodiny je díl v hodinkách, počítač to ukáže a tlačítko na sluchátkách ho pustí; na hodinky nikdo neťukl |
 
 ## 12. Známá omezení
 
@@ -498,7 +511,11 @@ pravidlo 6).
 - Když se fronta upraví na zařízení, které nemá její aktuální verzi (třeba na Palmě bez sítě),
   platí po připojení celá jen novější z obou verzí a úpravy v té druhé se ztratí.
 - Hodinky se o změnách z ostatních zařízení dozvědí, až když se v nich aplikace otevře, před spuštěním
-  nebo posunem pozastaveného dílu, nebo na nabíječce. Nové díly si stahují jen na nabíječce.
+  nebo posunem pozastaveného dílu, při pravidelné kontrole nebo od telefonu, který je u nich.
+  Nevybrané díly si stahují jen na nabíječce.
+- Android omezuje práci na pozadí aplikaci, kterou nikdo neotevírá, až na tři kontroly za den. Hodinky
+  na ruce pak najdou výběr z počítače pozdě. Pomůže výjimka z úspory baterie, kterou jde nastavit přes
+  ladění (README).
 - Bez serveru se nové díly načtou, jen když aplikace běží. Když vydavatel ve feedu drží jen pár
   posledních dílů a aplikace se dlouho neotevře, ty mezi tím se do knihovny nedostanou.
 - Po odpojení od serveru chybí popis dílům, které už nejsou ve feedu a jejichž popis si aplikace dřív

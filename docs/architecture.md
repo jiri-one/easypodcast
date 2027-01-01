@@ -66,6 +66,9 @@ Identical in the server, the API and the client.
   that made the change, so other devices can show the remaining time), `updated_at` (the time the
   change happened, by the clock of the device that made it).
 - **Queue**: `episode_ids` (ordered list of int), `updated_at` (time set by a device).
+- **WatchEpisodes**: `picked` (ordered list of int: the episodes the listener chose for the watch,
+  in the order of choosing) and `downloaded` (list of int: the episodes whose whole file the watch
+  has). It is `null` until a signed-in watch has reported what it has.
 
 Times are RFC 3339 strings in UTC with milliseconds, for example `2026-11-26T14:03:07.120Z`.
 
@@ -157,6 +160,10 @@ Derived values, the same everywhere:
     a played or dismissed episode first clears its status and position.
 12. A state or a queue entry for an episode the client does not have yet is kept, never dropped;
     the client refreshes the podcasts and the changed episode lists to get the episode.
+13. Episodes are picked for the watch only online, directly on the server, like a subscription. A
+    pick ends when its episode becomes played or dismissed. Picking a played or dismissed episode
+    also clears its status and position, as enqueueing does. Clients show a change of `watch` at
+    once, unlike a moved position.
 
 ## HTTP API v1
 
@@ -170,7 +177,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `POST /api/login` | `{"username", "password", "device_name"}` | 200 `{"token", "device_id", "server_id"}`, 401 for wrong credentials, 429 when the per-address or global login limit is reached |
 | `POST /api/logout` | – | 204, revokes the token used |
 | `POST /api/devices` | `{"device_name"}` | 201 `{"token", "device_id", "server_id"}`: a new device of the same user with its own token, for a device where nobody can type the password. 400 for an invalid name, as on login |
-| `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
+| `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue or picked for the watch; supports `ETag`/`If-None-Match` |
 | `GET /api/podcasts/preview` | `feed_url` | 200 `{"description", "link", "episode_count", "episodes": [{"title", "published_at", "duration_s"}]}` with at most five episodes, newest first. `link`, `published_at` and `duration_s` are nullable. An empty feed has `"episodes": []`. 422 for an invalid address or unusable feed. |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
 | `POST /api/podcasts/import` | `{"feed_url", "aliases": [URL], "title", "author", "description", "image_url", "link", "subscribed", "show_in_new_episodes", "ambiguous_guids": [hash], "episodes": [Episode]}` | 200 `{"episode_ids": [server IDs]}` in request order, including repeats. 400 for invalid input, 413 over 1 MiB, 422 above 50,000 stored episodes or ambiguous GUIDs per podcast. |
@@ -184,9 +191,11 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]`: at most 25 podcasts in Apple's order, after Youradio Talk's matches when no Apple result matches; `image_url` is nullable; `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when Apple fails, times out or answers with something unusable; a failed Youradio request still answers 200 with Apple's list. A result is subscribed with `POST /api/podcasts`. |
 | `GET /api/episodes/{id}` | – | 200 Episode plus `"description"` (plain text, links written as URLs) |
 | `GET /api/episodes/{id}/thumbnail` | `image`: the episode's image address as the app knows it | 200 `image/jpeg`: the middle square of the episode's own image, at most 128 × 128 px (limits in `server/README.md`). 404 for an unknown episode or when its image address is missing or differs from `image`, 502 when the image cannot be fetched or read |
-| `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
+| `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "watch": WatchEpisodes or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
 | `GET /api/episodes/{id}/state` | – | 200 `{"state": EpisodeState or null}` |
+| `PUT` or `DELETE /api/episodes/{id}/watch` | – | 204; PUT picks the episode for the watch whatever its state, DELETE ends the pick. Picking it again keeps its place. 404 for an unknown episode |
+| `PUT /api/watch` | `{"downloaded": [episode IDs]}` | 204; a watch reports all episodes whose whole file it has. 400 without the list |
 | `POST /api/refresh` | – | 202 `{"running", "done", "total"}`, queues or joins a manual pass over all subscribed feeds |
 | `GET /api/refresh` | – | 200 `{"running", "done", "total"}`, current manual refresh status |
 | `GET /api/opml` | – | 200 OPML of subscribed podcasts |
@@ -239,8 +248,11 @@ gets 413.
   the state transaction. A 409 or a changed UUID tells the client to discard its local copy and
   pending changes and fetch all podcasts, episodes and state again. A 304 on `GET /api/state`
   confirms the UUID and state covered by the saved validator. The state validator changes when
-  the UUID, an episode state, or the queue changes. `GET /api/state` provides `server_time` on 200.
-- A waiting state request holds no database connection. A `POST /api/state` that commits a change
+  the UUID, an episode state, the queue, or `watch` changes. `GET /api/state` provides
+  `server_time` on 200.
+- `watch.downloaded` is the report of the device added last among those that have reported.
+  Removing a device removes its report. Picks stay, so a new watch takes them over.
+- A waiting state request holds no database connection. An API request that commits a change
   wakes it; changes made by CLI commands show when the wait ends. A client going away and server
   shutdown end the wait.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
@@ -487,6 +499,7 @@ Android ABIs.
   of a podcast, in progress, queue, new episodes, downloaded episodes, and the commands
   (subscribe, unsubscribe, play bookkeeping, dismiss, mark played, mark unplayed, enqueue,
   dequeue, move in queue). Commands change the local database at once and schedule a send.
+  `watch` and `setPickedForWatch(episodeId, picked)` cover rule 13.
 - `sync.dart`: `SyncService` exposes the active `api`, `isLocal`, `useWithoutServer()`, start, stop,
   `syncNow()`, `freshStateBeforePlay(episodeId)` and `ValueListenable<SyncStatus>` for the UI.
   `isLoggedIn` means a library is active in either mode. The optional `LibraryTransfer` on
@@ -568,21 +581,44 @@ unsent positions.
 A token is revoked with a single request. When that fails, `devices list` still shows the unused
 device, and it can be revoked there.
 
+### Picking episodes elsewhere
+
+The listener picks an episode in the app on the phone or the computer and does nothing on the watch.
+
+1. The app offers picking only while `watch` is not null: with a signed-in watch whose app knows
+   picks, and never without a server.
+2. The watch learns of picks from `GET /api/state` and downloads them itself. When the phone app
+   learns that they changed, it also sends the watch the Data Layer message `/refresh`, without data
+   and without checking the delivery, so that a watch nearby starts at once.
+3. The watch reports its complete files together with its unsent states: before its first pull after
+   signing in, even when it has none, and whenever they have changed since the last report.
+
 ### What the watch keeps
 
-- **Wanted episodes**: three in all, the newest one in progress and then the queue as shown. They
-  come from `GET /api/state`, their details from `GET /api/episodes/{id}` and podcast names from
-  `GET /api/podcasts`. The watch never fetches episode lists.
+- **Wanted episodes**: all picked ones and the three the watch would keep without them, the newest one
+  in progress and then the queue as shown. They come from `GET /api/state`, their details from
+  `GET /api/episodes/{id}` and podcast names from `GET /api/podcasts`. The watch never fetches
+  episode lists.
 - It saves only these episodes, others whose file it still has, and unsent changes, all with their
   states. The queue is read-only.
-- The list shows at most three unfinished episodes with a complete file: those in progress first,
-  newest first, then in queue order.
+- The list shows unfinished episodes with a complete file, at most three besides the picked ones. The
+  first one is what the tile and the headphones play:
+  1. the episode played last on the watch, if it is in progress and no episode has been picked since;
+  2. picked ones: those in progress, newest first, then the others in the order of choosing;
+  3. others in progress, newest first;
+  4. the rest in queue order.
 
 ### Downloads
 
-- An hourly job runs only on the charger. It synchronises and, when a wanted episode is missing, asks
-  the system for Wi-Fi, because near the phone the watch uses its slow Bluetooth connection. It
+- On the charger a job runs every 15 minutes. It synchronises and, when a wanted episode is missing,
+  asks the system for Wi-Fi, because near the phone the watch uses its slow Bluetooth connection. It
   downloads one episode at a time.
+- Off the charger another job does the same every 30 minutes, but downloads only picked episodes. It
+  needs a battery that is not low and an unmetered network. Near the phone that means the phone is on
+  Wi-Fi, so the watch does not look for Wi-Fi where there is none.
+- The message `/refresh`, signing in and opening the app start a run at once. Off the charger it
+  waits for an unmetered network too. Runs never overlap, and a pick that comes during one is
+  downloaded right after it.
 - An interrupted file continues with `Range` and `If-Range`. A file that does not play is deleted and
   downloaded again. At least 256 MB stay free.
 - A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it
@@ -594,10 +630,11 @@ device, and it can be revoked there.
 - Synchronisation rules 2 to 7 and 9 to 12 apply, with these differences:
   - A failed send waits for a system job that runs once a network is available, also when the app
     is closed. Rule 5's retries while playing come from the next report.
-  - The watch fetches the state only when its app opens and in the download job. A newer position then
+  - The watch fetches the state only when its app opens and in the download jobs. A newer position then
     also moves a paused episode in the player.
-  - A finished episode is never started again: the watch moves on to the next one it has. Queue
-    advance uses only queued episodes that are on the watch.
+  - A finished episode is never started again: the watch moves on to the next one it has. After the
+    end comes the next picked episode in the order of the list, then queued ones, always only those
+    that are on the watch.
 - The downloaded file is complete, so its end is the end of the episode.
 - Sound goes only to headphones or a speaker connected to the watch. Without them playback waits and
   the system output picker opens.
