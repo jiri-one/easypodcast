@@ -1,5 +1,7 @@
 package one.jiri.easypodcast
 
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.descendants
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.TimeSource
 import androidx.wear.compose.material3.TimeText
@@ -132,11 +135,19 @@ class ScreensTest(private val language: String, private val size: Int, private v
         }
 
     private fun checkTile(name: String, library: Library) {
+        lateinit var tile: ViewGroup
         compose.setContent {
             AndroidView(
-                { tileView(it, library, size, fontScale) },
+                { context -> tileView(context, library, size, fontScale).also { tile = it } },
                 Modifier.fillMaxSize().background(Color.Black),
             )
+        }
+        compose.waitForIdle()
+        val ownTexts = tile.descendants.filterIsInstance<TextView>().filter { it.text.toString() !in names }.toList()
+        assertTrue(ownTexts.isNotEmpty())
+        for (view in ownTexts) {
+            val cut = (0 until view.lineCount).any { view.layout.getEllipsisCount(it) > 0 } || view.layout.height > view.height
+            assertFalse("“${view.text}” in $language, $size dp, font $fontScale does not fit", cut)
         }
         if (language == "cs") snapshot(name)
     }
