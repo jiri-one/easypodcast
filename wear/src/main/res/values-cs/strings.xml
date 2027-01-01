@@ -7,6 +7,7 @@
     <string name="pause">Pauza</string>
     <string name="skip_back">Zpět o 15 sekund</string>
     <string name="skip_forward">Vpřed o 30 sekund</string>
+    <string name="volume">hlasitost %d %%</string>
     <string name="continue_listening">Pokračovat</string>
     <string name="empty">Zatím tu nic není</string>
     <string name="sign_in">Přihlas hodinky v\u00A0telefonu: Nastavení → Server</string>

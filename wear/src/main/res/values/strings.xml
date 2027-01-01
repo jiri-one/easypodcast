@@ -13,6 +13,7 @@
     <string name="pause">Pause</string>
     <string name="skip_back">Back 15 seconds</string>
     <string name="skip_forward">Forward 30 seconds</string>
+    <string name="volume">volume %d%%</string>
     <string name="continue_listening">Continue</string>
     <string name="empty">Nothing here yet</string>
     <string name="sign_in">Sign in the watch on your phone: Settings → Server</string>

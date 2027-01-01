@@ -128,6 +128,7 @@ class ScreensTest(private val language: String, private val size: Int, private v
                 onPlayPause = {},
                 onBack = {},
                 onForward = {},
+                onVolume = {},
             )
         }
 

@@ -1,15 +1,19 @@
 package one.jiri.easypodcast
 
+import android.media.AudioManager
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -99,6 +103,20 @@ class AppTest {
         compose.runOnUiThread { player.pause() }
         assertShown("34 min left")
         button("Play").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theBezelChangesTheVolume() {
+        tap("Díl 1")
+        val audio = compose.activity.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(1f) }
+        assertShown("volume 40%")
+        compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(-1f) }
+        assertShown("volume 33%")
+        compose.mainClock.advanceTimeBy(2500)
+        assertShown("min left")
     }
 
     @Test

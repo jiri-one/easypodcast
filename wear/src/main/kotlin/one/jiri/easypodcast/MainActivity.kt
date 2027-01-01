@@ -1,7 +1,9 @@
 package one.jiri.easypodcast
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,10 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -47,25 +48,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Stays connected behind the system's choice of headphones, because playback starts from there.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val service = SessionToken(this@MainActivity, ComponentName(this@MainActivity, PlayerService::class.java))
-                val controller = MediaController.Builder(this@MainActivity, service).buildAsync().await()
-                try {
-                    player = controller
-                    continueFromTile()
-                    awaitCancellation()
-                } finally {
-                    player = null
-                    controller.release()
-                }
+            val service = SessionToken(this@MainActivity, ComponentName(this@MainActivity, PlayerService::class.java))
+            val controller = MediaController.Builder(this@MainActivity, service).buildAsync().await()
+            try {
+                player = controller
+                continueFromTile()
+                awaitCancellation()
+            } finally {
+                controller.release()
             }
         }
         setContent {
             // Leaving the composition while the screen is dimmed would keep touches turned off for good.
             val ambient = rememberAmbientModeManager().currentAmbientMode is AmbientMode.Ambient
             WatchTheme(ambient) {
-                AppScaffold { App(ambient, player) }
+                // Until the player is connected, it is unknown whether the list or the player belongs here.
+                AppScaffold { player?.let { App(ambient, it) } }
             }
         }
     }
@@ -97,19 +97,31 @@ private fun Player.start(episode: Episode) {
     Util.handlePlayButtonAction(this)
 }
 
+private fun Context.changeVolume(louder: Boolean): String {
+    val audio = getSystemService(AudioManager::class.java)
+    val direction = if (louder) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+    // No FLAG_SHOW_UI, because the system's volume screen swallows further turns of the bezel.
+    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+    val percent = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    return getString(R.string.volume, percent)
+}
+
 @Composable
-fun App(ambient: Boolean, player: Player?) {
+fun App(ambient: Boolean, player: Player) {
     val library by Store.library.collectAsStateWithLifecycle()
     val downloading by Downloads.progress.collectAsStateWithLifecycle()
     val playback = rememberPlayback(player, ambient)
-    // A new connection means the app was opened again, and that shows what plays.
-    var inList by remember(player) { mutableStateOf(false) }
+    var inList by remember { mutableStateOf(false) }
+    LifecycleStartEffect(Unit) {
+        inList = false
+        onStopOrDispose {}
+    }
     val episode = library.episodes.find { it.id == playback?.id }
     val context = LocalContext.current
-    if (player == null || playback == null || episode == null || inList) {
+    if (playback == null || episode == null || inList) {
         ListScreen(library.playable.take(3), context.note(library, downloading)) {
             inList = false
-            player?.start(it)
+            player.start(it)
         }
         return
     }
@@ -127,15 +139,21 @@ fun App(ambient: Boolean, player: Player?) {
             }
         AmbientScreen(episode.title, problem ?: time)
     } else {
+        var volume by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(volume) {
+            delay(2000)
+            volume = null
+        }
         PlayerScreen(
             episode.title,
             episode.podcast,
-            problem ?: context.remaining(playback.positionMs, duration),
+            problem ?: volume ?: context.remaining(playback.positionMs, duration),
             progress = if (duration == null) 0f else playback.positionMs.toFloat() / duration,
             playback.playing,
             onPlayPause = { Util.handlePlayPauseButtonAction(player) },
             onBack = player::seekBack,
             onForward = player::seekForward,
+            onVolume = { louder -> volume = context.changeVolume(louder) },
         )
     }
 }
@@ -166,8 +184,8 @@ private fun Player.playback(): Playback? {
 }
 
 @Composable
-private fun rememberPlayback(player: Player?, ambient: Boolean): Playback? {
-    var playback by remember(player) { mutableStateOf(player?.playback()) }
+private fun rememberPlayback(player: Player, ambient: Boolean): Playback? {
+    var playback by remember { mutableStateOf(player.playback()) }
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
@@ -175,14 +193,14 @@ private fun rememberPlayback(player: Player?, ambient: Boolean): Playback? {
                     playback = player.playback()
                 }
             }
-        player?.addListener(listener)
-        onDispose { player?.removeListener(listener) }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
     }
     if (!ambient && playback?.playing == true) {
-        LaunchedEffect(player) {
+        LaunchedEffect(Unit) {
             while (true) {
                 delay(1000)
-                playback = player?.playback()
+                playback = player.playback()
             }
         }
     }

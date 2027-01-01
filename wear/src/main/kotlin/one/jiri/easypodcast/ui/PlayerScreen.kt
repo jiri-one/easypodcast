@@ -1,5 +1,7 @@
 package one.jiri.easypodcast.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -19,13 +22,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedIconButton
+import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.drawCircularProgressIndicator
 import one.jiri.easypodcast.R
 
 @Composable
@@ -38,18 +43,24 @@ fun PlayerScreen(
     onPlayPause: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
+    onVolume: (louder: Boolean) -> Unit,
 ) {
     val screen = LocalConfiguration.current.screenHeightDp.dp
     ScreenScaffold {
-        Box(Modifier.fillMaxSize()) {
-            // The gap leaves the curved clock in its usual place.
-            CircularProgressIndicator(
-                { progress },
-                Modifier.fillMaxSize().padding(2.dp),
-                startAngle = 300f,
-                endAngle = 240f,
-                strokeWidth = 5.dp,
-            )
+        Box(
+            Modifier.fillMaxSize()
+                .requestFocusOnHierarchyActive()
+                .onRotaryScrollEvent {
+                    onVolume(it.verticalScrollPixels > 0)
+                    true
+                }
+                .focusable(),
+        ) {
+            val colors = ProgressIndicatorDefaults.colors()
+            Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                // The gap leaves the curved clock in its usual place.
+                drawCircularProgressIndicator(progress, colors, strokeWidth = 5.dp, startAngle = 300f, endAngle = 240f)
+            }
             Column(
                 Modifier.fillMaxSize().padding(top = clockHeight(), bottom = screen * 0.13f),
                 horizontalAlignment = Alignment.CenterHorizontally,
