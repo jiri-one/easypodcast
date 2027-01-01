@@ -580,17 +580,19 @@ unsent positions.
 - An hourly job runs only on the charger. It synchronises and, when a wanted episode is missing, asks
   the system for Wi-Fi, because near the phone the watch uses its slow Bluetooth connection. It
   downloads one episode at a time.
-- An interrupted file continues with `Range` and `If-Range`. At least 256 MB stay free.
+- An interrupted file continues with `Range` and `If-Range`. A file that does not play is deleted and
+  downloaded again. At least 256 MB stay free.
 - A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it
   until all wanted episodes are there, so there is always something to play.
 - The list says what missing episodes wait for: the charger, Wi-Fi, free space or another attempt.
 
 ### Playback and positions
 
-- Synchronisation rules 2 to 5 and 9 to 12 apply, with these differences:
+- Synchronisation rules 2 to 6 and 9 to 12 apply, with these differences:
   - A failed send waits for a system job that runs once a network is available, also when the app
     is closed. Rule 5's retries while playing come from the next report.
-  - The watch fetches the state when its app opens and in the download job, not every 15 minutes.
+  - The watch fetches the state only when its app opens and in the download job. A newer position then
+    also moves a paused episode in the player.
   - The server check of rule 7 happens before every start and before resuming after more than 30 s.
     A finished episode is never started again: the watch moves on to the next one it has. Queue
     advance uses only queued episodes that are on the watch.
