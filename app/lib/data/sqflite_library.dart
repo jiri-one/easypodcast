@@ -38,6 +38,8 @@ class SqfliteLibrary extends Library {
   final Map<int?, DateTime> _clockRejections = {};
   final Map<int, EpisodeListInfo> _episodeLists = {};
   QueueState? _queue;
+  WatchEpisodes? _watch;
+  final _refreshAfterSend = <int>{};
   final _queueEdits = <void Function(List<int>)>[];
   bool _clearing = false;
   bool _disconnecting = false;
@@ -59,6 +61,7 @@ class SqfliteLibrary extends Library {
 
   void Function({bool force})? onPendingSend;
   Future<List<EpisodeState>?> Function()? refreshStatesAndQueue;
+  VoidCallback? onWatchPicksChanged;
 
   void _loadFrom(LocalSnapshot snapshot) {
     _podcasts
@@ -83,6 +86,8 @@ class SqfliteLibrary extends Library {
       ..clear()
       ..addAll(snapshot.episodeLists);
     _queue = snapshot.queue;
+    _watch = _store.watch;
+    _refreshAfterSend.clear();
     if (snapshot.queuePending) _pending.add(null);
     _invalidate();
   }
@@ -328,6 +333,63 @@ class SqfliteLibrary extends Library {
     await _store.upsertPodcast(updated);
     _podcasts[podcastId] = updated;
     _changed();
+  }
+
+  @override
+  WatchEpisodes? get watch => _watch;
+
+  @override
+  Future<void> setPickedForWatch(int episodeId, bool picked) async {
+    if (_watch == null) throw OfflineException();
+    final generation = _generation;
+    await _api.setPickedForWatch(episodeId, picked);
+    final current = _watch;
+    if (!_current(generation) || current == null) {
+      throw ApiException(409, 'library changed');
+    }
+    _watch = current.withPick(episodeId, picked);
+    final saved = _store.setWatch(_watch);
+    if (picked && _isFinished(episodeId)) {
+      // The watch skips finished episodes until the server has the new state.
+      _refreshAfterSend.add(episodeId);
+      await Future.wait([saved, markNew(episodeId)]);
+    } else {
+      _notify();
+      onWatchPicksChanged?.call();
+      await saved;
+    }
+  }
+
+  Future<bool> applyWatch(
+    WatchEpisodes? beforeFetch,
+    WatchEpisodes? next,
+  ) async {
+    final previous = _watch;
+    final picksChanged = !listEquals(
+      previous?.picked ?? const [],
+      next?.picked ?? const [],
+    );
+    if (!picksChanged && listEquals(previous?.downloaded, next?.downloaded)) {
+      return true;
+    }
+    // Picks have no timestamps to resolve a command or pull overtaking this one.
+    if (!identical(previous, beforeFetch)) return false;
+    _watch = next;
+    final saved = _store.setWatch(next);
+    _notify();
+    if (picksChanged) onWatchPicksChanged?.call();
+    await saved;
+    return identical(_watch, next);
+  }
+
+  Future<void> forgetWatch() async {
+    _generation++;
+    _refreshAfterSend.clear();
+    if (_watch == null) return;
+    _watch = null;
+    final saved = _store.setWatch(null);
+    _notify();
+    await saved;
   }
 
   @override
@@ -778,6 +840,7 @@ class SqfliteLibrary extends Library {
     for (final id in rejected) {
       if (_repairTime(id, _clock())) changed = true;
     }
+    var revivedPick = false;
     final finished = <int>[];
     for (final r in remote) {
       final local = _states[r.episodeId];
@@ -795,6 +858,12 @@ class SqfliteLibrary extends Library {
         continue;
       }
       _states[r.episodeId] = r;
+      // Another device's pick can arrive one reply before its cleared state.
+      if (local?.isFinished == true &&
+          !r.isFinished &&
+          (_watch?.picked.contains(r.episodeId) ?? false)) {
+        revivedPick = true;
+      }
       _pending.remove(r.episodeId);
       written.add(r.episodeId);
       changed = true;
@@ -820,6 +889,11 @@ class SqfliteLibrary extends Library {
     }
     if (written.isNotEmpty || lastSync != null) {
       _clockRejections.removeWhere((id, _) => !_pending.contains(id));
+      final waiting = _refreshAfterSend.length;
+      _refreshAfterSend.removeWhere((id) => !_pending.contains(id));
+      if (revivedPick || _refreshAfterSend.length != waiting) {
+        onWatchPicksChanged?.call();
+      }
       final saved = _write(written, lastSync: lastSync);
       if (changed) {
         if (visibleChange ||
@@ -893,6 +967,8 @@ class SqfliteLibrary extends Library {
     _disconnecting = true;
     try {
       await keepServerCopy(_store, libraryId);
+      _watch = null;
+      _refreshAfterSend.clear();
       _episodeLists.updateAll((_, _) => const EpisodeListInfo('0', null));
       _states.removeWhere((id, _) => !_episodes.containsKey(id));
       _pending.removeWhere((id) => id != null && !_episodes.containsKey(id));

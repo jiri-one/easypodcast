@@ -44,6 +44,7 @@ abstract final class MetaKey {
   static const deviceName = 'device_name';
   static const podcastsEtag = 'podcasts_etag';
   static const stateEtag = 'state_etag';
+  static const watch = 'watch';
   static const lastSync = 'last_sync';
 }
 
@@ -272,6 +273,20 @@ class LocalStore {
   }
 
   String? meta(String key) => _meta[key];
+
+  WatchEpisodes? get watch {
+    final value = _meta[MetaKey.watch];
+    if (value == null || _meta[MetaKey.token] == null) return null;
+    return WatchEpisodes.fromJson(jsonDecode(value) as Map<String, Object?>);
+  }
+
+  Future<void> setWatch(WatchEpisodes? value) async {
+    // A pick can change the cached state without a new validator.
+    await Future.wait([
+      setMeta(MetaKey.stateEtag, null),
+      setMeta(MetaKey.watch, value == null ? null : jsonEncode(value)),
+    ]);
+  }
 
   Future<void> setMeta(String key, String? value) async {
     if (value == null) {
@@ -502,6 +517,7 @@ class LocalStore {
     final meta = <String, String?>{
       MetaKey.podcastsEtag: null,
       MetaKey.stateEtag: null,
+      MetaKey.watch: null,
       MetaKey.lastSync: null,
       MetaKey.localMode: local ? '1' : null,
       MetaKey.serverId: serverId,

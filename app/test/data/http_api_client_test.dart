@@ -107,6 +107,40 @@ void main() {
     expect(podcast.feedUrl, canonical);
   });
 
+  test('watch picks use authenticated PUT and DELETE without a body', () async {
+    handler = (_) async => http.Response('', 204);
+    await api.setPickedForWatch(81, true);
+    await api.setPickedForWatch(92, false);
+    expect(requests.map((r) => '${r.method} ${r.url.path}'), [
+      'PUT /api/episodes/81/watch',
+      'DELETE /api/episodes/92/watch',
+    ]);
+    for (final request in requests) {
+      expect(request.bodyBytes, isEmpty);
+      expect(request.headers['Authorization'], 'Bearer abc');
+    }
+  });
+
+  test('state distinguishes a watch from a missing or null report', () async {
+    final state = <String, Object?>{
+      'episodes': [],
+      'queue': null,
+      'server_time': '2026-11-26T14:05:00.000Z',
+      'server_id': serverId,
+    };
+    handler = (_) async => json(state);
+    expect((await api.fetchState())!.value.watch, isNull);
+    state['watch'] = null;
+    expect((await api.fetchState())!.value.watch, isNull);
+    state['watch'] = {
+      'picked': [17, 8],
+      'downloaded': [3, 17],
+    };
+    final watch = (await api.fetchState())!.value.watch!;
+    expect(watch.picked, [17, 8]);
+    expect(watch.downloaded, [3, 17]);
+  });
+
   test('304 returns null and If-None-Match is sent', () async {
     handler = (_) async => http.Response('', 304);
     expect(await api.podcasts(ifNoneMatch: '"t1"'), isNull);

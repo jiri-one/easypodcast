@@ -54,12 +54,14 @@ class StateSnapshot {
   const StateSnapshot({
     required this.episodes,
     required this.queue,
+    this.watch,
     required this.serverTime,
     this.serverId,
   });
 
   final List<EpisodeState> episodes;
   final QueueState? queue;
+  final WatchEpisodes? watch;
   final DateTime serverTime;
   final String? serverId;
 }
@@ -168,6 +170,12 @@ abstract interface class ApiClient {
   });
 
   Future<EpisodeState?> episodeState(int episodeId, {Duration? timeout});
+
+  Future<void> setPickedForWatch(
+    int episodeId,
+    bool picked, {
+    Duration? timeout,
+  });
 
   Future<RefreshStatus?> refresh({Duration? timeout});
   Future<RefreshStatus> refreshStatus();

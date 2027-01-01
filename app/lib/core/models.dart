@@ -310,3 +310,29 @@ class QueueState {
     'updated_at': formatTime(updatedAt),
   };
 }
+
+class WatchEpisodes {
+  const WatchEpisodes({required this.picked, required this.downloaded});
+
+  final List<int> picked;
+  final List<int> downloaded;
+
+  Set<int> get episodeIds => {...picked, ...downloaded};
+
+  WatchEpisodes withPick(int id, bool pick) {
+    final ids = picked.toSet();
+    if (pick) {
+      ids.add(id);
+    } else {
+      ids.remove(id);
+    }
+    return WatchEpisodes(picked: ids.toList(), downloaded: downloaded);
+  }
+
+  factory WatchEpisodes.fromJson(Map<String, Object?> json) => WatchEpisodes(
+    picked: List<int>.from(json['picked'] as List),
+    downloaded: List<int>.from(json['downloaded'] as List),
+  );
+
+  Map<String, Object?> toJson() => {'picked': picked, 'downloaded': downloaded};
+}

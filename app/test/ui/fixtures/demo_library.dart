@@ -24,6 +24,20 @@ class DemoLibrary extends Library {
   int? playingEpisodeId;
   Future<void> Function(int podcastId)? beforeUnsubscribe;
   Future<void> Function(int podcastId, bool show)? beforeShowInNewEpisodes;
+  Future<void> Function(int id, bool picked)? beforeWatchPick;
+
+  @override
+  WatchEpisodes? watch;
+
+  void showWatch([
+    WatchEpisodes? episodes = const WatchEpisodes(
+      picked: [204, 704],
+      downloaded: [101, 204, 203],
+    ),
+  ]) {
+    watch = episodes;
+    notifyListeners();
+  }
 
   List<Podcast> get allPodcasts =>
       List.unmodifiable(_podcasts.values.map(_podcastWith));
@@ -187,6 +201,17 @@ class DemoLibrary extends Library {
   }
 
   @override
+  Future<void> setPickedForWatch(int episodeId, bool picked) async {
+    await beforeWatchPick?.call(episodeId, picked);
+    watch = watch!.withPick(episodeId, picked);
+    if (picked && stateOf(episodeId).isFinished) {
+      await markNew(episodeId);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  @override
   Future<Duration> prepareForPlayback(int episodeId) async {
     final state = stateOf(episodeId);
     if (state.isFinished) await markNew(episodeId);
@@ -307,6 +332,7 @@ class DemoLibrary extends Library {
       changed = true;
       if (state.status != previous.status &&
           state.status != EpisodeStatus.none) {
+        watch = watch?.withPick(state.episodeId, false);
         _finished.add(state.episodeId);
       }
     }

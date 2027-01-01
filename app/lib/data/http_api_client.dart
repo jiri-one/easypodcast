@@ -400,6 +400,7 @@ class HttpApiClient implements ApiClient {
     }
     final body = _object(response);
     final queue = body['queue'];
+    final watch = body['watch'];
     final snapshot = StateSnapshot(
       episodes: [
         for (final item in _list(body['episodes'])) EpisodeState.fromJson(item),
@@ -407,6 +408,9 @@ class HttpApiClient implements ApiClient {
       queue: queue == null
           ? null
           : QueueState.fromJson((queue as Map).cast<String, Object?>()),
+      watch: watch == null
+          ? null
+          : WatchEpisodes.fromJson((watch as Map).cast<String, Object?>()),
       serverTime: DateTime.parse(body['server_time'] as String).toUtc(),
       serverId: body['server_id'] as String,
     );
@@ -460,6 +464,19 @@ class HttpApiClient implements ApiClient {
     return state == null
         ? null
         : EpisodeState.fromJson((state as Map).cast<String, Object?>());
+  }
+
+  @override
+  Future<void> setPickedForWatch(
+    int episodeId,
+    bool picked, {
+    Duration? timeout,
+  }) async {
+    await _send(
+      picked ? 'PUT' : 'DELETE',
+      '/api/episodes/$episodeId/watch',
+      timeout: timeout,
+    );
   }
 
   @override

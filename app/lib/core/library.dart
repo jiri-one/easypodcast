@@ -48,6 +48,10 @@ abstract class Library extends ChangeNotifier {
   /// Episodes still eligible for queue playback, in queue order.
   List<Episode> get queue;
 
+  WatchEpisodes? get watch;
+
+  Future<void> setPickedForWatch(int episodeId, bool picked);
+
   List<Episode> get projectedQueue => queue;
 
   bool get queueSaving => false;

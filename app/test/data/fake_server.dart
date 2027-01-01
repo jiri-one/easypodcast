@@ -35,6 +35,14 @@ class FakeServer {
   final Map<int, EpisodeState> states = {};
   final Map<int, String> descriptions = {};
   QueueState? queue;
+  WatchEpisodes? _watch;
+  WatchEpisodes? get watch => _watch;
+  set watch(WatchEpisodes? value) {
+    _watch = value;
+    _stateChanged.complete();
+    _stateChanged = Completer<void>();
+  }
+
   int _versionCounter = 0;
   int _nextEpisodeId = 1000;
 
@@ -99,7 +107,11 @@ class FakeServer {
     for (final p in _podcasts.values) {
       final ids = {for (final e in _episodes[p.id]!) e.id};
       final withState = states.keys.where(ids.contains);
-      if (!p.subscribed && withState.isEmpty) continue;
+      if (!p.subscribed &&
+          withState.isEmpty &&
+          !(watch?.picked.any(ids.contains) ?? false)) {
+        continue;
+      }
       result.add(
         p.copyWith(
           episodeCount: ids.length,
@@ -136,6 +148,7 @@ class FakeServer {
       final current = states[s.episodeId];
       if (current == null || s.isNewerThan(current)) {
         states[s.episodeId] = s;
+        if (s.isFinished) _watch = _watch?.withPick(s.episodeId, false);
         changed = true;
       }
     }
@@ -210,6 +223,7 @@ class FakeApiClient implements HttpApiClient {
   Future<void> Function(int)? beforeEpisodes;
   Future<void> Function(int)? beforeEpisode;
   Future<void> Function()? beforePush;
+  Future<void> Function()? beforeWatchReply;
   StatePushResult Function(StatePushResult)? transformPushResult;
 
   int pushCalls = 0;
@@ -456,6 +470,7 @@ class FakeApiClient implements HttpApiClient {
     final snapshot = StateSnapshot(
       episodes: server.states.values.toList(),
       queue: server.queue,
+      watch: server.watch,
       serverTime: server.clock(),
       serverId: server.serverId,
     );
@@ -463,8 +478,24 @@ class FakeApiClient implements HttpApiClient {
       snapshot.serverId,
       for (final state in snapshot.episodes) state.toJson(),
       snapshot.queue?.toJson(),
+      snapshot.watch?.toJson(),
     ]);
     return Fetched(snapshot, tag);
+  }
+
+  @override
+  Future<void> setPickedForWatch(
+    int episodeId,
+    bool picked, {
+    Duration? timeout,
+  }) async {
+    _check();
+    syncCalls.add('watch:$episodeId:$picked');
+    if (!server.episodeIds.contains(episodeId)) {
+      throw ApiException(404, 'unknown');
+    }
+    server.watch = server.watch?.withPick(episodeId, picked);
+    await _wait(beforeWatchReply?.call(), timeout);
   }
 
   @override
