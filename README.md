@@ -1,6 +1,6 @@
 # EasyPodcast
 
-EasyPodcast is a podcast app for Android and Linux. Choose **Use without a server** to fetch feeds directly and keep subscriptions, the queue and listening history on this device. Choose **Connect to a server** to share them across devices through your own Go server and PostgreSQL database. Episodes stream straight from the publisher or download directly to Android for offline listening.
+EasyPodcast is a podcast app for Android and Linux, with a small player for Wear OS watches. Choose **Use without a server** to fetch feeds directly and keep subscriptions, the queue and listening history on this device. Choose **Connect to a server** to share them across devices through your own Go server and PostgreSQL database. Episodes stream straight from the publisher or download directly to Android for offline listening.
 
 The interface is built for e-ink screens: black and white, no animations or touch ripples, large text, and outlines instead of shadows. It is available in English and Czech.
 
@@ -36,6 +36,16 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 - **Live changes**: with a server and the app open, queue and episode changes made on other devices show within about a second. The remaining time of an episode playing elsewhere updates about a minute after it stops, so lists don't redraw every 30 s. A per-device switch in Settings, on by default.
 - **Audio, system, and car integration**: pauses and automatically resumes for notification sounds and navigation prompts instead of ducking speech; pauses and saves position when headphones unplug or another app takes audio focus; provides media notification and lock screen controls (without a seek bar to avoid accidental touches), Bluetooth headset buttons (play/pause, next/previous mapped to skip forward/back), and Android Auto (browse In progress, Queue, Downloads, and Podcasts, with covers from the phone's cover cache (the podcast's cover in In progress, Queue, and Downloads; inside a podcast, the episode's own image when the phone has it, otherwise the podcast's cover), a progress bar on started episodes, and podcasts as a cover grid; unlike on the phone, a podcast shows only episodes that are neither played nor dismissed, at most the newest 100, under an Unplayed heading; no Stop button in the car or in the phone's notification while connected to the car, where it would end the session; voice search by podcast title; works with the app closed).
 - **OPML**: import and export subscriptions via the clipboard in Settings.
+
+### Watch app (Wear OS)
+
+A small player for listening to headphones without the phone. It needs a server and Wear OS 6 or newer.
+
+- **Looks after its own episodes**: keeps three of them on the watch, the newest one in progress and then the start of the queue. It downloads new ones on the charger over Wi-Fi and deletes finished ones.
+- **Player**: play and pause, 15 seconds back, 30 seconds forward, volume by the bezel or crown, and the time left. It continues with the next queued episode on the watch. Without headphones it opens the watch's choice of Bluetooth devices.
+- **Shared positions**: starts where you stopped on another device and sends its own position back. Without a network it waits with both until there is one.
+- **System integration**: a tile that continues the last episode, media controls, headset buttons, and a dimmed screen that shows when the episode ends.
+- **Sign-in from the phone**: the phone app offers it in **Settings → Server** when it finds a watch with EasyPodcast. The watch gets its own revocable token, so you type nothing on it.
 
 ### Linux app
 
@@ -231,6 +241,17 @@ To try the app without creating a release key, skip `key.properties` (`flutter b
 
 Install the APK on your phone (for example by transferring it to the device or running `adb install app/build/app/outputs/flutter-apk/app-release.apk` from the repository root). Because the APK is installed outside Google Play, using Android Auto requires enabling **Unknown sources** in Android Auto developer settings.
 
+#### Wear OS
+
+The watch app is a separate Gradle project. It needs the Android SDK and JDK 21 or newer.
+
+```sh
+cd wear
+./gradlew assembleRelease
+```
+
+It is signed with the key from `app/android/key.properties`, or with the Android debug key when that file is missing. The phone can sign in only a watch app signed with the same key as its own. Install the APK from `wear/build/outputs/apk/release/` with `adb install` over the watch's wireless debugging, then open **Settings → Server** in the phone app.
+
 #### Linux
 
 Install the Linux build libraries (on Debian/Ubuntu):
@@ -308,6 +329,7 @@ The journal keeps up to 500 applied or uncertain entries. A subscription, feed a
 - `server/feed/` – feed processing and episode matching shared by the server and the app library
 - `server/applib/` and `app/hook/` – C API and build hook for the bundled Go library
 - `app/` – Flutter app for Android and Linux ([app/README.md](app/README.md))
+- `wear/` – Kotlin app for Wear OS watches
 - `tools/` – local end-to-end test runner (`tools/e2e-server.sh`)
 - `branding/` – SVG app icons and generator script (`branding/generate.sh`)
 - `docs/` – product specification in Czech ([docs/specifikace.md](docs/specifikace.md)), architecture and API contract ([docs/architecture.md](docs/architecture.md)), and GUI mockups ([docs/gui/navrh-gui.html](docs/gui/navrh-gui.html))
@@ -343,6 +365,13 @@ cd app
 cmake -S linux -B build/linux/x64/release -DBUILD_TESTING=ON
 cmake --build build/linux/x64/release --target desktop_font_test
 ctest --test-dir build/linux/x64/release --output-on-failure
+```
+
+The watch app's tests run on the computer. They also compare its screens with the images in `wear/src/test/screenshots/`; after an intended change, save new ones with `recordRoborazziDebug`.
+
+```sh
+cd wear
+./gradlew verifyRoborazziDebug
 ```
 
 Server–client end-to-end tests (`tools/e2e-server.sh`):
