@@ -69,11 +69,14 @@ class PlayerService : MediaSessionService(), Player.Listener {
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_easypodcast) },
         )
         scope.launch {
-            // Signing in to another server takes the loaded episode away.
             Store.library.collect { library ->
-                if (id != null && library.episodes.none { it.id == id }) {
+                val loaded = library.episodes.find { it.id == id }
+                if (id != null && loaded == null) {
+                    // The watch was signed in to another server.
                     starting?.cancel(false)
                     clear()
+                } else if (loaded != null && !loaded.finished && !exo.isPlaying) {
+                    follow(loaded)
                 }
             }
         }
@@ -177,15 +180,18 @@ class PlayerService : MediaSessionService(), Player.Listener {
     }
 
     private fun play(episode: Episode) {
-        val position = episode.state.positionMs
-        if (episode.id != id) {
-            exo.setMediaItem(episode.item(), position)
-        } else if (abs(exo.currentPosition - position) >= 1_000) {
-            exo.seekTo(position)
-        }
-        reportedPosition = exo.currentPosition
+        if (episode.id == id) follow(episode) else exo.setMediaItem(episode.item(), episode.state.positionMs)
         exo.prepare()
         exo.play()
+    }
+
+    /** Moves the loaded episode to where another device left it. */
+    private fun follow(episode: Episode) {
+        val position = episode.state.positionMs
+        if (abs(exo.currentPosition - position) >= 1_000) {
+            exo.seekTo(position)
+            reportedPosition = position
+        }
     }
 
     private fun clear() {
@@ -233,18 +239,19 @@ class PlayerService : MediaSessionService(), Player.Listener {
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState != Player.STATE_ENDED || !exo.playWhenReady) return
-        getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyPodcast:advance")
-            .acquire(10_000)
         report(ended = true)
         exo.pause()
         // The finished episode stays loaded until the next one starts. With an empty player the service would
         // leave the foreground, and Android silences what starts in the background.
-        start(library.queue.filter { id -> library.playable.any { it.id == id } })
+        start(library.queue.filter { next -> library.playable.any { it.id == next } })
     }
 
     private fun report(ended: Boolean = false) {
         val episode = id ?: return
+        // When playback stops, the processor may fall asleep before the position is sent or the next episode starts.
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyPodcast:report")
+            .acquire(10_000)
         val position = exo.currentPosition
         if (ended || position != reportedPosition) {
             reportedPosition = position

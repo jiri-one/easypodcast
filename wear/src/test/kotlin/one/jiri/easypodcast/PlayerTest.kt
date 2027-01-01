@@ -141,6 +141,15 @@ class PlayerTest {
         assertTrue(player.currentPosition in paused..paused + 999)
     }
 
+    @Test fun aPausedEpisodeFollowsAnotherDeviceSoThatSkippingDoesNotReturn() {
+        startAndPause()
+        Store.update { it.change(1) { episode(1, positionMs = 20_000, minute = 100) } }
+        until { player.currentPosition == 20_000L }
+        assertEquals(20_000L, saved(1).positionMs)
+        player.seekForward()
+        assertEquals(50_000L, saved(1).positionMs)
+    }
+
     @Test fun pauseCancelsTheOutstandingCheck() {
         startAndPause()
         main.idleFor(Duration.ofSeconds(31))
