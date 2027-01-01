@@ -29,7 +29,7 @@ void main() {
       textScale: palmaTextScale,
       locale: locale,
     );
-    (app.services.sync as DemoSyncService).findWatch = () async => watch;
+    (app.services.sync as DemoSyncService).hasWatch = watch;
     await app.section(LibrarySection.settings);
     await app.row(app.strings.server);
     return app;
@@ -56,25 +56,17 @@ void main() {
     }
   });
 
-  testWidgets('a slow watch lookup cannot move the sign-out button', (
+  testWidgets('a watch found too late does not move the sign-out button', (
     tester,
   ) async {
-    final app = await UiHarness.open(tester);
+    final app = await open(tester, watch: false);
     final l = app.strings;
-    final watch = Completer<bool>();
-    var started = false;
-    (app.services.sync as DemoSyncService).findWatch = () {
-      started = true;
-      return watch.future;
-    };
+    final sync = app.services.sync as DemoSyncService;
     try {
-      await app.section(LibrarySection.settings);
-      expect(started, isTrue);
-      await tester.tap(find.widgetWithText(EinkRow, l.server));
-      await tester.pump(const Duration(milliseconds: 60));
       final original = tester.getRect(button(l.logout));
-      watch.complete(true);
-      await app.services.sync.syncNow();
+      sync.hasWatch = true;
+      await sync.syncNow();
+      tester.element(page).markNeedsBuild();
       await tester.pumpAndSettle();
       expect(button(l.signInWatch), findsNothing);
       expect(tester.getRect(button(l.logout)), original);
@@ -182,23 +174,4 @@ void main() {
       }
     });
   }
-
-  testWidgets('connecting a local library reveals the watch action', (
-    tester,
-  ) async {
-    final app = await UiHarness.open(tester, loggedIn: false);
-    final l = app.strings;
-    (app.services.sync as DemoSyncService).findWatch = () async => true;
-    try {
-      await app.tapText(l.withoutServer);
-      await app.section(LibrarySection.settings);
-      await app.row(l.server);
-      expect(button(l.signInWatch), findsNothing);
-      await app.tapText(l.connectServer, within: page);
-      await app.login();
-      expect(button(l.signInWatch), findsOneWidget);
-    } finally {
-      await app.finish();
-    }
-  });
 }

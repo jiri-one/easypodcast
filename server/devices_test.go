@@ -18,7 +18,7 @@ func TestAddDevice(t *testing.T) {
 	}
 	add := func() testClient {
 		t.Helper()
-		w := phone.request(t.Context(), "POST", "/api/devices", `{"device_name":" Jiří's watch "}`, "")
+		w := phone.request(t.Context(), "POST", "/api/devices", `{"device_name":" Žofie's watch "}`, "")
 		if w.Code != 201 || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("add device returned HTTP %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
 		}
@@ -34,7 +34,7 @@ func TestAddDevice(t *testing.T) {
 		if err := devicesCommand(t.Context(), phone.store, []string{"list"}, &out); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out.String(), "\n"+strconv.FormatInt(result.ID, 10)+"\t"+`" Jiří's watch "`+"\t") {
+		if !strings.Contains(out.String(), "\n"+strconv.FormatInt(result.ID, 10)+"\t"+`" Žofie's watch "`+"\t") {
 			t.Fatal("device list is missing the new device id and name")
 		}
 		watch := phone

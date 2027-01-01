@@ -97,7 +97,10 @@ abstract class SyncService {
 
   Future<void> logout();
 
-  Future<bool> hasWatch();
+  /// What the last [lookForWatch] found.
+  bool get hasWatch;
+
+  Future<void> lookForWatch();
 
   Future<void> signInWatch();
 

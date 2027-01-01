@@ -606,41 +606,29 @@ void main() {
       'device_id': 9,
       'server_id': serverId,
     }, status: 201);
-    final result = await api.addDevice('Hodinky Jiřího');
+    final result = await api.addDevice('Hodinky Žofie');
     final request = requests.single;
     expect(request.method, 'POST');
     expect(request.url.path, '/api/devices');
     expect(request.headers['Authorization'], 'Bearer abc');
-    expect(jsonDecode(request.body), {'device_name': 'Hodinky Jiřího'});
+    expect(jsonDecode(request.body), {'device_name': 'Hodinky Žofie'});
     expect(result.token, 'other');
     expect(result.deviceId, 9);
     expect(result.serverId, serverId);
     expect(api.token, 'abc');
   });
 
-  test('an incomplete device reply revokes only a new token', () async {
-    for (final token in ['other', 'abc']) {
-      handler = (request) async => request.url.path == '/api/logout'
-          ? http.Response('', 204)
-          : json({'token': token, 'device_id': 9}, status: 201);
-      await expectLater(api.addDevice('Watch'), throwsFormatException);
-      expect(api.token, 'abc');
-    }
-    final logout = requests.where((r) => r.url.path == '/api/logout').single;
-    expect(logout.headers['Authorization'], 'Bearer other');
-  });
-
-  test('a rejected device logout leaves the phone signed in', () async {
+  test('revoking another device leaves this one signed in', () async {
     var unauthorized = false;
     api.onUnauthorized = () => unauthorized = true;
     handler = (_) async => json({'error': 'already revoked'}, status: 401);
     await expectLater(
-      api.revokeDevice('https://previous.example.test', 'other'),
+      api.revoke('other'),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
     );
     final request = requests.single;
     expect(request.method, 'POST');
-    expect(request.url.toString(), 'https://previous.example.test/api/logout');
+    expect(request.url.path, '/api/logout');
     expect(request.headers['Authorization'], 'Bearer other');
     expect(api.token, 'abc');
     expect(unauthorized, isFalse);

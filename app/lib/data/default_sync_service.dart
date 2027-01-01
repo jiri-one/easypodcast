@@ -186,61 +186,43 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   @override
   String get deviceName => _store.meta(MetaKey.deviceName) ?? '';
 
-  static const _discoveryTimeout = Duration(seconds: 3);
-
-  bool get _canSignInWatch =>
-      defaultTargetPlatform == TargetPlatform.android &&
-      !isLocal &&
-      isLoggedIn &&
-      !_loggingOut &&
-      !_disconnecting;
+  bool _watchFound = false;
 
   @override
-  Future<bool> hasWatch() async {
-    if (!_canSignInWatch) return false;
+  bool get hasWatch => _watchFound && !isLocal && isLoggedIn;
+
+  @override
+  Future<void> lookForWatch() async {
     try {
-      final found = await watchChannel
-          .invokeMethod<bool>('hasWatch')
-          .timeout(_discoveryTimeout);
-      return found == true && _canSignInWatch;
+      _watchFound = await watchChannel.invokeMethod<bool>('hasWatch') ?? false;
     } on Object {
-      return false;
+      _watchFound = false;
     }
   }
 
   @override
   Future<void> signInWatch() async {
-    final session = _session;
-    void checkSession() {
-      if (session != _session || !_canSignInWatch) {
-        throw StateError('No active phone session');
-      }
-    }
-
     final watch = await watchChannel
         .invokeMapMethod<String, String>('reachableWatch')
-        .timeout(_discoveryTimeout);
+        .timeout(const Duration(seconds: 3));
     if (watch == null) throw const WatchNotNearby();
-    checkSession();
-    final id = watch['id']!;
-    final url = _api.serverUrl;
     final login = await _api.addDevice(watch['name']!);
     try {
-      checkSession();
-      final bytes = utf8.encode(
-        jsonEncode({
-          'server_url': url,
-          'token': login.token,
-          'server_id': login.serverId,
-        }),
-      );
+      final session = jsonEncode({
+        'server_url': _api.serverUrl,
+        'token': login.token,
+        'server_id': login.serverId,
+      });
       final confirmed = await watchChannel
-          .invokeMethod<bool>('sendSession', {'id': id, 'session': bytes})
+          .invokeMethod<bool>('sendSession', {
+            'id': watch['id'],
+            'session': utf8.encode(session),
+          })
           .timeout(const Duration(seconds: 15));
       if (confirmed != true) throw StateError('Watch did not confirm sign-in');
     } on Object {
       await _api
-          .revokeDevice(url, login.token, timeout: logoutSendTimeout)
+          .revoke(login.token, timeout: logoutSendTimeout)
           .onError((_, _) {});
       rethrow;
     }

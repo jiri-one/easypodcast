@@ -80,8 +80,6 @@ class _LibraryHomeState extends State<_LibraryHome> {
     widget.services.sync.status,
   ]);
   final _pages = <_Page>[];
-  Future<bool>? _watch;
-  bool _hasWatch = false;
   final _scrollPositions = PageStorageBucket();
   int? _searchPodcastId;
   final _searchTitles = <String, String>{};
@@ -178,7 +176,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
     setState(() {
       _menuOpen = false;
       if (section == LibrarySection.settings) {
-        _watch = widget.services.sync.hasWatch();
+        unawaited(widget.services.sync.lookForWatch());
         final settings = _pages.indexWhere(
           (page) => page.screen == _Screen.settings,
         );
@@ -1096,18 +1094,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
     };
   }
 
-  Future<void> _openServer() async {
-    final sync = widget.services.sync;
-    final found = await watchForServerPage(_watch ?? sync.hasWatch());
-    if (!mounted || _listPage?.screen != _Screen.settings) return;
-    if (sync.isLocal) _watch = null;
-    _hasWatch = found;
-    _open(_Screen.server);
-  }
-
   Widget _settingsBody() => SettingsPage(
     playback: _playback,
-    onServer: _openServer,
+    onServer: () => _open(_Screen.server),
     onFeeds: () => _open(_Screen.feeds),
     onOpml: () => _open(_Screen.opml),
     onBackup: () => _open(_Screen.backup),
@@ -1285,7 +1274,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       case _Screen.settings:
         return _settingsBody();
       case _Screen.server:
-        return ServerPage(services: services, hasWatch: _hasWatch);
+        return ServerPage(services: services);
       case _Screen.feeds:
         return FeedStatusPage(
           services: services,

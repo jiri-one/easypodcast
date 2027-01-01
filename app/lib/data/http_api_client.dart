@@ -176,38 +176,12 @@ class HttpApiClient implements ApiClient {
     serverId: body['server_id'] as String,
   );
 
-  Future<LoginResult> addDevice(String name, {Duration? timeout}) async {
-    final url = _serverUrl;
-    final ownToken = token;
-    final response = await _send(
-      'POST',
-      '/api/devices',
-      json: {'device_name': name},
-      timeout: timeout,
-    );
-    final body = _object(response);
-    final added = body['token'];
-    if (added is! String || added.isEmpty || added == ownToken) {
-      throw const FormatException('Expected a new device token');
-    }
-    try {
-      return _loginResult(body);
-    } on TypeError {
-      await revokeDevice(
-        url,
-        added,
-        timeout: const Duration(seconds: 2),
-      ).onError((_, _) {});
-      throw const FormatException('Incomplete device session');
-    }
-  }
+  Future<LoginResult> addDevice(String name) async => _loginResult(
+    _object(await _send('POST', '/api/devices', json: {'device_name': name})),
+  );
 
-  Future<void> revokeDevice(
-    String url,
-    String deviceToken, {
-    Duration? timeout,
-  }) => HttpApiClient(
-    serverUrl: url,
+  Future<void> revoke(String deviceToken, {Duration? timeout}) => HttpApiClient(
+    serverUrl: _serverUrl,
     token: deviceToken,
     client: _client,
   ).logout(timeout: timeout);

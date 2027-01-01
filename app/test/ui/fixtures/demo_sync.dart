@@ -47,12 +47,13 @@ class DemoSyncService extends SyncService {
   final ValueNotifier<SyncStatus> _status;
   Future<void> Function(int id)? beforePlay;
   Future<void> Function(LibraryTransfer)? onTransfer;
-  Future<bool> Function()? findWatch;
   Future<void> Function()? onSignInWatch;
 
   @override
-  Future<bool> hasWatch() async =>
-      !isLocal && isLoggedIn && (await findWatch?.call() ?? false);
+  bool hasWatch = false;
+
+  @override
+  Future<void> lookForWatch() async {}
 
   @override
   Future<void> signInWatch() async => onSignInWatch?.call();
