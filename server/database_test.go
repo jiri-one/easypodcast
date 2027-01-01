@@ -123,9 +123,8 @@ func TestMigrateAsDatabaseOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var migrations int
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&migrations); err != nil || migrations != 9 {
-		t.Fatalf("migration count: %d, %v", migrations, err)
+	if err := s.checkSchema(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -244,9 +243,8 @@ func TestPasswordlessDatabaseURL(t *testing.T) {
 	if err := run(t.Context(), []string{"migrate"}); err != nil {
 		t.Fatal(err)
 	}
-	var count int
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != 9 {
-		t.Fatalf("migration via PGPASSWORD: %d, %v", count, err)
+	if err := newStore(pool).checkSchema(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 

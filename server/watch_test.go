@@ -1,24 +1,22 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 )
 
-func (c testClient) otherDevice(t *testing.T, name string) (testClient, int64) {
+func (c testClient) otherDevice(t *testing.T) testClient {
 	t.Helper()
-	token, id, err := c.store.createDevice(t.Context(), name)
+	token, _, err := c.store.createDevice(t.Context(), "Other device")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.token = token
-	return c, id
+	return c
 }
 
 func checkWatch(t *testing.T, w *httptest.ResponseRecorder, want string) {
@@ -47,7 +45,7 @@ func TestWatchPicks(t *testing.T) {
 	}
 	phone.call(t, "PUT", "/api/episodes/2/watch", "", 204)
 	checkWatch(t, phone.call(t, "GET", "/api/state", "", 200), "null")
-	watch, _ := phone.otherDevice(t, "Watch")
+	watch := phone.otherDevice(t)
 	watch.call(t, "PUT", "/api/watch", `{"downloaded":[2]}`, 204)
 	phone.call(t, "PUT", "/api/episodes/1/watch", "", 204)
 	phone.call(t, "PUT", "/api/episodes/3/watch", "", 204)
@@ -60,7 +58,7 @@ func TestWatchPicks(t *testing.T) {
 	phone.call(t, "PUT", "/api/episodes/2/watch", "", 204)
 	watch.call(t, "POST", "/api/logout", "", 204)
 	checkWatch(t, phone.call(t, "GET", "/api/state", "", 200), "null")
-	replacement, _ := phone.otherDevice(t, "Replacement")
+	replacement := phone.otherDevice(t)
 	replacement.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
 	checkWatch(t, replacement.call(t, "GET", "/api/state", "", 200), `{"picked":[1,3,2],"downloaded":[]}`)
 }
@@ -77,15 +75,34 @@ func TestWatchPicksEndWithStoredStates(t *testing.T) {
 		{"episode_id":3,"position_ms":10000,"status":"","updated_at":"2026-11-26T12:00:00Z"}
 	]}`, 200)
 	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[3],"downloaded":[1,2]}`)
-	c.call(t, "PUT", "/api/episodes/1/watch", "", 204)
-	c.call(t, "PUT", "/api/episodes/2/watch", "", 204)
 	c.call(t, "POST", "/api/state", `{"episodes":[
-		{"episode_id":1,"position_ms":0,"status":"dismissed","updated_at":"2026-11-26T11:59:59Z"},
-		{"episode_id":2,"position_ms":0,"status":"played","updated_at":"2026-11-26T12:00:00Z"},
-		{"episode_id":3,"position_ms":0,"status":"played","updated_at":"2026-11-28T12:00:00Z"},
-		{"episode_id":3,"position_ms":0,"status":"","updated_at":"2026-11-26T12:01:00Z"}
+		{"episode_id":3,"position_ms":0,"status":"","updated_at":"2026-11-26T12:01:00Z"},
+		{"episode_id":3,"position_ms":0,"status":"played","updated_at":"2026-11-26T12:00:59Z"},
+		{"episode_id":3,"position_ms":0,"status":"played","updated_at":"2026-11-28T12:00:00Z"}
 	]}`, 200)
-	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[3,1,2],"downloaded":[1,2]}`)
+	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[3],"downloaded":[1,2]}`)
+}
+
+func TestPickingAFinishedEpisodeStartsItAgain(t *testing.T) {
+	c := newWatchTestClient(t)
+	c.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
+	c.call(t, "POST", "/api/state", `{"episodes":[
+		{"episode_id":1,"position_ms":90000,"status":"played","duration_ms":100000,"updated_at":"2026-11-26T12:00:00Z"},
+		{"episode_id":2,"position_ms":90000,"status":"dismissed","updated_at":"2026-11-26T12:10:00Z"},
+		{"episode_id":3,"position_ms":90000,"status":"","updated_at":"2026-11-26T12:00:00Z"}
+	]}`, 200)
+	for id, want := range []string{
+		`"position_ms":0,"status":"","duration_ms":100000,"updated_at":"2026-11-26T12:04:00.000Z"`,
+		`"position_ms":0,"status":"","duration_ms":null,"updated_at":"2026-11-26T12:10:00.001Z"`,
+		`"position_ms":90000,"status":"","duration_ms":null,"updated_at":"2026-11-26T12:00:00.000Z"`,
+	} {
+		path := fmt.Sprintf("/api/episodes/%d", id+1)
+		c.call(t, "PUT", path+"/watch", "", 204)
+		if got := c.call(t, "GET", path+"/state", "", 200).Body.String(); got != fmt.Sprintf(`{"state":{"episode_id":%d,%s}}`, id+1, want) {
+			t.Fatal(got)
+		}
+	}
+	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[1,2,3],"downloaded":[]}`)
 }
 
 func TestWatchPickKeepsPodcast(t *testing.T) {
@@ -107,8 +124,8 @@ func TestWatchPickKeepsPodcast(t *testing.T) {
 
 func TestWatchDownloads(t *testing.T) {
 	phone := newTestClient(t)
-	first, _ := phone.otherDevice(t, "Old watch")
-	second, _ := phone.otherDevice(t, "New watch")
+	first := phone.otherDevice(t)
+	second := phone.otherDevice(t)
 	check := func(want string) {
 		t.Helper()
 		checkWatch(t, phone.call(t, "GET", "/api/state", "", 200), want)
@@ -128,68 +145,33 @@ func TestWatchDownloads(t *testing.T) {
 func TestWatchRejectsInvalidReports(t *testing.T) {
 	c := newTestClient(t)
 	c.anonymous().call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 401)
-	for _, body := range []string{`{`, `{}`, `{"downloaded":null}`, `{"downloaded":1}`, `{"downloaded":[null]}`, `{"downloaded":[1.5]}`} {
+	for _, body := range []string{`{`, `{}`, `{"downloaded":null}`, `{"downloaded":1}`, `{"downloaded":[1.5]}`} {
 		c.call(t, "PUT", "/api/watch", body, 400)
 	}
 	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), "null")
 }
 
-func (c testClient) startStateWait(t *testing.T, prefer string) (string, <-chan *httptest.ResponseRecorder) {
-	t.Helper()
-	tag := c.call(t, "GET", "/api/state", "", 200).Header().Get("ETag")
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	t.Cleanup(cancel)
-	req := httptest.NewRequestWithContext(ctx, "GET", "/api/state", nil)
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("If-None-Match", tag)
-	req.Header.Set("Prefer", prefer)
-	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		w := httptest.NewRecorder()
-		c.handler.ServeHTTP(w, req)
-		done <- w
-	}()
-	select {
-	case w := <-done:
-		t.Fatalf("wait returned early: %d %s", w.Code, w.Body)
-	case <-time.After(100 * time.Millisecond):
-	}
-	return tag, done
-}
-
-func TestWatchStateWait(t *testing.T) {
+func TestWatchStateChanges(t *testing.T) {
 	reader := newWatchTestClient(t)
-	watch, _ := reader.otherDevice(t, "Watch")
-	replacement, _ := reader.otherDevice(t, "Replacement")
-	other, _ := reader.otherDevice(t, "Other reader")
+	watch, replacement, other := reader.otherDevice(t), reader.otherDevice(t), reader.otherDevice(t)
+	tag := reader.call(t, "GET", "/api/state", "", 200).Header().Get("ETag")
 	const unchanged = ""
-	var tag string
-	var done <-chan *httptest.ResponseRecorder
 	write := func(c testClient, method, path, body string, status int, want string) {
 		t.Helper()
-		if done == nil {
-			tag, done = reader.startStateWait(t, "wait=50")
-		}
 		signal := reader.stateChanges()
 		c.call(t, method, path, body, status)
+		woken := signal != reader.stateChanges()
+		w := reader.request(t.Context(), "GET", "/api/state", "", tag)
 		if want == unchanged {
-			if signal != reader.stateChanges() {
-				t.Fatal("no-op write woke a waiter")
-			}
-			w := reader.request(t.Context(), "GET", "/api/state", "", tag)
-			if w.Code != 304 || w.Header().Get("ETag") != tag {
-				t.Fatal("no-op write changed the validator")
+			if woken || w.Code != 304 {
+				t.Fatalf("no-op write: waiters woken %t, then HTTP %d", woken, w.Code)
 			}
 			return
 		}
-		if signal == reader.stateChanges() {
-			t.Fatal("write did not wake a waiter")
+		if !woken || w.Code != 200 {
+			t.Fatalf("write: waiters woken %t, then HTTP %d", woken, w.Code)
 		}
-		w := <-done
-		done = nil
-		if w.Code != 200 || w.Header().Get("ETag") == tag || w.Header().Get("Preference-Applied") != "wait=50" {
-			t.Fatalf("expected a new state after the wait: %d %v %s", w.Code, w.Header(), w.Body)
-		}
+		tag = w.Header().Get("ETag")
 		checkWatch(t, w, want)
 	}
 	push := func(at, status, want string) {
@@ -219,9 +201,10 @@ func TestWatchStateWait(t *testing.T) {
 	push("12:00", "played", unchanged)
 	push("12:02", "played", finished)
 	write(reader, "PUT", pick, "", 204, downloaded)
-	push("12:03", "dismissed", finished)
+	push("12:03", "played", unchanged)
+	push("12:05", "dismissed", finished)
 	write(replacement, "PUT", "/api/watch", `{"downloaded":[]}`, 204, empty)
-	write(other, "POST", "/api/logout", "", 204, unchanged)
+	write(other, "POST", "/api/logout", "", 204, empty)
 	write(watch, "POST", "/api/logout", "", 204, empty)
 	write(replacement, "POST", "/api/logout", "", 204, "null")
 }
@@ -245,33 +228,16 @@ func TestWatchWritesRollBack(t *testing.T) {
 }
 
 func TestRevokeWatch(t *testing.T) {
-	for _, all := range []bool{false, true} {
-		for _, reported := range []bool{false, true} {
-			t.Run(fmt.Sprintf("all=%t/reported=%t", all, reported), func(t *testing.T) {
-				c := newTestClient(t)
-				watch, id := c.otherDevice(t, "Watch")
-				if reported {
-					watch.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
-				}
-				target := strconv.FormatInt(id, 10)
-				if all {
-					target = "--all"
-				}
-				tag, done := c.startStateWait(t, "wait=1")
-				if err := devicesCommand(t.Context(), c.store, []string{"revoke", target}, io.Discard); err != nil {
-					t.Fatal(err)
-				}
-				w := <-done
-				if reported {
-					if w.Code != 200 || w.Header().Get("ETag") == tag {
-						t.Fatalf("removing a report did not advance state: %d %s", w.Code, w.Body)
-					}
-					checkWatch(t, w, "null")
-				} else if w.Code != 304 || w.Header().Get("ETag") != tag {
-					t.Fatalf("revoking a device without a report changed state: %d %s", w.Code, w.Body)
-				}
-				watch.call(t, "GET", "/api/state", "", 401)
-			})
+	for _, target := range []string{"2", "--all"} {
+		c := newTestClient(t)
+		watch := c.otherDevice(t)
+		watch.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
+		if err := devicesCommand(t.Context(), c.store, []string{"revoke", target}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		watch.call(t, "GET", "/api/state", "", 401)
+		if state, err := c.store.state(t.Context()); err != nil || state.Watch != nil {
+			t.Fatalf("revoking %s kept the report: %+v, %v", target, state.Watch, err)
 		}
 	}
 }

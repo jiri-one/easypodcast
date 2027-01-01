@@ -49,7 +49,8 @@ type episode struct {
 
 type episodeDetail struct {
 	episode
-	Description string `json:"description"`
+	PodcastTitle string `json:"podcast_title"`
+	Description  string `json:"description"`
 }
 
 type episodeState struct {

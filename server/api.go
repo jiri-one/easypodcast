@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -667,18 +666,18 @@ func (a *api) setWatchPick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	changed, err := a.store.setWatchPick(r.Context(), id, r.Method == http.MethodPut)
+	changed, err := a.store.setWatchPick(r.Context(), id, r.Method == http.MethodPut, a.now())
 	a.finishStateChange(w, r, changed, err)
 }
 
 func (a *api) reportWatchDownloads(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Downloaded []*int64 `json:"downloaded"`
+		Downloaded []int64 `json:"downloaded"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if input.Downloaded == nil || slices.Contains(input.Downloaded, nil) {
+	if input.Downloaded == nil {
 		apiError(w, http.StatusBadRequest, "downloaded must be a list of episode IDs")
 		return
 	}

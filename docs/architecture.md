@@ -162,8 +162,8 @@ Derived values, the same everywhere:
     the client refreshes the podcasts and the changed episode lists to get the episode.
 13. Episodes are picked for the watch only online, directly on the server, like a subscription. A
     pick ends when its episode becomes played or dismissed. Picking a played or dismissed episode
-    also clears its status and position, as enqueueing does. Clients show a change of `watch` at
-    once, unlike a moved position.
+    clears its status and position, here on the server, so a picked episode is never finished.
+    Clients show a change of `watch` at once, unlike a moved position.
 
 ## HTTP API v1
 
@@ -189,12 +189,12 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 | `GET /api/podcasts/{id}/search` | `q` (at least two characters after trimming whitespace), optional `played=true` or `played=false` | 200 `{"episode_ids": [episode IDs]}` in episode list order, up to 200. Every whitespace-separated term must occur in the title or plain-text description, ignoring case and diacritics. `true` selects stored status `played`, `false` selects all other episodes, including those without state. Omit `played` to search all states. The filter applies before the limit. 400 for a missing or short query or an invalid `played` value, 404 for a missing podcast. |
 | `GET /api/search` | `q` (at least two characters after trimming whitespace), optional `played=true` or `played=false` | 200 `{"episode_ids": [episode IDs]}` for subscribed podcasts, up to 100. Uses the same matching and filtering rules before the limit, excluding episodes with every term in the title because the app matches titles itself. Sorts by publication date, newest first, with undated episodes last and higher IDs first when dates tie. 400 for a missing or short query or an invalid `played` value. |
 | `GET /api/directory` | `q` (at least two characters after trimming whitespace) | 200 `[{"feed_url", "title", "author", "image_url", "subscribed"}]`: at most 25 podcasts in Apple's order, after Youradio Talk's matches when no Apple result matches; `image_url` is nullable; `subscribed` is true when `feed_url` is a known address of a subscribed podcast. 404 when directory search is off, 400 for a missing or short query, 502 when Apple fails, times out or answers with something unusable; a failed Youradio request still answers 200 with Apple's list. A result is subscribed with `POST /api/podcasts`. |
-| `GET /api/episodes/{id}` | – | 200 Episode plus `"description"` (plain text, links written as URLs) |
+| `GET /api/episodes/{id}` | – | 200 Episode plus `"podcast_title"` and `"description"` (plain text, links written as URLs) |
 | `GET /api/episodes/{id}/thumbnail` | `image`: the episode's image address as the app knows it | 200 `image/jpeg`: the middle square of the episode's own image, at most 128 × 128 px (limits in `server/README.md`). 404 for an unknown episode or when its image address is missing or differs from `image`, 502 when the image cannot be fetched or read |
 | `GET /api/state` | Optional `If-None-Match`; optional `Prefer: wait=N` (whole seconds, at most 60) | 200 `{"episodes": [EpisodeState], "queue": Queue or null, "watch": WatchEpisodes or null, "server_time", "server_id"}` with `ETag`, or 304 with an empty body when the validator matches. With a wait and a matching validator, the reply comes when a state change commits (200) or after N seconds (304). Every 200 and 304 reply to a valid wait carries `Preference-Applied: wait=N`. |
 | `POST /api/state` | `{"server_id": "<stored UUID>", "episodes": [EpisodeState], "queue": Queue}`, all fields optional | 200 `{"episodes": [EpisodeState as stored], "queue": Queue or null, "unknown": [episode IDs], "future": [episode IDs or "queue"], "server_id": "<current UUID>"}`. 409 `{"error": "server identity changed", "server_id": "<current UUID>"}` when the supplied UUID differs. |
 | `GET /api/episodes/{id}/state` | – | 200 `{"state": EpisodeState or null}` |
-| `PUT` or `DELETE /api/episodes/{id}/watch` | – | 204; PUT picks the episode for the watch whatever its state, DELETE ends the pick. Picking it again keeps its place. 404 for an unknown episode |
+| `PUT` or `DELETE /api/episodes/{id}/watch` | – | 204; PUT picks the episode for the watch and clears a played or dismissed state, DELETE ends the pick. Picking it again keeps its place. 404 for an unknown episode |
 | `PUT /api/watch` | `{"downloaded": [episode IDs]}` | 204; a watch reports all episodes whose whole file it has. 400 without the list |
 | `POST /api/refresh` | – | 202 `{"running", "done", "total"}`, queues or joins a manual pass over all subscribed feeds |
 | `GET /api/refresh` | – | 200 `{"running", "done", "total"}`, current manual refresh status |
@@ -248,8 +248,8 @@ gets 413.
   the state transaction. A 409 or a changed UUID tells the client to discard its local copy and
   pending changes and fetch all podcasts, episodes and state again. A 304 on `GET /api/state`
   confirms the UUID and state covered by the saved validator. The state validator changes when
-  the UUID, an episode state, the queue, or `watch` changes. `GET /api/state` provides
-  `server_time` on 200.
+  the UUID, an episode state, the queue, or `watch` changes, and when a device is removed.
+  `GET /api/state` provides `server_time` on 200.
 - `watch.downloaded` is the report of the device added last among those that have reported.
   Removing a device removes its report. Picks stay, so a new watch takes them over.
 - A waiting state request holds no database connection. An API request that commits a change
@@ -596,9 +596,8 @@ The listener picks an episode in the app on the phone or the computer and does n
 ### What the watch keeps
 
 - **Wanted episodes**: all picked ones and the three the watch would keep without them, the newest one
-  in progress and then the queue as shown. They come from `GET /api/state`, their details from
-  `GET /api/episodes/{id}` and podcast names from `GET /api/podcasts`. The watch never fetches
-  episode lists.
+  in progress and then the queue as shown. They come from `GET /api/state` and their details from
+  `GET /api/episodes/{id}`. The watch never fetches lists of podcasts or episodes.
 - It saves only these episodes, others whose file it still has, and unsent changes, all with their
   states. The queue is read-only.
 - The list shows unfinished episodes with a complete file, at most three besides the picked ones. The

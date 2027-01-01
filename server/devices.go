@@ -28,14 +28,8 @@ func (s store) devices(ctx context.Context) ([]deviceInfo, error) {
 
 func (s store) revokeDevices(ctx context.Context, id *int64) (bool, error) {
 	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
-		var removed, reported bool
-		err := tx.QueryRow(ctx, `WITH revoked AS (
-			DELETE FROM devices WHERE $1::bigint IS NULL OR id = $1 RETURNING watch_downloads
-		) SELECT count(*) > 0, count(watch_downloads) > 0 FROM revoked`, id).Scan(&removed, &reported)
-		if err == nil && id != nil && !removed {
-			return false, pgx.ErrNoRows
-		}
-		return reported, err
+		tag, err := tx.Exec(ctx, "DELETE FROM devices WHERE $1::bigint IS NULL OR id = $1", id)
+		return tag.RowsAffected() != 0, err
 	})
 }
 
@@ -66,12 +60,12 @@ func devicesCommand(ctx context.Context, s store, args []string, out io.Writer) 
 		if err != nil || id <= 0 {
 			return errors.New("invalid device id")
 		}
-		_, err = s.revokeDevices(ctx, &id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("device not found")
-		}
+		revoked, err := s.revokeDevices(ctx, &id)
 		if err != nil {
 			return databaseError("could not revoke device", err)
+		}
+		if !revoked {
+			return errors.New("device not found")
 		}
 		return nil
 	default:

@@ -239,8 +239,9 @@ func (s store) episodes(ctx context.Context, podcastID int64) ([]*episode, error
 func (s store) episode(ctx context.Context, id int64) (episodeDetail, error) {
 	var result episodeDetail
 	var published *time.Time
-	err := s.db.QueryRow(ctx, "SELECT "+episodeColumns+", description FROM episodes WHERE id = $1", id).
-		Scan(append(result.scanArgs(&published), &result.Description)...)
+	err := s.db.QueryRow(ctx, "SELECT "+episodeColumns+`, description,
+		(SELECT p.title FROM podcasts p WHERE p.id = episodes.podcast_id) FROM episodes WHERE id = $1`, id).
+		Scan(append(result.scanArgs(&published), &result.Description, &result.PodcastTitle)...)
 	result.PublishedAt = nullableTimestamp(published)
 	return result, err
 }
@@ -353,7 +354,7 @@ func (s store) withStateLock(ctx context.Context, write func(tx pgx.Tx, serverID
 	return changed, err
 }
 
-func (s store) setWatchPick(ctx context.Context, id int64, picked bool) (bool, error) {
+func (s store) setWatchPick(ctx context.Context, id int64, picked bool, now time.Time) (bool, error) {
 	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
 		if err := tx.QueryRow(ctx, "SELECT id FROM episodes WHERE id = $1", id).Scan(nil); err != nil {
 			return false, err
@@ -361,13 +362,18 @@ func (s store) setWatchPick(ctx context.Context, id int64, picked bool) (bool, e
 		sql := "DELETE FROM watch_picks WHERE episode_id = $1"
 		if picked {
 			sql = "INSERT INTO watch_picks (episode_id) VALUES ($1) ON CONFLICT DO NOTHING"
+			if _, err := tx.Exec(ctx, `UPDATE episode_state SET position_ms = 0, status = '',
+				updated_at = greatest($2, updated_at + interval '1 millisecond')
+				WHERE episode_id = $1 AND status <> ''`, id, now); err != nil {
+				return false, err
+			}
 		}
 		tag, err := tx.Exec(ctx, sql, id)
 		return tag.RowsAffected() != 0, err
 	})
 }
 
-func (s store) reportWatchDownloads(ctx context.Context, deviceID int64, downloaded []*int64) (bool, error) {
+func (s store) reportWatchDownloads(ctx context.Context, deviceID int64, downloaded []int64) (bool, error) {
 	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
 		tag, err := tx.Exec(ctx, `UPDATE devices SET watch_downloads = $2
 			WHERE id = $1 AND watch_downloads IS DISTINCT FROM $2`, deviceID, downloaded)
@@ -445,7 +451,10 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 	}
 
 	batch := &pgx.Batch{}
-	var finished []int64
+	noteChange := func(tag pgconn.CommandTag) error {
+		result.changed = result.changed || tag.RowsAffected() != 0
+		return nil
+	}
 	for _, id := range ids {
 		if !exists[id] {
 			continue
@@ -455,15 +464,7 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 			ON CONFLICT (episode_id) DO UPDATE SET position_ms = EXCLUDED.position_ms,
 			status = EXCLUDED.status, duration_ms = EXCLUDED.duration_ms, updated_at = EXCLUDED.updated_at
 			WHERE EXCLUDED.updated_at > episode_state.updated_at`, id, e.PositionMS, e.Status, e.DurationMS, e.UpdatedAt.Time).
-			Exec(func(tag pgconn.CommandTag) error {
-				if tag.RowsAffected() != 0 {
-					result.changed = true
-					if e.Status != "" {
-						finished = append(finished, id)
-					}
-				}
-				return nil
-			})
+			Exec(noteChange)
 	}
 	if q != nil {
 		filtered := make([]int64, 0, len(q.EpisodeIDs))
@@ -474,18 +475,11 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 		}
 		batch.Queue(`INSERT INTO queue (episode_ids, updated_at) VALUES ($1,$2)
 			ON CONFLICT (singleton) DO UPDATE SET episode_ids = EXCLUDED.episode_ids, updated_at = EXCLUDED.updated_at
-			WHERE EXCLUDED.updated_at > queue.updated_at`, filtered, q.UpdatedAt.Time).Exec(func(tag pgconn.CommandTag) error {
-			result.changed = result.changed || tag.RowsAffected() != 0
-			return nil
-		})
+			WHERE EXCLUDED.updated_at > queue.updated_at`, filtered, q.UpdatedAt.Time).Exec(noteChange)
 	}
+	batch.Queue("DELETE FROM watch_picks w USING episode_state s WHERE s.episode_id = w.episode_id AND s.status <> ''")
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
-	}
-	if len(finished) != 0 {
-		if _, err := tx.Exec(ctx, "DELETE FROM watch_picks WHERE episode_id = ANY($1)", finished); err != nil {
-			return err
-		}
 	}
 	rows, err = tx.Query(ctx, "SELECT "+episodeStateColumns+`
 		FROM unnest($1::bigint[]) WITH ORDINALITY AS input(id, position)

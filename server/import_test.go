@@ -98,7 +98,7 @@ func TestPodcastImportAPI(t *testing.T) {
 		if err := json.Unmarshal([]byte(paperEpisodes[id-1]), &expected); err != nil {
 			t.Fatal(err)
 		}
-		expected.ID, expected.PodcastID = id, 1
+		expected.ID, expected.PodcastID, expected.PodcastTitle = id, 1, want.Title
 		if id == 5 {
 			expected.Link, expected.ImageURL = nil, nil
 		}
