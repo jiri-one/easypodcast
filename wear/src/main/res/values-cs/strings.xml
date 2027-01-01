@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remaining">zbývá %s</string>
+    <string name="elapsed">přehráno %s</string>
+    <string name="until">hraje do %s</string>
+    <string name="play">Přehrát</string>
+    <string name="pause">Pauza</string>
+    <string name="skip_back">Zpět o 15 sekund</string>
+    <string name="skip_forward">Vpřed o 30 sekund</string>
+    <string name="continue_listening">Pokračovat</string>
+    <string name="empty">Zatím tu nic není</string>
+    <string name="sign_in">Přihlas hodinky v\u00A0telefonu: Nastavení → Server</string>
+    <string name="queue_empty">Nic není rozposlouchané ani ve frontě</string>
+    <string name="downloading">Stahuji… %d %%</string>
+    <string name="waiting_charger">Díly se stáhnou na\u00A0nabíječce a\u00A0Wi-Fi</string>
+    <string name="waiting_wifi">Čeká na\u00A0Wi-Fi</string>
+    <string name="waiting_space">V\u00A0hodinkách je málo místa</string>
+    <string name="waiting_retry">Stažení se nepovedlo, zkusí se znovu</string>
+    <string name="connect_headphones">Připoj sluchátka</string>
+    <string name="playback_failed">Díl nejde přehrát</string>
+    <string name="tile_description">Přehraje tvůj díl z hodinek jedním ťuknutím</string>
+</resources>
