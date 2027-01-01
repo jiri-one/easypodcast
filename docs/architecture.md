@@ -31,6 +31,7 @@ keeps a local copy so that it works offline.
 | `app/lib/player/`, `app/lib/downloads/`, `app/test/player/`, `app/test/downloads/` | audio, notification, headset, Android Auto, downloads | WP-P |
 | `app/android/`, `app/linux/`, `.github/workflows/app.yml` | platform configuration, app CI | WP-P |
 | `app/lib/ui/`, `app/lib/l10n/`, `app/l10n.yaml`, `app/test/ui/` | screens, theme, texts | WP-U |
+| `wear/` | Wear OS app, a separate Gradle project in Kotlin | WP-W |
 | `docs/` | specification, this contract, GUI mockups | orchestrator |
 
 Rules for every agent:
@@ -168,6 +169,7 @@ JSON in UTF-8. Every endpoint except `POST /api/login` and `GET /health` needs
 |---|---|---|
 | `POST /api/login` | `{"username", "password", "device_name"}` | 200 `{"token", "device_id", "server_id"}`, 401 for wrong credentials, 429 when the per-address or global login limit is reached |
 | `POST /api/logout` | – | 204, revokes the token used |
+| `POST /api/devices` | `{"device_name"}` | 201 `{"token", "device_id", "server_id"}`: a new device of the same user with its own token, for a device where nobody can type the password. 400 for an invalid name, as on login |
 | `GET /api/podcasts` | – | 200 `[Podcast]`: every podcast that is subscribed, has an episode with a state, or has an episode in the queue; supports `ETag`/`If-None-Match` |
 | `GET /api/podcasts/preview` | `feed_url` | 200 `{"description", "link", "episode_count", "episodes": [{"title", "published_at", "duration_s"}]}` with at most five episodes, newest first. `link`, `published_at` and `duration_s` are nullable. An empty feed has `"episodes": []`. 422 for an invalid address or unusable feed. |
 | `POST /api/podcasts` | `{"feed_url"}` | 201 Podcast after a synchronous fetch (max 80 s overall), 200 if it existed (it is subscribed again), 422 if the URL is not a usable feed |
@@ -242,7 +244,9 @@ gets 413.
   wakes it; changes made by CLI commands show when the wait ends. A client going away and server
   shutdown end the wait.
 - Single user: a `users` table exists only for the login; devices have their own tokens (32 random
-  bytes, stored as SHA-256), revocable individually or together.
+  bytes, stored as SHA-256), revocable individually or together. A signed-in device can add another
+  one, which keeps its access when the first is revoked. After a loss, check `devices list` for
+  devices nobody knows.
 - `server/feed` handles feed requests, parsing, previews, directory search, text normalization,
   OPML and thumbnails. Both the server and the app export subscriptions without a title as OPML
   outlines with `xmlUrl` and no `text` attribute.
@@ -539,6 +543,63 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 - WP-U: `EasyPodcastApp` plus `lib/ui/demo/demo_main.dart`, an entry point with fake services and
   invented content, so the UI runs without a server: `flutter run -d linux -t lib/ui/demo/demo_main.dart`.
 
+## Watch app (Wear OS)
+
+A small player for listening to headphones without the phone. It is one more client of the server,
+with its own token. The phone only signs it in. It needs a server and plays only downloaded files.
+Kotlin, Compose for Wear OS and Media3, in its own Gradle project `wear/`. Google's Data Layer
+connects it to the phone app only when both have the same application ID and signing key.
+
+### Signing in from the phone
+
+1. The watch app declares the capability `easypodcast_watch`. When the phone knows a watch with it,
+   the Server page offers to sign the watch in.
+2. The phone looks for the watch within reach, asks the server for a token with `POST /api/devices`
+   under the name of the watch, and sends the watch a Data Layer request `/session` with
+   `{"server_url", "token", "server_id"}` in UTF-8 JSON. A request is delivered once and, unlike a
+   data item, never stored.
+3. The watch saves the session and replies `ok`. Without that reply in 15 s the phone revokes the new
+   token.
+
+Signing in again replaces the session and revokes the old token. A different `server_id` also clears
+what the watch keeps. After a 401 the watch asks to be signed in again and keeps its episodes and
+unsent positions.
+
+### What the watch keeps
+
+- **Wanted episodes**: the newest one in progress and the first two of the queue as shown. They come
+  from `GET /api/state`, their details from `GET /api/episodes/{id}` and podcast names from
+  `GET /api/podcasts`. The watch never fetches episode lists.
+- It saves only these episodes, others whose file it still has, and unsent changes, all with their
+  states. The queue is read-only.
+- The list shows at most three unfinished episodes with a complete file: those in progress first,
+  newest first, then in queue order.
+
+### Downloads
+
+- An hourly job runs only on the charger. It asks the system for Wi-Fi, because near the phone the
+  watch uses its slow Bluetooth connection, synchronises and downloads the missing wanted episodes
+  one at a time.
+- An interrupted file continues with `Range` and `If-Range`. At least 256 MB stay free.
+- A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it
+  until all wanted episodes are there, so there is always something to play.
+- The list says what missing episodes wait for: the charger, Wi-Fi, free space or another attempt.
+
+### Playback and positions
+
+- Synchronisation rules 2 to 5 and 9 to 12 apply, with these differences:
+  - A failed send waits for a system job that runs once a network is available, also when the app
+    is closed. Rule 5's retries while playing come from the next report.
+  - The watch fetches the state when its app opens and in the download job, not every 15 minutes.
+  - The server check of rule 7 happens before every start and before resuming after more than 30 s.
+    A finished episode is never started again: the watch moves on to the next one it has. Queue
+    advance uses only queued episodes that are on the watch.
+- The downloaded file is complete, so its end is the end of the episode.
+- Sound goes only to headphones or a speaker connected to the watch. Without them playback waits and
+  the system output picker opens.
+- Headphones, the system media controls and the tile use the same commands as the app. Previous and
+  next mean −15 s and +30 s, and play without an episode continues the first one in the list.
+
 ## Work packages
 
 - **WP-S, server** (Codex): everything under `server/` and the server CI.
@@ -554,5 +615,6 @@ runApp(EasyPodcastApp(services: AppServices(               // lib/ui/app_root.da
 - **WP-U, user interface** (Claude): `app/lib/ui/` and texts, following the GUI mockup in
   `docs/gui/` and the e-ink rules in the specification (section 8.1), against the `core/`
   interfaces with fakes in widget tests.
+- **WP-W, watch**: everything under `wear/`.
 - **Orchestrator** (Claude): this contract, `core/`, `main.dart`, integration, reviews, deployment
   to the home server, data import and installation on the devices.

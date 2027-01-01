@@ -13,6 +13,8 @@ vyřazení podle stavu dílu a fronty, scénář 11 a rozhodnuté otázky O1 až
 Úpravy z 29. 12.: aplikace umí běžet i bez serveru, přejít na server a zpátky bez ztráty knihovny
 a uložit ji do souboru (oddíl 4.5).
 
+Úpravy z 1. 1. 2027: malá aplikace pro hodinky na poslech bez telefonu (oddíl 4.6).
+
 ## 1. Cíl
 
 EasyPodcast je malý vlastní systém na poslech podcastů pro jednoho posluchače: server v Go na M1S
@@ -43,6 +45,7 @@ Hotovo je, když:
 | HiBreak | Android 14, e-ink, šířka asi 250 logických bodů | hlavní, každý den |
 | Boox Palma | Android 11, e-ink, jen Wi-Fi | občas, stejné díly jako HiBreak |
 | Boox Leaf2 | Android 11, e-ink, jen Wi-Fi | čtečka, od 27. 12. 2026 místo AntennaPodu |
+| Hodinky Galaxy Watch8 | Wear OS, Bluetooth a Wi-Fi, bez LTE | občas, poslech do sluchátek bez telefonu |
 | Auto | Android Auto z telefonu (O5) | procházení, přehrávání, skoky |
 | Sluchátka | Galaxy Buds 2 | pauza, pokračování, „další“, „předchozí“ |
 | PC | Manjaro, niri (Wayland), písmo z GTK (Liberation Sans 18, bez vyhlazování) | občas |
@@ -217,7 +220,32 @@ nedůvěryhodný obsah.
 - **Záloha** (jen bez serveru): „Uložit zálohu“ zapíše celou knihovnu do jednoho souboru a „Obnovit ze
   zálohy“ jí nahradí obsah aplikace, třeba v novém telefonu. Stažené díly v ní nejsou. Poškozený nebo
   cizí soubor aplikace odmítne a knihovna zůstane, jak byla.
-- MCP server (oddíl 4.4) bez serveru nefunguje.
+- MCP server (oddíl 4.4) ani aplikace v hodinkách (oddíl 4.6) bez serveru nefungují.
+
+### 4.6 Hodinky
+
+Když posluchač nemá telefon u sebe, hraje mu do sluchátek malá aplikace v hodinkách. S telefonem
+v kapse ji nepotřebuje: pauzu i skoky v telefonu umí systémové ovládání hodinek. Hodinky jsou
+u serveru další zařízení a telefon jim přehrávání nezprostředkuje.
+
+- **Přihlášení**: v telefonu Nastavení → Server → „Přihlásit hodinky“. Telefon si pro ně vyžádá vlastní
+  token a předá jim ho. Na hodinkách se nic nepíše.
+- **Stahování**: na nabíječce si hodinky přes Wi-Fi samy stáhnou naposledy rozposlouchaný díl a první
+  dva z fronty. Přehrané a vyřazené díly smažou hned, ostatní přebytečné až po stažení těch nových, aby
+  bylo pořád co poslouchat. Aspoň 256 MB nechají volných.
+- **Seznam**: nejvýš tři stažené díly se zbývajícím časem a velikostí. Když něco chybí, je tam napsané,
+  na co se čeká.
+- **Přehrávač**: název, pauza, −15 a +30 s, zbývající čas a průběh po obvodu displeje. Posouvat se po
+  obvodu nedá, aby pozici nezměnil náhodný dotyk. Po dohrání pokračuje další díl z fronty, který
+  v hodinkách je.
+- **Dlaždice Pokračovat** pustí první díl ze seznamu.
+- **Zvuk** jde jen do sluchátek nebo reproduktoru připojeného k hodinkám. Bez nich se otevře systémový
+  výběr výstupu.
+- **Pozice** se řídí oddílem 6. Bez sítě si je hodinky pamatují a pošlou později, i když je aplikace
+  zavřená.
+
+Podcasty se na hodinkách nepřidávají ani nehledají, nové díly se netřídí, fronta se neupravuje a popisy
+dílů tam nejsou.
 
 ## 5. Co systém dělat nebude
 
@@ -318,6 +346,7 @@ API (náčrt, JSON):
 |---|---|
 | `POST /api/login` | jméno, heslo a název zařízení → token zařízení |
 | `POST /api/logout` | zrušit token tohoto zařízení |
+| `POST /api/devices` | token pro další zařízení téhož posluchače, třeba pro hodinky |
 | `GET /api/state` | stav všech dílů a fronta |
 | `POST /api/state` | dávka stavů dílů, případně fronta |
 | `GET /api/episodes/{id}/state` | rychlý dotaz před spuštěním (pravidlo 4) |
@@ -400,6 +429,9 @@ položky s krátkými popisky, pátá už těžko (O7).
 - Aplikace pošle heslo jen při přihlášení, potom používá token zařízení. Tokeny lze vypsat
   a rušit jednotlivě příkazem na serveru, třeba po ztrátě telefonu. Odhlášení v aplikaci zruší
   token toho zařízení.
+- Hodinky heslo neznají. Přihlášená aplikace v telefonu jim předá jejich vlastní token, který jde
+  zrušit zvlášť. Každé přihlášené zařízení umí přidat další, proto se po ztrátě vyplatí podívat do
+  výpisu zařízení, jestli v něm není neznámé.
 - Omezený počet pokusů o přihlášení, žádná registrace.
 - Hesla ani tokeny se nikdy nedostanou do logu.
 - Na Linuxu aplikace při startu odebere ostatním uživatelům přístup ke složce s daty, kde je
@@ -445,6 +477,8 @@ pravidlo 6).
 | 13 | přechod na server, který už část podcastů má | server i ostatní zařízení mají odběry, díly včetně zmizelých z feedu, novější ze dvou stavů a frontu; nic není dvakrát a stažené díly zůstanou |
 | 14 | odpojení od serveru, který neodpovídá | knihovna i přehrávání pokračují a první obnovení feedů nic nezdvojí |
 | 15 | obnovení ze zálohy v jiném zařízení | odběry, díly, stavy i fronta jsou stejné |
+| 16 | hodinky přes noc na nabíječce | ráno je v nich co pouštět, i když je předtím nikdo neotevřel |
+| 17 | hodina poslechu z hodinek bez telefonu a bez sítě, potom poslech v telefonu | poslech nevypadl a telefon pokračuje tam, kde hodinky skončily |
 
 ## 12. Známá omezení
 
@@ -463,6 +497,8 @@ pravidlo 6).
   jeho novější poslech pak platí (scénář 11).
 - Když se fronta upraví na zařízení, které nemá její aktuální verzi (třeba na Palmě bez sítě),
   platí po připojení celá jen novější z obou verzí a úpravy v té druhé se ztratí.
+- Hodinky se o změnách z ostatních zařízení dozvědí, až když se v nich aplikace otevře, před spuštěním
+  dílu, nebo na nabíječce. Nové díly si stahují jen na nabíječce.
 - Bez serveru se nové díly načtou, jen když aplikace běží. Když vydavatel ve feedu drží jen pár
   posledních dílů a aplikace se dlouho neotevře, ty mezi tím se do knihovny nedostanou.
 - Po odpojení od serveru chybí popis dílům, které už nejsou ve feedu a jejichž popis si aplikace dřív
