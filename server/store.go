@@ -150,7 +150,9 @@ func nullableTimestamp(t *time.Time) *timestamp {
 
 func (s store) podcasts(ctx context.Context, subscribedOnly bool) ([]podcast, error) {
 	where := ` WHERE p.subscribed OR counts.states > 0 OR p.id IN (
-		SELECT e.podcast_id FROM queue q JOIN episodes e ON e.id = ANY(q.episode_ids))`
+		SELECT e.podcast_id FROM queue q JOIN episodes e ON e.id = ANY(q.episode_ids)
+		UNION ALL
+		SELECT e.podcast_id FROM watch_picks w JOIN episodes e ON e.id = w.episode_id)`
 	if subscribedOnly {
 		where = ` WHERE p.subscribed`
 	}
@@ -351,6 +353,20 @@ func (s store) withStateLock(ctx context.Context, write func(tx pgx.Tx, serverID
 	return changed, err
 }
 
+func (s store) setWatchPick(ctx context.Context, id int64, picked bool) (bool, error) {
+	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
+		if err := tx.QueryRow(ctx, "SELECT id FROM episodes WHERE id = $1", id).Scan(nil); err != nil {
+			return false, err
+		}
+		sql := "DELETE FROM watch_picks WHERE episode_id = $1"
+		if picked {
+			sql = "INSERT INTO watch_picks (episode_id) VALUES ($1) ON CONFLICT DO NOTHING"
+		}
+		tag, err := tx.Exec(ctx, sql, id)
+		return tag.RowsAffected() != 0, err
+	})
+}
+
 func (s store) reportWatchDownloads(ctx context.Context, deviceID int64, downloaded []*int64) (bool, error) {
 	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
 		tag, err := tx.Exec(ctx, `UPDATE devices SET watch_downloads = $2
@@ -429,10 +445,7 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 	}
 
 	batch := &pgx.Batch{}
-	noteChange := func(tag pgconn.CommandTag) error {
-		result.changed = result.changed || tag.RowsAffected() != 0
-		return nil
-	}
+	var finished []int64
 	for _, id := range ids {
 		if !exists[id] {
 			continue
@@ -442,7 +455,15 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 			ON CONFLICT (episode_id) DO UPDATE SET position_ms = EXCLUDED.position_ms,
 			status = EXCLUDED.status, duration_ms = EXCLUDED.duration_ms, updated_at = EXCLUDED.updated_at
 			WHERE EXCLUDED.updated_at > episode_state.updated_at`, id, e.PositionMS, e.Status, e.DurationMS, e.UpdatedAt.Time).
-			Exec(noteChange)
+			Exec(func(tag pgconn.CommandTag) error {
+				if tag.RowsAffected() != 0 {
+					result.changed = true
+					if e.Status != "" {
+						finished = append(finished, id)
+					}
+				}
+				return nil
+			})
 	}
 	if q != nil {
 		filtered := make([]int64, 0, len(q.EpisodeIDs))
@@ -453,10 +474,18 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 		}
 		batch.Queue(`INSERT INTO queue (episode_ids, updated_at) VALUES ($1,$2)
 			ON CONFLICT (singleton) DO UPDATE SET episode_ids = EXCLUDED.episode_ids, updated_at = EXCLUDED.updated_at
-			WHERE EXCLUDED.updated_at > queue.updated_at`, filtered, q.UpdatedAt.Time).Exec(noteChange)
+			WHERE EXCLUDED.updated_at > queue.updated_at`, filtered, q.UpdatedAt.Time).Exec(func(tag pgconn.CommandTag) error {
+			result.changed = result.changed || tag.RowsAffected() != 0
+			return nil
+		})
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
+	}
+	if len(finished) != 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM watch_picks WHERE episode_id = ANY($1)", finished); err != nil {
+			return err
+		}
 	}
 	rows, err = tx.Query(ctx, "SELECT "+episodeStateColumns+`
 		FROM unnest($1::bigint[]) WITH ORDINALITY AS input(id, position)

@@ -67,6 +67,8 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/episodes/{id}", a.authenticated(a.episode))
 	mux.HandleFunc("GET /api/episodes/{id}/state", a.authenticated(a.episodeState))
 	mux.HandleFunc("GET /api/episodes/{id}/thumbnail", a.authenticated(a.episodeThumbnail))
+	mux.HandleFunc("PUT /api/episodes/{id}/watch", a.authenticated(a.setWatchPick))
+	mux.HandleFunc("DELETE /api/episodes/{id}/watch", a.authenticated(a.setWatchPick))
 	mux.HandleFunc("GET /api/state", a.authenticated(a.state))
 	mux.HandleFunc("POST /api/state", a.authenticated(a.updateState))
 	mux.HandleFunc("PUT /api/watch", a.authenticated(a.reportWatchDownloads))
@@ -658,6 +660,15 @@ func (a *api) updateState(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonReply(w, r, http.StatusOK, result)
 	}
+}
+
+func (a *api) setWatchPick(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	changed, err := a.store.setWatchPick(r.Context(), id, r.Method == http.MethodPut)
+	a.finishStateChange(w, r, changed, err)
 }
 
 func (a *api) reportWatchDownloads(w http.ResponseWriter, r *http.Request) {

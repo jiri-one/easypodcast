@@ -28,6 +28,83 @@ func checkWatch(t *testing.T, w *httptest.ResponseRecorder, want string) {
 	}
 }
 
+func newWatchTestClient(t *testing.T) testClient {
+	t.Helper()
+	c := newTestClient(t)
+	testExec(t, c.store.db, `INSERT INTO podcasts (feed_url, subscribed) VALUES ('https://fixture.invalid', false);
+		INSERT INTO episodes (podcast_id, guid, title, enclosure_url, description, search_text)
+		SELECT 1, n::text, 'Episode', 'https://fixture.invalid/' || n, '', 'episode ' FROM generate_series(1, 3) n`)
+	return c
+}
+
+func TestWatchPicks(t *testing.T) {
+	phone := newWatchTestClient(t)
+	for _, method := range []string{"PUT", "DELETE"} {
+		phone.anonymous().call(t, method, "/api/episodes/1/watch", "", 401)
+		phone.call(t, method, "/api/episodes/bad/watch", "", 400)
+		phone.call(t, method, "/api/episodes/99/watch", "", 404)
+	}
+	phone.call(t, "PUT", "/api/episodes/2/watch", "", 204)
+	checkWatch(t, phone.call(t, "GET", "/api/state", "", 200), "null")
+	watch, _ := phone.otherDevice(t, "Watch")
+	watch.call(t, "PUT", "/api/watch", `{"downloaded":[2]}`, 204)
+	phone.call(t, "PUT", "/api/episodes/1/watch", "", 204)
+	phone.call(t, "PUT", "/api/episodes/3/watch", "", 204)
+	phone.call(t, "PUT", "/api/episodes/2/watch", "", 204)
+	checkWatch(t, watch.call(t, "GET", "/api/state", "", 200), `{"picked":[2,1,3],"downloaded":[2]}`)
+	for range 2 {
+		phone.call(t, "DELETE", "/api/episodes/2/watch", "", 204)
+	}
+	checkWatch(t, watch.call(t, "GET", "/api/state", "", 200), `{"picked":[1,3],"downloaded":[2]}`)
+	phone.call(t, "PUT", "/api/episodes/2/watch", "", 204)
+	watch.call(t, "POST", "/api/logout", "", 204)
+	checkWatch(t, phone.call(t, "GET", "/api/state", "", 200), "null")
+	replacement, _ := phone.otherDevice(t, "Replacement")
+	replacement.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
+	checkWatch(t, replacement.call(t, "GET", "/api/state", "", 200), `{"picked":[1,3,2],"downloaded":[]}`)
+}
+
+func TestWatchPicksEndWithStoredStates(t *testing.T) {
+	c := newWatchTestClient(t)
+	c.now = func() time.Time { return time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC) }
+	c.call(t, "PUT", "/api/watch", `{"downloaded":[1,2]}`, 204)
+	for id := 1; id <= 3; id++ {
+		c.call(t, "PUT", fmt.Sprintf("/api/episodes/%d/watch", id), "", 204)
+	}
+	c.call(t, "POST", "/api/state", `{"episodes":[
+		{"episode_id":1,"position_ms":0,"status":"played","updated_at":"2026-11-26T12:00:00Z"},
+		{"episode_id":2,"position_ms":0,"status":"dismissed","updated_at":"2026-11-26T12:00:00Z"},
+		{"episode_id":3,"position_ms":10000,"status":"","updated_at":"2026-11-26T12:00:00Z"}
+	]}`, 200)
+	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[3],"downloaded":[1,2]}`)
+	c.call(t, "PUT", "/api/episodes/1/watch", "", 204)
+	c.call(t, "PUT", "/api/episodes/2/watch", "", 204)
+	c.call(t, "POST", "/api/state", `{"episodes":[
+		{"episode_id":1,"position_ms":0,"status":"dismissed","updated_at":"2026-11-26T11:59:59Z"},
+		{"episode_id":2,"position_ms":0,"status":"played","updated_at":"2026-11-26T12:00:00Z"},
+		{"episode_id":3,"position_ms":0,"status":"played","updated_at":"2026-11-28T12:00:00Z"},
+		{"episode_id":3,"position_ms":0,"status":"","updated_at":"2026-11-26T12:01:00Z"}
+	]}`, 200)
+	checkWatch(t, c.call(t, "GET", "/api/state", "", 200), `{"picked":[3,1,2],"downloaded":[1,2]}`)
+}
+
+func TestWatchPickKeepsPodcast(t *testing.T) {
+	c := newWatchTestClient(t)
+	list := c.call(t, "GET", "/api/podcasts", "", 200)
+	if list.Body.String() != "[]" {
+		t.Fatal(list.Body)
+	}
+	c.call(t, "PUT", "/api/episodes/2/watch", "", 204)
+	got := c.request(t.Context(), "GET", "/api/podcasts", "", list.Header().Get("ETag"))
+	if items := response[[]podcast](t, got); len(items) != 1 || items[0].ID != 1 || items[0].Subscribed {
+		t.Fatalf("podcast with only a picked episode: %+v", items)
+	}
+	c.call(t, "DELETE", "/api/episodes/2/watch", "", 204)
+	if got := c.call(t, "GET", "/api/podcasts", "", 200); got.Body.String() != "[]" {
+		t.Fatal(got.Body)
+	}
+}
+
 func TestWatchDownloads(t *testing.T) {
 	phone := newTestClient(t)
 	first, _ := phone.otherDevice(t, "Old watch")
