@@ -230,9 +230,9 @@ u serveru další zařízení a telefon jim přehrávání nezprostředkuje.
 
 - **Přihlášení**: v telefonu Nastavení → Server → „Přihlásit hodinky“. Telefon si pro ně vyžádá vlastní
   token a předá jim ho. Na hodinkách se nic nepíše.
-- **Stahování**: na nabíječce si hodinky přes Wi-Fi samy stáhnou naposledy rozposlouchaný díl a první
-  dva z fronty. Přehrané a vyřazené díly smažou hned, ostatní přebytečné až po stažení těch nových, aby
-  bylo pořád co poslouchat. Aspoň 256 MB nechají volných.
+- **Stahování**: na nabíječce si hodinky přes Wi-Fi samy stáhnou tři díly: naposledy rozposlouchaný
+  a další podle fronty. Přehrané a vyřazené díly smažou hned, ostatní přebytečné až po stažení těch
+  nových, aby bylo pořád co poslouchat. Aspoň 256 MB nechají volných.
 - **Seznam**: nejvýš tři stažené díly se zbývajícím časem a velikostí. Když něco chybí, je tam napsané,
   na co se čeká.
 - **Přehrávač**: název, pauza, −15 a +30 s, zbývající čas a průběh po obvodu displeje. Posouvat se po

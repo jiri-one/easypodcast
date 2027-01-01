@@ -567,8 +567,8 @@ unsent positions.
 
 ### What the watch keeps
 
-- **Wanted episodes**: the newest one in progress and the first two of the queue as shown. They come
-  from `GET /api/state`, their details from `GET /api/episodes/{id}` and podcast names from
+- **Wanted episodes**: three in all, the newest one in progress and then the queue as shown. They
+  come from `GET /api/state`, their details from `GET /api/episodes/{id}` and podcast names from
   `GET /api/podcasts`. The watch never fetches episode lists.
 - It saves only these episodes, others whose file it still has, and unsent changes, all with their
   states. The queue is read-only.
@@ -577,9 +577,9 @@ unsent positions.
 
 ### Downloads
 
-- An hourly job runs only on the charger. It asks the system for Wi-Fi, because near the phone the
-  watch uses its slow Bluetooth connection, synchronises and downloads the missing wanted episodes
-  one at a time.
+- An hourly job runs only on the charger. It synchronises and, when a wanted episode is missing, asks
+  the system for Wi-Fi, because near the phone the watch uses its slow Bluetooth connection. It
+  downloads one episode at a time.
 - An interrupted file continues with `Range` and `If-Range`. At least 256 MB stay free.
 - A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it
   until all wanted episodes are there, so there is always something to play.
