@@ -2,12 +2,17 @@ package one.jiri.easypodcast
 
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class PhoneListener : WearableListenerService() {
+    override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == "/refresh") Downloads.start()
+    }
+
     override fun onRequest(sourceNodeId: String, path: String, data: ByteArray): Task<ByteArray> {
         val answer = if (path == "/session" && signIn(data)) "ok" else ""
         return Tasks.forResult(answer.encodeToByteArray())

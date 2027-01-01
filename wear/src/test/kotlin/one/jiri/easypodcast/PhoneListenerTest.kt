@@ -1,12 +1,15 @@
 package one.jiri.easypodcast
 
 import android.content.Intent
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Looper
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.android.gms.wearable.MessageEvent
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -17,6 +20,13 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+
+fun message(path: String = "/refresh") = object : MessageEvent {
+    override fun getPath() = path
+    override fun getRequestId() = 1
+    override fun getSourceNodeId() = "phone"
+    override fun getData() = byteArrayOf()
+}
 
 @RunWith(RobolectricTestRunner::class)
 class PhoneListenerTest {
@@ -55,6 +65,35 @@ class PhoneListenerTest {
         assertEquals(hourly.id, charger.id)
         assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
         assertEquals(30 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
+    }
+
+    @Test fun aRefreshOnlyWakesASignedInWatchAndWaitsForUnmeteredAccess() {
+        listener.onMessageReceived(message())
+        assertTrue(jobs("refresh").isEmpty())
+        server.install()
+        listener.onMessageReceived(message("/elsewhere"))
+        assertTrue(jobs("refresh").isEmpty())
+        repeat(3) { listener.onMessageReceived(message()) }
+        val job = jobs("refresh").single()
+        assertNull(job.periodicityInfo)
+        assertEquals(Constraints(NetworkType.UNMETERED), job.constraints)
+        assertEquals(0L, job.initialDelayMillis)
+    }
+
+    @Test fun onTheChargerARefreshCanAskForWifiItself() {
+        server.install()
+        shadowOf(Store.context.getSystemService(BatteryManager::class.java)).setIsCharging(true)
+        listener.onMessageReceived(message())
+        val job = jobs("refreshOnCharger").single()
+        assertNull(job.periodicityInfo)
+        assertEquals(Constraints(requiresCharging = true), job.constraints)
+    }
+
+    @Test fun theManifestWakesTheListenerForTheRefreshMessage() {
+        val intent = Intent("com.google.android.gms.wearable.MESSAGE_RECEIVED", Uri.parse("wear://phone/refresh"))
+        val service = Store.context.packageManager.queryIntentServices(intent, 0).single().serviceInfo
+        assertEquals(PhoneListener::class.java.name, service.name)
+        assertTrue(service.exported)
     }
 
     @Test fun signingInAgainReportsToTheSameServerBeforePulling() = runBlocking {

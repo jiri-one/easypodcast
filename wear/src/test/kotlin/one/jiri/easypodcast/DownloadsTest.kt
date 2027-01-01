@@ -27,6 +27,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -350,6 +351,35 @@ class DownloadsTest {
         assertEquals(Waiting.CHARGER, Downloads.run(work.tags))
         assertEquals("abcdefgh", file.readText())
         assertEquals(setOf(1L), library.reported)
+    }
+
+    @Test fun refreshesDuringADownloadBringTheNewPickNextWithoutInterruptingTheFile() = runBlocking {
+        battery.setIsCharging(true)
+        val release = CountDownLatch(1)
+        serve(listOf(1, 2)) { id ->
+            if (id == 1L) {
+                half()
+                release.await(5, TimeUnit.SECONDS)
+                responseBody.write("efgh".toByteArray())
+            } else reply("test")
+        }
+        val listener = Robolectric.buildService(PhoneListener::class.java).get()
+        val first = async(Dispatchers.IO) { Downloads.run() }
+        untilHalf()
+        picks = listOf(3)
+        repeat(3) { listener.onMessageReceived(message()) }
+        val next = async { Downloads.run(setOf("refresh")) }
+        delay(100)
+        assertFalse(next.isCompleted)
+        assertEquals(1, server.calls.count { it == "GET /api/state" })
+        release.countDown()
+        assertEquals(Waiting.CHARGER, first.await())
+        assertEquals(Waiting.CHARGER, next.await())
+        assertEquals("abcdefgh", file.readText())
+        assertEquals(listOf("GET /audio/1", "GET /audio/3", "GET /audio/2"), server.calls.filter { "/audio/" in it })
+        assertEquals(listOf(60_000), connectivity.timeouts)
+        assertEquals(2, server.calls.count { it == "GET /api/state" })
+        assertEquals(3, reports.size)
     }
 
     @Test fun aMissingPickWaitsForWifiSpaceOrARetry() = runBlocking {
