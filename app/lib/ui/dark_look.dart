@@ -20,7 +20,10 @@ class DarkLook extends StatelessWidget {
       return child;
     }
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: const Color(0xFF000000),
+        systemNavigationBarDividerColor: const Color(0xFF000000),
+      ),
       child: ColorFiltered(
         colorFilter: _inversion,
         child: MediaQuery(

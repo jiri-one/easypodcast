@@ -98,9 +98,9 @@ void main() {
           .first,
     );
     try {
-      for (final (system, page, icons) in [
-        (Brightness.light, 0xffffffff, Brightness.dark),
-        (Brightness.dark, 0x000000ff, Brightness.light),
+      for (final (system, page, bar, icons) in [
+        (Brightness.light, 0xffffffff, Colors.white, Brightness.dark),
+        (Brightness.dark, 0x000000ff, Colors.black, Brightness.light),
       ]) {
         tester.platformDispatcher.platformBrightnessTestValue = system;
         await tester.pumpAndSettle();
@@ -116,7 +116,9 @@ void main() {
           pixels.getUint32((cover.dy.floor() * 360 + cover.dx.floor()) * 4),
           0x000000ff,
         );
-        expect(SystemChrome.latestStyle!.statusBarIconBrightness, icons);
+        final bars = SystemChrome.latestStyle!;
+        expect(bars.statusBarIconBrightness, icons);
+        expect(bars.statusBarColor, bar);
       }
     } finally {
       await app.finish();
