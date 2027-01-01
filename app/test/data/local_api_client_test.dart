@@ -765,7 +765,7 @@ void main() {
     );
     final old = LocalStore(legacy);
     await old.setMeta(MetaKey.podcastsEtag, 'saved');
-    await old.setMeta(MetaKey.stateEtag, 'state');
+    await old.setMeta('state_etag', 'state');
     await old.setMeta(MetaKey.serverId, 'server');
     await old.replacePodcasts([
       Podcast(id: 1, title: 'Show', feedUrl: base, showInNewEpisodes: false),

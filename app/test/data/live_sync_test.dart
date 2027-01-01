@@ -244,15 +244,6 @@ void main() {
         await tester.pump();
         expect(notifications, 3);
         expect(phone.library.watch, isNull);
-
-        server.push([sample(id, 0, status: EpisodeStatus.played)], null);
-        await tester.pump();
-        server.watch = WatchEpisodes(picked: [id], downloaded: []);
-        await tester.pump();
-        messages.clear();
-        server.push([sample(id, 0)], null);
-        await tester.pump();
-        expect(messages, ['refreshWatch']);
       } finally {
         await phone.close();
       }

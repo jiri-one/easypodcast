@@ -40,7 +40,6 @@ void main() {
     messages = [];
     messenger.setMockMethodCallHandler(watchChannel, (call) async {
       messages.add(call);
-      phone.api.syncCalls.add('refresh');
       return null;
     });
   });
@@ -220,71 +219,48 @@ void main() {
   });
 
   for (final status in [EpisodeStatus.played, EpisodeStatus.dismissed]) {
-    test(
-      'picking a ${status.name} episode clears its state before waking the watch',
-      () async {
-        server.push([
-          EpisodeState(
-            episodeId: id,
-            positionMs: 20500,
-            status: status,
-            updatedAt: server.clock(),
-          ),
-        ], null);
-        await phone.loginAndStart('phone');
-        phone.api.syncCalls.clear();
-        final reply = Completer<void>();
-        phone.api.beforeWatchReply = () => reply.future;
-        final pick = phone.library.setPickedForWatch(id, true);
-        await settle();
-        expect(phone.library.stateOf(id).status, status);
-        expect(phone.library.watch!.picked, isEmpty);
-        expect(phone.api.syncCalls, ['watch:$id:true']);
-        final posted = Completer<void>();
-        phone.api.beforePush = () => posted.future;
-        reply.complete();
-        await pick;
-        await settle();
-        expect(phone.library.watch!.picked, [id]);
-        expect(phone.library.stateOf(id).positionMs, 0);
-        expect(phone.library.stateOf(id).isNew, isTrue);
-        expect(server.states[id]!.status, status);
-        expect(messages, isEmpty);
-        posted.complete();
-        await phone.sync.whenIdle();
-        expect(server.states[id]!.isNew, isTrue);
-        expect(server.states[id]!.positionMs, 0);
-        expect(phone.api.syncCalls, ['watch:$id:true', 'push', 'refresh']);
-      },
-    );
+    test('picking a ${status.name} episode starts it again', () async {
+      server.push([
+        EpisodeState(
+          episodeId: id,
+          positionMs: 20500,
+          status: status,
+          updatedAt: server.clock(),
+        ),
+      ], null);
+      await phone.loginAndStart('phone');
+      final reply = Completer<void>();
+      phone.api.beforeWatchReply = () => reply.future;
+      final pick = phone.library.setPickedForWatch(id, true);
+      await settle();
+      expect(phone.library.stateOf(id).status, status);
+      expect(phone.library.watch!.picked, isEmpty);
+      expect(messages, isEmpty);
+      reply.complete();
+      await pick;
+      expect(phone.library.watch!.picked, [id]);
+      expect(phone.library.stateOf(id).positionMs, 0);
+      expect(phone.library.stateOf(id).isNew, isTrue);
+      await phone.sync.whenIdle();
+      expect(server.watch!.picked, [id]);
+      expect(server.states[id]!.isNew, isTrue);
+      expect(messages.single.method, 'refreshWatch');
+    });
   }
 
-  for (final restart in [false, true]) {
-    test(
-      'a failed send wakes the watch on retry${restart ? ' after a restart' : ''}',
-      () async {
-        await phone.loginAndStart('phone');
-        await phone.library.dismiss(id);
-        await phone.sync.whenIdle();
-        phone.api.beforePush = () async => throw OfflineException();
-        await phone.library.setPickedForWatch(id, true);
-        await phone.sync.whenIdle();
-        expect(phone.library.pendingCount, 1);
-        expect(server.states[id]!.isDismissed, isTrue);
-        expect(messages, isEmpty);
-        if (restart) {
-          await reopen();
-          expect(messages, isEmpty);
-          phone.api.online = true;
-        } else {
-          phone.api.beforePush = null;
-        }
-        await phone.sync.syncNow();
-        expect(server.states[id]!.isNew, isTrue);
-        expect(messages.single.method, 'refreshWatch');
-      },
-    );
-  }
+  test('an end that was not sent before the pick does not undo it', () async {
+    await phone.loginAndStart('phone');
+    phone.api.beforePush = () async => throw OfflineException();
+    await phone.library.markPlayed(id);
+    await phone.sync.whenIdle();
+    await phone.library.setPickedForWatch(id, true);
+    phone.api.beforePush = null;
+    await phone.sync.syncNow();
+    expect(phone.library.hasPending, isFalse);
+    expect(phone.library.watch!.picked, [id]);
+    expect(server.watch!.picked, [id]);
+    expect(server.states[id]!.isNew, isTrue);
+  });
 
   test(
     'a late pull loses to the command and its other changes are fetched again',
