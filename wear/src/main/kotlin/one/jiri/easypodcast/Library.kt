@@ -3,6 +3,8 @@ package one.jiri.easypodcast
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +19,7 @@ val json = Json {
     ignoreUnknownKeys = true
 }
 
-/** The token is null once the server refused it. The rest then still tells whose episodes these are. */
+// The server still owns the episodes after a 401.
 @Serializable
 data class Session(val serverUrl: String, val token: String?, val serverId: String)
 
@@ -38,42 +40,61 @@ data class Episode(
     val title: String,
     val podcast: String,
     val url: String,
-    /** Often wrong. The state has the duration measured by a player. */
     val feedDurationMs: Long?,
     val state: EpisodeState,
     val unsent: Boolean = false,
-    /** The size of the downloaded file, null until it is complete. */
     val bytes: Long? = null,
+    val podcastId: Long? = null,
+    // A newer remote position can arrive before the last local one was acknowledged.
+    val superseded: EpisodeState? = null,
 ) {
     val finished get() = state.status.isNotEmpty()
     val durationMs get() = state.durationMs ?: feedDurationMs
+    val pending get() = if (unsent) superseded ?: state else null
+
+    fun merge(remote: EpisodeState?): Episode =
+        if (remote != null && remote.updatedAt > state.updatedAt) copy(state = remote, superseded = pending) else this
+
+    fun record(positionMs: Long, durationMs: Long?, ended: Boolean = false): Episode {
+        if (finished || (!ended && state.positionMs == positionMs)) return this
+        val next = EpisodeState(
+            id,
+            if (ended) 0 else positionMs,
+            if (ended) "played" else "",
+            durationMs ?: state.durationMs,
+            maxOf(now(), state.updatedAt + 1.milliseconds),
+        )
+        return copy(state = next, unsent = true, superseded = null)
+    }
 }
 
-/** Why missing episodes did not download the last time. */
+fun now() = Instant.fromEpochMilliseconds(System.currentTimeMillis())
+
+fun wanted(states: Collection<EpisodeState>, queue: List<Long>): List<Long> {
+    val newest = states.filter { it.inProgress }.maxByOrNull { it.updatedAt }
+    val finished = states.filter { it.status.isNotEmpty() }.map { it.episodeId }.toSet()
+    return (listOfNotNull(newest?.episodeId) + queue - finished).distinct().take(3)
+}
+
 enum class Waiting { CHARGER, WIFI, SPACE, RETRY }
 
-/** Everything the watch keeps. */
 @Serializable
 data class Library(
     val session: Session? = null,
     val etag: String? = null,
-    /** The queue as shown, without finished episodes. */
     val queue: List<Long> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val waiting: Waiting = Waiting.CHARGER,
 ) {
     val signedIn get() = session?.token != null
 
-    val wanted: List<Long>
-        get() {
-            val newest = episodes.filter { it.state.inProgress }.maxByOrNull { it.state.updatedAt }
-            val finished = episodes.filter { it.finished }.map { it.id }.toSet()
-            return (listOfNotNull(newest?.id) + queue - finished).distinct().take(3)
-        }
+    val wanted get() = wanted(episodes.map { it.state }, queue)
 
     val missing get() = wanted.filter { id -> episodes.none { it.id == id && it.bytes != null } }
 
-    /** In the order of the list, so the first one is the one to continue with. */
+    fun change(id: Long, edit: (Episode) -> Episode) =
+        copy(episodes = episodes.map { if (it.id == id) edit(it) else it })
+
     val playable: List<Episode>
         get() {
             val (started, others) =
@@ -83,20 +104,35 @@ data class Library(
         }
 }
 
-/** The only copy of the library in the process, saved after every change. */
 object Store {
+    lateinit var context: Context
+        private set
+    val directory get() = File(context.filesDir, "episodes")
+    fun file(id: Long) = File(directory, id.toString())
+
+    @Volatile var loaded: Long? = null
+    @Volatile var playing: Long? = null
     private lateinit var saved: SharedPreferences
     private val current = MutableStateFlow(Library())
     val library = current.asStateFlow()
 
     fun open(context: Context) {
+        this.context = context.applicationContext
         saved = context.getSharedPreferences("library", Context.MODE_PRIVATE)
         current.value = saved.getString("library", null)?.let(json::decodeFromString) ?: Library()
     }
 
     @Synchronized
     fun update(change: (Library) -> Library) {
-        current.value = change(current.value)
-        saved.edit { putString("library", json.encodeToString(current.value)) }
+        val old = current.value
+        val next = change(old)
+        if (next == old) return
+        if (old.session?.serverId != next.session?.serverId) {
+            loaded = null
+            playing = null
+            directory.listFiles()?.forEach { it.delete() }
+        }
+        current.value = next
+        saved.edit { putString("library", json.encodeToString(next)) }
     }
 }

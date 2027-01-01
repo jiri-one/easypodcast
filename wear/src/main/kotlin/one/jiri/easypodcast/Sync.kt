@@ -1,0 +1,155 @@
+package one.jiri.easypodcast
+
+import android.content.Context
+import android.net.Network
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+object Sync {
+    private val lock = Mutex()
+
+    fun report() {
+        CoroutineScope(Dispatchers.IO).launch { send() }
+    }
+
+    suspend fun send() = run(null, pull = false)
+
+    suspend fun sync(network: Network? = null) = run(network, pull = true)
+
+    private suspend fun run(network: Network?, pull: Boolean): Boolean = lock.withLock {
+        try {
+            repeat(2) { attempt ->
+                val library = Store.library.value
+                if (!library.signedIn) return false
+                val api = Api(library.session!!, network)
+                try {
+                    val pending = library.episodes.mapNotNull { it.pending }
+                    if (pending.isNotEmpty()) push(api, pending)
+                    if (pull || attempt > 0) fetch(api)
+                    return true
+                } catch (e: ServerChanged) {
+                    Store.update {
+                        if (it.session != api.session) it else Library(session = api.session.copy(serverId = e.id))
+                    }
+                }
+            }
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        } finally {
+            val library = Store.library.value
+            if (library.signedIn && library.episodes.any { it.unsent }) {
+                val job = OneTimeWorkRequestBuilder<SendWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build()
+                WorkManager.getInstance(Store.context).enqueueUniqueWork("send", ExistingWorkPolicy.KEEP, job)
+            }
+        }
+    }
+
+    private suspend fun push(api: Api, sent: List<EpisodeState>) {
+        val result = api.send(sent)
+        val replies = result.episodes.orEmpty().associateBy { it.episodeId }
+        Store.update { library ->
+            if (library.session != api.session) return@update library
+            library.copy(episodes = library.episodes.map { episode ->
+                val change = episode.pending
+                val id = episode.id
+                if (change == null || change !in sent) return@map episode
+                when {
+                    id in result.future -> {
+                        val repaired = change.copy(updatedAt = now())
+                        if (episode.superseded == null) episode.copy(state = repaired)
+                        else episode.copy(superseded = repaired)
+                    }
+                    id in result.unknown -> episode.copy(unsent = false, superseded = null)
+                    else -> {
+                        val reply = requireNotNull(replies[id])
+                        require(reply.updatedAt >= change.updatedAt)
+                        val state = if (id != Store.playing && reply.updatedAt >= episode.state.updatedAt) {
+                            reply
+                        } else episode.state
+                        episode.copy(state = state, unsent = false, superseded = null)
+                    }
+                }
+            })
+        }
+    }
+
+    private suspend fun fetch(api: Api) {
+        val before = Store.library.value
+        check(before.session == api.session)
+        // A queue entry outside the previous three has no saved state.
+        val unknown = before.wanted.any { id -> before.episodes.none { it.id == id } }
+        val (snapshot, etag) = api.state(if (unknown) null else before.etag) ?: return
+        val remote = snapshot.episodes.associateBy { it.episodeId }
+        val queue = snapshot.queue?.episodeIds.orEmpty()
+        val known = before.episodes.associateBy { it.id }
+        val states = remote.toMutableMap()
+        for (episode in before.episodes) {
+            states[episode.id] = if (episode.id == Store.playing) episode.state else episode.merge(remote[episode.id]).state
+        }
+        val details = (wanted(states.values, queue) - known.keys).map { api.episode(it) }
+        val names = before.episodes.associate { it.podcastId to it.podcast }.toMutableMap()
+        if (details.any { it.podcastId !in names }) {
+            for (podcast in api.podcasts()) names[podcast.id] = podcast.title
+        }
+        val added = details.map {
+            val state = remote[it.id] ?: EpisodeState(it.id, 0, "", null, Instant.DISTANT_PAST)
+            Episode(it.id, it.title, names.getValue(it.podcastId), it.enclosureUrl, it.durationS?.times(1000),
+                state, podcastId = it.podcastId)
+        }
+        Store.update { current ->
+            check(current.session == api.session)
+            val episodes = current.episodes.map {
+                if (it.id == Store.playing) it else it.merge(remote[it.id])
+            } + added
+            val finished = remote.values.filter { it.status.isNotEmpty() }.map { it.episodeId }.toMutableSet()
+            for (episode in episodes) {
+                if (episode.finished) finished.add(episode.id) else finished.remove(episode.id)
+            }
+            val merged = current.copy(episodes = episodes, queue = queue - finished, etag = etag)
+            val keep = merged.wanted
+            merged.copy(episodes = episodes.filter { it.id in keep || it.bytes != null || it.unsent || it.id == Store.loaded })
+        }
+    }
+
+    suspend fun freshState(id: Long) {
+        val session = Store.library.value.session ?: return
+        if (session.token == null) return
+        try {
+            val remote = withTimeoutOrNull(2_000) { Api(session).position(id) } ?: return
+            Store.update { library ->
+                if (library.session != session || Store.playing == id) library
+                else library.change(id) { it.merge(remote) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The local file must also play offline.
+        }
+    }
+}
+
+class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Sync.send()
+        val library = Store.library.value
+        return if (library.signedIn && library.episodes.any { it.unsent }) Result.retry() else Result.success()
+    }
+}

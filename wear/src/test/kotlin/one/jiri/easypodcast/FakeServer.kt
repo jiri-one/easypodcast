@@ -1,0 +1,57 @@
+package one.jiri.easypodcast
+
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import org.junit.rules.ExternalResource
+
+class FakeServer : ExternalResource() {
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val threads = Executors.newCachedThreadPool()
+    val url = "http://127.0.0.1:${server.address.port}"
+    val session = Session(url, "watch", "server")
+    val calls = CopyOnWriteArrayList<String>()
+    @Volatile var answer: HttpExchange.() -> Unit = { reply("", 500) }
+
+    override fun before() {
+        if (!WorkManager.isInitialized()) WorkManager.initialize(Store.context, Configuration.Builder().build())
+        server.executor = threads
+        server.createContext("/") { exchange ->
+            exchange.use {
+                calls += "${it.requestMethod} ${it.requestURI.path}"
+                it.answer()
+            }
+        }
+        server.start()
+    }
+
+    override fun after() {
+        server.stop(0)
+        threads.shutdownNow()
+    }
+
+    fun install(vararg episodes: Episode, queue: List<Long> = episodes.map { it.id }) {
+        Store.update { Library(session = session, episodes = episodes.toList(), queue = queue) }
+    }
+
+    fun details(id: Long) =
+        """{"id":$id,"podcast_id":9,"title":"Test $id","enclosure_url":"$url/audio/$id","duration_s":60}"""
+}
+
+fun HttpExchange.reply(body: String, status: Int = 200) = reply(body.encodeToByteArray(), status)
+
+fun HttpExchange.reply(body: ByteArray, status: Int = 200) {
+    sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())
+    if (body.isNotEmpty()) responseBody.write(body)
+}
+
+fun HttpExchange.snapshot(ids: List<Long>, vararg states: EpisodeState, serverId: String = "server") {
+    responseHeaders.set("ETag", "\"2\"")
+    reply(json.encodeToString(Snapshot(serverId, states.toList(), Queue(ids))))
+}
+
+fun HttpExchange.position(state: EpisodeState?) = reply("""{"state":${json.encodeToString(state)}}""")
