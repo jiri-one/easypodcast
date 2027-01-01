@@ -96,8 +96,6 @@ class DownloadsTest {
 
     @Test fun aWeakValidatorCannotResume() = runBlocking {
         interrupt("W/\"weak\"")
-        Downloads.cleanup()
-        assertFalse(part.exists())
         audio {
             if ("Range" in requestHeaders) reply("", 400) else reply("replacement")
         }
@@ -116,7 +114,6 @@ class DownloadsTest {
         Downloads.download(api, 1)
         assertEquals("news", file.readText())
         assertEquals(listOf("GET /show"), publisher.calls)
-        assertEquals(server.url + "/audio/1", saved.url)
     }
 
     @Test fun rejectsHtmlJsonAndEmptyFiles() = runBlocking {

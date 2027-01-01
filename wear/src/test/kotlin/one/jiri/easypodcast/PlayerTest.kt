@@ -46,7 +46,7 @@ class PlayerTest {
                 val sent = json.parseToJsonElement(requestBody.reader().readText()).jsonObject.getValue("episodes")
                 val batch = json.decodeFromString<List<EpisodeState>>(sent.toString())
                 posted.addAll(batch)
-                reply(json.encodeToString(Receipt("server", batch, emptyList(), emptyList())))
+                reply(json.encodeToString(Receipt(batch, emptyList())))
             } else position(states[requestURI.path.split('/')[3].toLong()])
         }
         server.install(episode(1), episode(2), episode(3))
@@ -196,11 +196,18 @@ class PlayerTest {
     @Test fun theEndAdvancesInQueueOrder() {
         Store.update { it.copy(queue = listOf(3, 2)).change(2) { episode(2, positionMs = 20_000) } }
         Store.file(1).writeBytes(silence(1))
+        val loaded = mutableListOf<String?>()
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                loaded += mediaItem?.mediaId
+            }
+        })
         tap(1)
         until { Store.playing == 3L && posted.any { it.episodeId == 1L && it.status == "played" } }
         assertFalse(Store.file(1).exists())
         assertEquals(0L, posted.last { it.episodeId == 1L }.positionMs)
-        assertEquals("3", player.currentMediaItem?.mediaId)
+        // An empty player in between would take the service out of the foreground.
+        assertEquals(listOf("1", "3"), loaded)
     }
 
     @Test fun theLastEpisodeClearsThePlayer() {

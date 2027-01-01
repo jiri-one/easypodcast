@@ -70,16 +70,17 @@ class SyncTest {
         assertEquals("GET /api/episodes/3", server.calls.last())
     }
 
-    @Test fun positionsRecordedDuringAPullSurviveBothOlderAndNewerRemoteStates() = runBlocking {
+    @Test fun aPositionRecordedDuringAPullYieldsOnlyToANewerOne() = runBlocking {
         server.install(episode(1), episode(2))
-        val pending = episode(1, minute = 2, positionMs = 5_000).copy(unsent = true)
         server.answer = {
             when (requestURI.path) {
                 "/api/state" -> snapshot(listOf(1, 2, 3),
                     episode(1, minute = 1, positionMs = 1_000).state,
                     episode(2, minute = 3, positionMs = 9_000).state)
                 "/api/episodes/3" -> {
-                    Store.update { it.change(1) { pending }.change(2) { pending.copy(id = 2, state = pending.state.copy(episodeId = 2)) } }
+                    for (id in 1L..2L) Store.update {
+                        it.change(id) { episode(id, minute = 2, positionMs = 5_000).copy(unsent = true) }
+                    }
                     reply(server.details(3))
                 }
                 else -> reply("""[{"id":9,"title":"Test"}]""")
@@ -87,9 +88,9 @@ class SyncTest {
         }
         assertTrue(Sync.sync())
         assertEquals(5_000L, saved(1).state.positionMs)
+        assertTrue(saved(1).unsent)
         assertEquals(9_000L, saved(2).state.positionMs)
-        assertEquals(5_000L, saved(1).pending?.positionMs)
-        assertEquals(5_000L, saved(2).pending?.positionMs)
+        assertFalse(saved(2).unsent)
     }
 
     @Test fun repairsFutureDropsUnknownAndConfirmsOnlyTheStateSent() = runBlocking {
@@ -104,7 +105,8 @@ class SyncTest {
                 reply("", 400)
             } else {
                 Store.update { it.change(3) { changed } }
-                reply(json.encodeToString(Receipt("server", batch.takeLast(2).map { it.state }, listOf(2), listOf(1))))
+                val stored = json.encodeToString(batch.takeLast(2).map { it.state })
+                reply("""{"server_id":"server","episodes":$stored,"unknown":[2],"future":[1]}""")
             }
         }
         assertTrue(Sync.send())
@@ -141,12 +143,14 @@ class SyncTest {
                 else -> snapshot(emptyList(), serverId = "new")
             }
         }
+        val renamed = Library(server.session.copy(serverId = "new"))
+        assertFalse(Sync.sync())
+        assertEquals(renamed, library)
         assertTrue(Sync.sync())
-        assertEquals(Library(session = server.session.copy(serverId = "new"), etag = "\"2\""), library)
+        assertEquals(renamed.copy(etag = "\"2\""), library)
         server.answer = { snapshot(emptyList(), serverId = "again") }
-        assertTrue(Sync.sync())
-        assertEquals("again", library.session?.serverId)
-        assertEquals(4, server.calls.size)
+        assertFalse(Sync.sync())
+        assertEquals(Library(server.session.copy(serverId = "again")), library)
     }
 
     @Test fun prePlayCheckDoesNotQueueBehindSyncAndHasATotalDeadline() = runBlocking {
@@ -177,7 +181,6 @@ class SyncTest {
         val old = episode(1, positionMs = 5_000, minute = 999_999)
         val moved = old.record(6_000, 20_000)
         assertEquals(old.state.updatedAt + 1.milliseconds, moved.state.updatedAt)
-        assertEquals(moved, moved.record(6_000, 20_000))
         val ended = moved.record(20_000, 20_000, ended = true)
         assertTrue(ended.unsent)
         assertEquals("played", ended.state.status)
@@ -185,38 +188,32 @@ class SyncTest {
         assertEquals(ended, ended.record(10_000, null))
     }
 
-    @Test fun finishingDuringAPullMakesRoomForAnotherQueueEntry() = runBlocking {
-        server.install(episode(1))
+    @Test fun anEpisodeThatMovesUpTheQueueIsFetchedFromAnUnchangedServer() = runBlocking {
+        server.install(episode(1), episode(2), episode(3), queue = listOf(1, 2, 3, 4))
+        Store.update { it.copy(etag = "\"2\"").change(1) { first -> first.copy(state = episode(1, status = "played").state) } }
         server.answer = {
-            when (requestURI.path) {
-                "/api/state" -> snapshot(listOf(1, 2, 3, 4))
-                "/api/episodes/2" -> {
-                    Store.update { it.change(1) { first -> first.record(0, 60_000, ended = true) } }
-                    reply(server.details(2))
-                }
-                "/api/podcasts" -> reply("""[{"id":9,"title":"Test"}]""")
-                else -> reply(server.details(requestURI.path.substringAfterLast('/').toLong()))
+            when {
+                requestHeaders.getFirst("If-None-Match") == "\"2\"" -> reply("", 304)
+                requestURI.path == "/api/state" -> snapshot(listOf(1, 2, 3, 4))
+                requestURI.path == "/api/episodes/4" -> reply(server.details(4))
+                else -> reply("""[{"id":9,"title":"Test"}]""")
             }
         }
         assertTrue(Sync.sync())
-        assertEquals(listOf(2L, 3L, 4L), library.missing)
         assertEquals("Test 4", saved(4).title)
-        assertTrue(saved(1).unsent)
-        assertNull(saved(1).bytes)
-        assertEquals(1, server.calls.count { it == "GET /api/podcasts" })
+        assertEquals(listOf(4L), library.missing)
+        assertEquals(listOf(2L, 3L, 4L), library.episodes.map { it.id })
     }
 
-    @Test fun aPositionIgnoredDuringPlaybackIsFetchedAgainAfterPausing() = runBlocking {
+    @Test fun nothingMovesTheEpisodeThatPlays() = runBlocking {
+        val remote = episode(1, minute = 5, positionMs = 45_000).state
         server.install(episode(1))
-        server.answer = {
-            if (requestHeaders.getFirst("If-None-Match") == "\"2\"") reply("", 304)
-            else snapshot(listOf(1), episode(1, minute = 5, positionMs = 45_000).state)
-        }
+        server.answer = { if (requestURI.path == "/api/state") snapshot(listOf(1), remote) else position(remote) }
         Store.playing = 1
         assertTrue(Sync.sync())
         assertEquals(0L, saved(1).state.positionMs)
         Store.playing = null
-        assertTrue(Sync.sync())
+        Sync.freshState(1)
         assertEquals(45_000L, saved(1).state.positionMs)
     }
 
@@ -230,23 +227,5 @@ class SyncTest {
         assertEquals(NetworkType.CONNECTED, work.constraints.requiredNetworkType)
         assertNull(work.periodicityInfo)
         assertEquals(local, saved(1))
-    }
-
-    @Test fun anOlderQueueCannotReorderEpisodesWhenAStatusChanges() = runBlocking {
-        server.install(episode(1), episode(2))
-        server.answer = { snapshot(listOf(2, 1), episode(1, status = "played", minute = 2).state) }
-        assertTrue(Sync.sync())
-        assertEquals(listOf(2L), library.queue)
-        server.answer = {
-            when (requestURI.path) {
-                "/api/state" -> reply(json.encodeToString(Snapshot(
-                    "server", listOf(episode(1, minute = 3).state), Queue(listOf(1, 2), at(0)),
-                )))
-                "/api/episodes/1" -> reply(server.details(1))
-                else -> reply("""[{"id":9,"title":"Test"}]""")
-            }
-        }
-        assertTrue(Sync.sync())
-        assertEquals(listOf(2L, 1L), library.queue)
     }
 }

@@ -16,7 +16,6 @@ fun episode(
         id,
         title,
         podcast,
-        "https://example.com/$id.mp3",
         feedDurationMs = minutes?.let { it * 60_000 },
         EpisodeState(id, positionMs, status, durationMs = null, at(minute)),
         bytes = bytes,

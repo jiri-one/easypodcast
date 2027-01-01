@@ -4,8 +4,9 @@ import android.net.Network
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 
@@ -22,6 +23,9 @@ data class Details(
 data class Podcast(val id: Long, val title: String)
 
 @Serializable
+data class Queue(val episodeIds: List<Long>)
+
+@Serializable
 data class Snapshot(val serverId: String, val episodes: List<EpisodeState>, val queue: Queue?)
 
 @Serializable
@@ -31,12 +35,7 @@ private data class Position(val state: EpisodeState?)
 private data class Changes(val serverId: String, val episodes: List<EpisodeState>)
 
 @Serializable
-data class Receipt(
-    val serverId: String,
-    val episodes: List<EpisodeState>?,
-    val unknown: List<Long>,
-    val future: List<Long>,
-)
+data class Receipt(val episodes: List<EpisodeState>, val future: List<Long>)
 
 @Serializable
 private data class Identity(val serverId: String)
@@ -44,90 +43,81 @@ private data class Identity(val serverId: String)
 class ServerChanged(val id: String) : IOException()
 
 class Api(val session: Session, val network: Network? = null) {
+    /** The state with its ETag, or null when the given one is still valid. */
     suspend fun state(etag: String?): Pair<Snapshot, String?>? {
-        val response = request("state", etag = etag) ?: return null
-        val snapshot = json.decodeFromString<Snapshot>(response.first)
-        checkIdentity(snapshot.serverId)
-        return snapshot to response.second
+        val (body, newEtag) = request("state", etag = etag) ?: return null
+        val snapshot = json.decodeFromString<Snapshot>(body)
+        if (snapshot.serverId != session.serverId) throw ServerChanged(snapshot.serverId)
+        return snapshot to newEtag
     }
 
-    suspend fun send(states: List<EpisodeState>): Receipt {
-        val body = json.encodeToString(Changes(session.serverId, states))
-        val receipt = json.decodeFromString<Receipt>(request("state", body)!!.first)
-        checkIdentity(receipt.serverId)
-        return receipt
-    }
+    suspend fun send(states: List<EpisodeState>) =
+        json.decodeFromString<Receipt>(read("state", json.encodeToString(Changes(session.serverId, states))))
 
-    suspend fun episode(id: Long) =
-        json.decodeFromString<Details>(request("episodes/$id")!!.first).also { require(it.id == id) }
+    suspend fun episode(id: Long) = json.decodeFromString<Details>(read("episodes/$id"))
 
-    suspend fun podcasts() = json.decodeFromString<List<Podcast>>(request("podcasts")!!.first)
+    suspend fun podcasts() = json.decodeFromString<List<Podcast>>(read("podcasts"))
 
-    suspend fun position(id: Long) =
-        json.decodeFromString<Position>(request("episodes/$id/state")!!.first).state?.takeIf { it.episodeId == id }
+    suspend fun position(id: Long) = json.decodeFromString<Position>(read("episodes/$id/state")).state
 
     suspend fun logout() {
-        request("logout", "")
+        read("logout", "")
     }
 
-    private fun checkIdentity(id: String) {
-        require(id.isNotBlank())
-        if (id != session.serverId) throw ServerChanged(id)
-    }
+    private suspend fun read(path: String, body: String? = null) = request(path, body)!!.first
 
-    private suspend fun request(path: String, body: String? = null, etag: String? = null): Pair<String, String?>? {
-        val url = URL("${session.serverUrl}/api/$path")
-        return http(network, url) {
-            setRequestProperty("Authorization", "Bearer ${requireNotNull(session.token)}")
+    private suspend fun request(path: String, body: String? = null, etag: String? = null): Pair<String, String?>? =
+        http(network, URL("${session.serverUrl}/api/$path")) {
+            setRequestProperty("Authorization", "Bearer ${session.token}")
             if (etag != null) setRequestProperty("If-None-Match", etag)
             if (body != null) {
                 requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
                 doOutput = true
+                setRequestProperty("Content-Type", "application/json")
                 outputStream.use { it.write(body.encodeToByteArray()) }
             }
             when (responseCode) {
-                200 -> inputStream.bufferedReader().use { it.readText() } to getHeaderField("ETag")
-                204 -> if (path == "logout") null else throw IOException()
-                304 -> if (etag != null) null else throw IOException()
+                200, 204 -> inputStream.reader().readText() to getHeaderField("ETag")
+                304 -> null
                 401 -> {
-                    Store.update {
-                        if (it.session == session) it.copy(session = session.copy(token = null)) else it
-                    }
-                    throw IOException()
+                    Store.update { if (it.session == session) it.copy(session = session.copy(token = null)) else it }
+                    throw IOException("HTTP 401")
                 }
-                409 -> {
-                    val error = errorStream.bufferedReader().use { it.readText() }
-                    checkIdentity(json.decodeFromString<Identity>(error).serverId)
-                    throw IOException()
-                }
-                else -> throw IOException()
+                409 -> throw ServerChanged(json.decodeFromString<Identity>(errorStream.reader().readText()).serverId)
+                else -> throw IOException("HTTP $responseCode")
             }
         }
-    }
 }
 
-// DNS and even disconnect() can block longer than the entire pre-play check.
-suspend fun <T> http(network: Network?, url: URL, read: HttpURLConnection.() -> T): T =
+private val io = Dispatchers.IO.asExecutor()
+
+/** Returns at once when cancelled, although a DNS query and even disconnect() can block for long. */
+suspend fun <T> http(network: Network?, url: URL, talk: HttpURLConnection.() -> T): T =
     suspendCancellableCoroutine { result ->
-        Dispatchers.IO.dispatch(result.context) {
-            try {
-                val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
-                result.invokeOnCancellation {
-                    Dispatchers.IO.dispatch(result.context) { connection.disconnect() }
-                }
-                try {
-                    if (!result.isActive) return@dispatch
+        io.execute {
+            result.resumeWith(
+                runCatching {
+                    val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+                    result.invokeOnCancellation { io.execute(connection::disconnect) }
                     connection.instanceFollowRedirects = false
                     connection.connectTimeout = 5_000
                     connection.readTimeout = 10_000
-                    connection.useCaches = false
-                    result.resumeWith(runCatching { connection.read() })
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (e: Exception) {
-                if (result.isActive) result.resumeWithException(e)
-            }
+                    try {
+                        connection.talk()
+                    } finally {
+                        connection.disconnect()
+                    }
+                },
+            )
         }
+    }
+
+/** Null instead of a failure. Cancellation still gets through. */
+inline fun <T> attempt(action: () -> T): T? =
+    try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
