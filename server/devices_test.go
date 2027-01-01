@@ -10,6 +10,59 @@ import (
 	"time"
 )
 
+func TestAddDevice(t *testing.T) {
+	phone := newTestClient(t)
+	revision, err := phone.store.currentStateRevision(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func() testClient {
+		t.Helper()
+		w := phone.request(t.Context(), "POST", "/api/devices", `{"device_name":" Jiří's watch "}`, "")
+		if w.Code != 201 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("add device returned HTTP %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
+		}
+		result := response[struct {
+			Token    string `json:"token"`
+			ID       int64  `json:"device_id"`
+			ServerID string `json:"server_id"`
+		}](t, w)
+		if result.Token == phone.token || result.ServerID != revision.ServerID {
+			t.Fatal("expected a separate token on the same server")
+		}
+		var out bytes.Buffer
+		if err := devicesCommand(t.Context(), phone.store, []string{"list"}, &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "\n"+strconv.FormatInt(result.ID, 10)+"\t"+`" Jiří's watch "`+"\t") {
+			t.Fatal("device list is missing the new device id and name")
+		}
+		watch := phone
+		watch.token = result.Token
+		watch.call(t, "GET", "/api/state", "", 200)
+		return watch
+	}
+
+	watch := add()
+	watch.call(t, "POST", "/api/logout", "", 204)
+	watch.call(t, "GET", "/api/state", "", 401)
+	phone.call(t, "GET", "/api/state", "", 200)
+
+	watch = add()
+	phone.call(t, "POST", "/api/logout", "", 204)
+	phone.call(t, "GET", "/api/state", "", 401)
+	watch.call(t, "GET", "/api/state", "", 200)
+}
+
+func TestAddDeviceRejectsInvalidRequests(t *testing.T) {
+	phone := newTestClient(t)
+	phone.anonymous().call(t, "POST", "/api/devices", `{"device_name":"Watch"}`, 401)
+	for _, body := range []string{`{}`, `{"device_name":" \t "}`, `{"device_name":"a\u0000b"}`, `{`} {
+		phone.call(t, "POST", "/api/devices", body, 400)
+		phone.anonymous().call(t, "POST", "/api/login", body, 400)
+	}
+}
+
 func TestDeviceCommands(t *testing.T) {
 	s := integrationStore(t)
 	ctx := t.Context()

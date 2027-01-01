@@ -49,6 +49,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /health", a.health)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.authenticated(a.logout))
+	mux.HandleFunc("POST /api/devices", a.authenticated(a.addDevice))
 	mux.HandleFunc("GET /api/podcasts", a.authenticated(a.podcasts))
 	mux.HandleFunc("GET /api/podcasts/preview", a.authenticated(a.previewPodcast))
 	mux.HandleFunc("POST /api/podcasts", a.authenticated(a.subscribe))
@@ -219,6 +220,10 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, r, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func validDeviceName(name string) bool {
+	return strings.TrimSpace(name) != "" && !strings.ContainsRune(name, 0)
+}
+
 func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input struct {
@@ -229,7 +234,7 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if strings.TrimSpace(input.DeviceName) == "" || strings.ContainsRune(input.DeviceName, 0) || strings.ContainsRune(input.Username, 0) {
+	if !validDeviceName(input.DeviceName) || strings.ContainsRune(input.Username, 0) {
 		apiError(w, http.StatusBadRequest, "invalid username or device name")
 		return
 	}
@@ -261,17 +266,42 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusUnauthorized, "wrong credentials")
 		return
 	}
+	a.issueToken(w, r, input.Username, input.DeviceName, http.StatusOK)
+}
+
+func (a *api) addDevice(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var input struct {
+		DeviceName string `json:"device_name"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if !validDeviceName(input.DeviceName) {
+		apiError(w, http.StatusBadRequest, "invalid device name")
+		return
+	}
+	id := r.Context().Value(deviceContextKey{}).(int64)
+	username, err := a.store.deviceUsername(r.Context(), id)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	a.issueToken(w, r, username, input.DeviceName, http.StatusCreated)
+}
+
+func (a *api) issueToken(w http.ResponseWriter, r *http.Request, username, name string, status int) {
 	revision, err := a.store.currentStateRevision(r.Context())
 	if err != nil {
 		storeError(w, r, err)
 		return
 	}
-	token, id, err := a.store.createDevice(r.Context(), input.Username, input.DeviceName)
+	token, id, err := a.store.createDevice(r.Context(), username, name)
 	if err != nil {
 		storeError(w, r, err)
 		return
 	}
-	jsonReply(w, r, http.StatusOK, struct {
+	jsonReply(w, r, status, struct {
 		Token    string `json:"token"`
 		DeviceID int64  `json:"device_id"`
 		ServerID string `json:"server_id"`

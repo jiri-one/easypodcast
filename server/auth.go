@@ -72,6 +72,12 @@ func (s store) createDevice(ctx context.Context, username, name string) (string,
 	return base64.RawURLEncoding.EncodeToString(raw), id, err
 }
 
+func (s store) deviceUsername(ctx context.Context, id int64) (string, error) {
+	var username string
+	err := s.db.QueryRow(ctx, "SELECT username FROM devices WHERE id = $1", id).Scan(&username)
+	return username, err
+}
+
 func (s store) deviceID(ctx context.Context, token string) (int64, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil || len(raw) != 32 {

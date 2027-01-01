@@ -158,6 +158,8 @@ docker exec easypodcast /easypodcast devices revoke <id>
 docker exec easypodcast /easypodcast devices revoke --all
 ```
 
+A signed-in device can add another one, so if you lose a device, check `devices list` for devices you don't recognize.
+
 To import subscriptions from OPML from the command line, see [server/README.md#commands](server/README.md#commands).
 
 ### 7. Back up and restore the database

@@ -42,6 +42,10 @@ the same `feed` package.
 - `devices revoke <id>` revokes that device's token immediately. `devices revoke --all` revokes every device token. Changing the password leaves device tokens valid.
 - `import-opml <file>` imports subscriptions and prints counts.
 
+A signed-in device can add another device for the same user with `POST /api/devices` and
+`{"device_name":"Watch"}`. The server returns 201 with a separately revocable `token`,
+`device_id` and `server_id`.
+
 ## Reverse proxy and rate limiting
 
 The login rate limit uses the direct peer's IP by default. For a trusted peer it reads
