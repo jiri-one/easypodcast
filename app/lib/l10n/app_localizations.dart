@@ -1392,6 +1392,36 @@ abstract class AppLocalizations {
   /// **'Signing out…'**
   String get loggingOut;
 
+  /// No description provided for @signInWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in the watch'**
+  String get signInWatch;
+
+  /// No description provided for @signingInWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing in the watch…'**
+  String get signingInWatch;
+
+  /// No description provided for @watchSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'The watch is signed in. It downloads episodes on its charger.'**
+  String get watchSignedIn;
+
+  /// No description provided for @watchNotNearby.
+  ///
+  /// In en, this message translates to:
+  /// **'The phone can\'t see the watch. Bring them together and try again.'**
+  String get watchNotNearby;
+
+  /// No description provided for @watchSignInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t sign in the watch. Try again.'**
+  String get watchSignInFailed;
+
   /// No description provided for @continueQueue.
   ///
   /// In en, this message translates to:

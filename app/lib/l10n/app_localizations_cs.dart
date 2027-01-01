@@ -716,6 +716,24 @@ class AppLocalizationsCs extends AppLocalizations {
   String get loggingOut => 'Odhlašuji…';
 
   @override
+  String get signInWatch => 'Přihlásit hodinky';
+
+  @override
+  String get signingInWatch => 'Přihlašuji hodinky…';
+
+  @override
+  String get watchSignedIn =>
+      'Hodinky jsou přihlášené. Díly si stáhnou na nabíječce.';
+
+  @override
+  String get watchNotNearby =>
+      'Telefon hodinky nevidí. Dej je k sobě a zkus to znovu.';
+
+  @override
+  String get watchSignInFailed =>
+      'Hodinky se nepodařilo přihlásit. Zkus to znovu.';
+
+  @override
   String get continueQueue => 'Pokračovat frontou';
 
   @override

@@ -718,6 +718,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loggingOut => 'Signing out…';
 
   @override
+  String get signInWatch => 'Sign in the watch';
+
+  @override
+  String get signingInWatch => 'Signing in the watch…';
+
+  @override
+  String get watchSignedIn =>
+      'The watch is signed in. It downloads episodes on its charger.';
+
+  @override
+  String get watchNotNearby =>
+      'The phone can\'t see the watch. Bring them together and try again.';
+
+  @override
+  String get watchSignInFailed => 'Couldn\'t sign in the watch. Try again.';
+
+  @override
   String get continueQueue => 'Continue with queue';
 
   @override

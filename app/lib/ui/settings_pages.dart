@@ -294,10 +294,17 @@ class ServerStatusLine extends StatelessWidget {
   }
 }
 
+// A late discovery would move the sign-out button under a finger.
+Future<bool> watchForServerPage(Future<bool> lookup) =>
+    lookup.timeout(const Duration(milliseconds: 60), onTimeout: () => false);
+
+enum _WatchResult { signedIn, notNearby, failed }
+
 class ServerPage extends StatefulWidget {
-  const ServerPage({super.key, required this.services});
+  const ServerPage({super.key, required this.services, required this.hasWatch});
 
   final AppServices services;
+  final bool hasWatch;
 
   @override
   State<ServerPage> createState() => _ServerPageState();
@@ -307,9 +314,32 @@ class _ServerPageState extends State<ServerPage> {
   bool _disconnecting = false;
   bool _disconnectFailed = false;
   bool _loggingOut = false;
+  late bool _hasWatch = widget.hasWatch;
+  bool _signingInWatch = false;
+  _WatchResult? _watchResult;
+
+  bool get _busy => _disconnecting || _loggingOut || _signingInWatch;
+
+  Future<void> _signInWatch() async {
+    if (_busy) return;
+    setState(() {
+      _signingInWatch = true;
+      _watchResult = null;
+    });
+    try {
+      await widget.services.sync.signInWatch();
+      _watchResult = _WatchResult.signedIn;
+    } on WatchNotNearby {
+      _watchResult = _WatchResult.notNearby;
+    } on Object {
+      _watchResult = _WatchResult.failed;
+    } finally {
+      if (mounted) setState(() => _signingInWatch = false);
+    }
+  }
 
   Future<void> _disconnect() async {
-    if (_disconnecting || _loggingOut) return;
+    if (_busy) return;
     final strings = context.strings;
     final confirmed = await confirmAction(
       context,
@@ -317,11 +347,12 @@ class _ServerPageState extends State<ServerPage> {
       message: strings.disconnectServerHelp,
       action: strings.disconnect,
     );
-    if (!mounted || !confirmed) return;
+    if (!mounted || !confirmed || _busy) return;
     setState(() {
       _disconnecting = true;
       _disconnectFailed = false;
       _failed = false;
+      _watchResult = null;
     });
     try {
       await widget.services.sync.useWithoutServer();
@@ -335,10 +366,11 @@ class _ServerPageState extends State<ServerPage> {
   bool _failed = false;
 
   Future<void> _logout() async {
-    if (_loggingOut || _disconnecting) return;
+    if (_busy) return;
     setState(() {
       _loggingOut = true;
       _failed = false;
+      _watchResult = null;
     });
     final services = widget.services;
     try {
@@ -371,7 +403,14 @@ class _ServerPageState extends State<ServerPage> {
                 barrierDismissible: false,
                 builder: (context) => LoginPage(
                   services: widget.services,
-                  onBack: () => Navigator.pop(context),
+                  onBack: () async {
+                    if (!sync.isLocal) {
+                      final found = await watchForServerPage(sync.hasWatch());
+                      if (!mounted || !context.mounted) return;
+                      setState(() => _hasWatch = found);
+                    }
+                    Navigator.pop(context);
+                  },
                 ),
               ),
             ),
@@ -393,13 +432,35 @@ class _ServerPageState extends State<ServerPage> {
             title: strings.deviceName,
             details: [Text(sync.deviceName, style: detailStyle)],
           ),
+        if (_hasWatch) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: EinkButton(
+              _signingInWatch ? strings.signingInWatch : strings.signInWatch,
+              onPressed: _busy ? null : _signInWatch,
+              alternatives: [strings.signInWatch, strings.signingInWatch],
+            ),
+          ),
+          if (_watchResult case final result?)
+            switch (result) {
+              _WatchResult.signedIn => PageMessage(strings.watchSignedIn),
+              _WatchResult.notNearby => EinkError(
+                strings.watchNotNearby,
+                inset: true,
+              ),
+              _WatchResult.failed => EinkError(
+                strings.watchSignInFailed,
+                inset: true,
+              ),
+            },
+        ],
         PageMessage(strings.serverChangeHelp),
         if (_failed) EinkError(strings.actionFailed, inset: true),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: EinkButton(
             _loggingOut ? strings.loggingOut : strings.logout,
-            onPressed: _disconnecting ? null : _logout,
+            onPressed: _busy ? null : _logout,
             alternatives: [strings.loggingOut, strings.logout],
           ),
         ),
@@ -408,7 +469,7 @@ class _ServerPageState extends State<ServerPage> {
           padding: const EdgeInsets.all(12),
           child: EinkButton(
             _disconnecting ? strings.disconnecting : strings.disconnectServer,
-            onPressed: _loggingOut || _disconnecting ? null : _disconnect,
+            onPressed: _busy ? null : _disconnect,
             alternatives: [strings.disconnectServer, strings.disconnecting],
           ),
         ),
