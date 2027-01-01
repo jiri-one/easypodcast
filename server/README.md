@@ -159,6 +159,18 @@ A state push skips episode states or a queue dated more than 24 hours ahead of t
 clock. The 200 response lists those episode IDs and `"queue"` for a skipped queue in `future`.
 The client keeps them pending and repairs their timestamps before retrying when possible.
 
+## Episodes for the watch
+
+`PUT /api/episodes/{id}/watch` picks an episode for the watch. Picking it again keeps its
+place. `DELETE /api/episodes/{id}/watch` ends the pick, as does a newly stored `played` or
+`dismissed` state. Both commands return 204 on success and 404 for an unknown episode.
+
+The watch reports all its complete downloads with `PUT /api/watch` and a body such as
+`{"downloaded":[42,7]}` or `{"downloaded":[]}`. The server returns 204, or 400 without the list.
+`GET /api/state` returns `watch` with `picked` in the order chosen and `downloaded` from the
+most recently added device that has reported. Signing out or revoking a device removes its
+report. With no reports left, `watch` is `null` and the picks stay for the next watch.
+
 ## Local API check
 
 For a local API check, send the login JSON from a file with mode `0600`. It contains
