@@ -26,7 +26,15 @@ data class Podcast(val id: Long, val title: String)
 data class Queue(val episodeIds: List<Long>)
 
 @Serializable
-data class Snapshot(val serverId: String, val episodes: List<EpisodeState>, val queue: Queue?)
+data class WatchEpisodes(val picked: List<Long>)
+
+@Serializable
+data class Snapshot(
+    val serverId: String,
+    val episodes: List<EpisodeState>,
+    val queue: Queue?,
+    val watch: WatchEpisodes? = null,
+)
 
 @Serializable
 private data class Position(val state: EpisodeState?)

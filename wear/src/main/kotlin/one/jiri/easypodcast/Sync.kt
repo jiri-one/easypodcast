@@ -72,7 +72,8 @@ object Sync {
         val remote = snapshot.episodes.associateBy { it.episodeId }
         val states = remote + before.episodes.associate { it.id to it.merge(remote[it.id]).state }
         val queue = snapshot.queue?.episodeIds.orEmpty().filter { states[it]?.finished != true }
-        val added = (wanted(states.values, queue) - known).map { api.episode(it) }
+        val picked = snapshot.watch?.picked.orEmpty().filter { states[it]?.finished != true }
+        val added = (wanted(states.values, queue, picked) - known).map { api.episode(it) }
         val podcasts = if (added.isEmpty()) emptyMap() else api.podcasts().associate { it.id to it.title }
         api.update { library ->
             val episodes = library.episodes.map { it.merge(remote[it.id]) } + added.map {
@@ -84,7 +85,13 @@ object Sync {
                     remote[it.id] ?: EpisodeState(it.id, 0, "", null, Instant.DISTANT_PAST),
                 )
             }
-            library.copy(etag = etag, queue = queue, episodes = episodes).cleaned()
+            library.copy(
+                etag = etag,
+                queue = queue,
+                picked = picked,
+                lastPlayed = library.lastPlayed.takeIf { library.picked.containsAll(picked) },
+                episodes = episodes,
+            ).cleaned()
         }
     }
 

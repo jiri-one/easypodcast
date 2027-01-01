@@ -34,8 +34,8 @@ class FakeServer : ExternalResource() {
         threads.shutdownNow()
     }
 
-    fun install(vararg episodes: Episode, queue: List<Long> = episodes.map { it.id }) {
-        Store.update { Library(session = session, episodes = episodes.toList(), queue = queue) }
+    fun install(vararg episodes: Episode, queue: List<Long> = episodes.map { it.id }, picked: List<Long> = emptyList()) {
+        Store.update { Library(session = session, episodes = episodes.toList(), queue = queue, picked = picked) }
     }
 
     fun details(id: Long) =
@@ -48,10 +48,15 @@ fun HttpExchange.reply(body: String, status: Int = 200) {
     responseBody.write(bytes)
 }
 
-fun HttpExchange.snapshot(ids: List<Long>, vararg states: EpisodeState, serverId: String = "server") {
+fun HttpExchange.snapshot(
+    ids: List<Long>,
+    vararg states: EpisodeState,
+    serverId: String = "server",
+    picked: List<Long>? = null,
+) {
     responseHeaders.set("ETag", "\"2\"")
     val queue = if (ids.isEmpty()) null else Queue(ids)
-    reply(json.encodeToString(Snapshot(serverId, states.toList(), queue)))
+    reply(json.encodeToString(Snapshot(serverId, states.toList(), queue, picked?.let(::WatchEpisodes))))
 }
 
 fun HttpExchange.position(state: EpisodeState?) = reply("""{"state":${json.encodeToString(state)}}""")

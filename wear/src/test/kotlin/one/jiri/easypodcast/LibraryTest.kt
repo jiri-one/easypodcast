@@ -38,6 +38,46 @@ class LibraryTest {
     }
 
     @Test
+    fun picksIncludeTheSameThreeTheWatchWouldKeepAnyway() {
+        val library = signedIn.copy(
+            queue = listOf(2, 3, 4, 5),
+            picked = listOf(6, 3, 7, 1, 8),
+            episodes = listOf(episode(1, positionMs = 10_000), episode(2), episode(6)),
+        )
+        assertEquals(listOf(6L, 3L, 7L, 1L, 8L, 2L), library.wanted)
+        assertEquals(listOf(3L, 7L, 8L), library.missing)
+        assertEquals(listOf(1L, 6L, 2L), library.playableIds())
+    }
+
+    @Test
+    fun finishedPicksLeaveBothListsEvenBeforeTheServerKnows() {
+        val library = signedIn.copy(
+            queue = listOf(1, 2, 3),
+            picked = listOf(1, 2, 4),
+            episodes = listOf(episode(1, status = "played"), episode(2, status = "dismissed"), episode(4)),
+        )
+        assertEquals(listOf(4L, 3L), library.wanted)
+        assertEquals(listOf(4L), library.playableIds())
+        assertEquals(listOf(4L), library.cleaned().picked)
+    }
+
+    @Test
+    fun theLastStartedHereThenPicksThenThreeOthersAtMost() {
+        val library = signedIn.copy(
+            queue = listOf(9, 8, 7, 6, 5, 4, 3),
+            picked = listOf(4, 1, 3, 2),
+            lastPlayed = 5,
+            episodes = (1L..9L).map {
+                if (it in listOf(1L, 2L, 5L, 6L)) episode(it, positionMs = 10_000, minute = it.toInt())
+                else episode(it)
+            },
+        )
+        assertEquals(listOf(5L, 2L, 1L, 4L, 3L, 6L, 9L), library.listed.map { it.id })
+        assertEquals(listOf(2L, 1L, 4L, 3L, 6L, 5L, 9L, 8L, 7L), library.copy(lastPlayed = 9).playableIds())
+        assertEquals(listOf(1L, 2L, 4L, 3L, 6L, 5L, 9L), library.copy(lastPlayed = 1).listed.map { it.id })
+    }
+
+    @Test
     fun aFinishedEpisodeLeavesOnlyAfterItIsSent() {
         val finished = episode(1, status = "played").copy(unsent = true)
         val library = signedIn.copy(queue = listOf(1, 2), episodes = listOf(finished, episode(2))).cleaned()
@@ -66,12 +106,22 @@ class LibraryTest {
     }
 
     @Test
+    fun aLibraryFromBeforePicksStillOpens() {
+        val old = """{"queue":[2],"etag":"old","waiting":"WIFI"}"""
+        Store.context.getSharedPreferences("library", 0).edit().putString("library", old).apply()
+        Store.open(Store.context)
+        assertEquals(Library(queue = listOf(2), etag = "old", waiting = Waiting.WIFI), Store.library.value)
+    }
+
+    @Test
     fun everythingSurvivesARestart() {
         val library =
             signedIn.copy(
                 queue = listOf(1, 2),
                 episodes = listOf(episode(1, positionMs = 20_000, minutes = null).copy(unsent = true)),
                 waiting = Waiting.SPACE,
+                picked = listOf(2),
+                lastPlayed = 1,
             )
         Store.update { library }
         Store.open(RuntimeEnvironment.getApplication())

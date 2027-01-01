@@ -67,10 +67,11 @@ data class Episode(
 
 fun now() = Instant.fromEpochMilliseconds(System.currentTimeMillis())
 
-fun wanted(states: Collection<EpisodeState>, queue: List<Long>): List<Long> {
+fun wanted(states: Collection<EpisodeState>, queue: List<Long>, picked: List<Long>): List<Long> {
     val newest = states.filter { it.inProgress }.maxByOrNull { it.updatedAt }
     val finished = states.filter { it.finished }.map { it.episodeId }.toSet()
-    return (listOfNotNull(newest?.episodeId) + queue - finished).distinct().take(3)
+    val automatic = (listOfNotNull(newest?.episodeId) + queue - finished).distinct().take(3)
+    return (picked - finished + automatic).distinct()
 }
 
 enum class Waiting(val note: Int) {
@@ -87,19 +88,30 @@ data class Library(
     val queue: List<Long> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val waiting: Waiting = Waiting.CHARGER,
+    val picked: List<Long> = emptyList(),
+    val lastPlayed: Long? = null,
 ) {
     val signedIn get() = session?.token != null
 
-    val wanted get() = wanted(episodes.map { it.state }, queue)
+    val wanted get() = wanted(episodes.map { it.state }, queue, picked)
 
-    val missing get() = wanted.filter { id -> episodes.none { it.id == id && it.bytes != null } }
+    val downloaded get() = episodes.filter { it.bytes != null }.map { it.id }.toSet()
+
+    val missing get() = wanted - downloaded
 
     val playable: List<Episode>
         get() {
-            val (started, others) =
-                episodes.filter { it.bytes != null && !it.finished }.partition { it.state.inProgress }
-            return started.sortedByDescending { it.state.updatedAt } +
-                others.sortedBy { (queue + it.id).indexOf(it.id) }
+            val ready = episodes.filter { it.bytes != null && !it.finished }.associateBy { it.id }
+            val started = ready.values.filter { it.state.inProgress }.sortedByDescending { it.state.updatedAt }
+            val last = started.find { it.id == lastPlayed }
+            val picks = started.filter { it.id in picked } + picked.mapNotNull(ready::get)
+            return (listOfNotNull(last) + picks + started + queue.mapNotNull(ready::get) + ready.values).distinct()
+        }
+
+    val listed: List<Episode>
+        get() {
+            var left = 3
+            return playable.filter { it.id in picked || left-- > 0 }
         }
 
     /** Whole episodes and the beginnings of the missing ones. */
@@ -119,6 +131,7 @@ data class Library(
         val finished = episodes.filter { it.finished }.map { it.id }.toSet()
         return copy(
             queue = queue - finished,
+            picked = picked - finished,
             episodes = episodes.mapNotNull {
                 when {
                     it.id == Store.loaded -> it

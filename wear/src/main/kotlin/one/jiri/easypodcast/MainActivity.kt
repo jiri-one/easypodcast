@@ -120,7 +120,7 @@ fun App(ambient: Boolean, player: Player) {
     val episode = library.episodes.find { it.id == playback?.id }
     val context = LocalContext.current
     if (playback == null || episode == null || inList) {
-        ListScreen(library.playable.take(3), context.note(library, downloading)) {
+        ListScreen(library.listed, context.note(library, downloading)) {
             inList = false
             player.start(it)
         }

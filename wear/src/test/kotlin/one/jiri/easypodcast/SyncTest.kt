@@ -22,6 +22,40 @@ class SyncTest {
     private val library get() = Store.library.value
     private fun saved(id: Long) = library.episodes.single { it.id == id }
 
+    @Test fun onlyANewPickTakesPrecedenceOverTheLastEpisodePlayedHere() = runBlocking {
+        server.install(episode(1, positionMs = 10_000), episode(2), episode(3), picked = listOf(2, 3))
+        Store.update { it.copy(lastPlayed = 1) }
+        var picks = listOf(2L, 3L)
+        server.answer = {
+            when (requestURI.path) {
+                "/api/state" -> snapshot(listOf(1, 2, 3), picked = picks)
+                "/api/episodes/4" -> reply(server.details(4))
+                else -> reply("""[{"id":9,"title":"Test"}]""")
+            }
+        }
+        assertTrue(Sync.sync())
+        assertEquals(1L, library.lastPlayed)
+        picks = listOf(3)
+        assertTrue(Sync.sync())
+        assertEquals(1L, library.playable.first().id)
+        picks = listOf(3, 4)
+        assertTrue(Sync.sync())
+        assertNull(library.lastPlayed)
+        assertEquals(3L, library.playable.first().id)
+        assertEquals(listOf(4L), library.missing)
+        assertEquals("Test 4", saved(4).title)
+    }
+
+    @Test fun aServerWithoutWatchStillSuppliesTheQueue() = runBlocking {
+        server.install(episode(1), episode(2), picked = listOf(2))
+        Store.update { it.copy(lastPlayed = 1) }
+        server.answer = { reply("""{"server_id":"server","episodes":[],"queue":{"episode_ids":[1]}}""") }
+        assertTrue(Sync.sync())
+        assertTrue(library.picked.isEmpty())
+        assertEquals(listOf(1L), library.wanted)
+        assertEquals(1L, library.lastPlayed)
+    }
+
     @Test fun pullsOnlyTheMissingDetailsAndUsesTheValidator() = runBlocking {
         server.install(episode(1, minute = 2), episode(5, bytes = null))
         server.answer = {

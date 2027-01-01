@@ -21,6 +21,7 @@ import androidx.wear.compose.material3.Text
 import one.jiri.easypodcast.Episode
 import one.jiri.easypodcast.Library
 import one.jiri.easypodcast.R
+import one.jiri.easypodcast.Waiting
 
 /** Room for the curved clock at the top, which grows with the font. */
 @Composable
@@ -86,6 +87,7 @@ fun Context.note(library: Library, downloading: Int? = null): String? =
     when {
         !library.signedIn -> getString(R.string.sign_in)
         downloading != null -> getString(R.string.downloading, downloading)
+        library.waiting == Waiting.CHARGER && library.missing.any { it in library.picked } -> getString(R.string.waiting_wifi)
         library.etag == null || library.missing.isNotEmpty() -> getString(library.waiting.note)
         library.wanted.isEmpty() -> getString(R.string.queue_empty)
         else -> null

@@ -9,12 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -101,6 +103,16 @@ class AppTest {
         val first = top("Díl 1")
         Store.update { it.change(2) { episode(2, positionMs = 11 * MINUTE, minute = 5) } }
         assertEquals(first, top("Díl 2"))
+    }
+
+    @Test
+    fun theListScrollsPastThreePicksToTheQueue() {
+        Store.update {
+            it.copy(picked = listOf(1, 3, 4, 5), episodes = (1L..5L).map { id -> episode(id) })
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+        tap("Díl 2")
+        assertEquals("2", player.currentMediaItem?.mediaId)
     }
 
     @Test
