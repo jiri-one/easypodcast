@@ -18,11 +18,11 @@ func TestStateWait(t *testing.T) {
 		INSERT INTO podcasts (feed_url) VALUES ('https://fixture.invalid');
 		INSERT INTO episodes (podcast_id, guid, title, enclosure_url, description, search_text)
 			VALUES (1, 'fixture', 'Episode', 'https://fixture.invalid/audio.mp3', '', 'episode ')`)
-	reader, _, err := s.createDevice(t.Context(), "listener", "Reader")
+	reader, _, err := s.createDevice(t.Context(), "Reader")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer, _, err := s.createDevice(t.Context(), "listener", "Writer")
+	writer, _, err := s.createDevice(t.Context(), "Writer")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -152,7 +152,7 @@ func TestUpgradeInitialSchema(t *testing.T) {
 			SELECT 1, 'archive-' || n, 'More Archives', 'https://example.invalid/archive-' || n || '.mp3',
 				CASE WHEN n = 256 THEN 'Tomáš Roud' ELSE '' END FROM generate_series(1, 256) n;
 	`)
-	token, id, err := s.createDevice(t.Context(), "listener", "Legacy reader")
+	token, id, err := s.createDevice(t.Context(), "Legacy reader")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -266,7 +266,7 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusUnauthorized, "wrong credentials")
 		return
 	}
-	a.issueToken(w, r, input.Username, input.DeviceName, http.StatusOK)
+	a.issueToken(w, r, input.DeviceName, http.StatusOK)
 }
 
 func (a *api) addDevice(w http.ResponseWriter, r *http.Request) {
@@ -281,22 +281,16 @@ func (a *api) addDevice(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid device name")
 		return
 	}
-	id := r.Context().Value(deviceContextKey{}).(int64)
-	username, err := a.store.deviceUsername(r.Context(), id)
-	if err != nil {
-		storeError(w, r, err)
-		return
-	}
-	a.issueToken(w, r, username, input.DeviceName, http.StatusCreated)
+	a.issueToken(w, r, input.DeviceName, http.StatusCreated)
 }
 
-func (a *api) issueToken(w http.ResponseWriter, r *http.Request, username, name string, status int) {
+func (a *api) issueToken(w http.ResponseWriter, r *http.Request, name string, status int) {
 	revision, err := a.store.currentStateRevision(r.Context())
 	if err != nil {
 		storeError(w, r, err)
 		return
 	}
-	token, id, err := a.store.createDevice(r.Context(), username, name)
+	token, id, err := a.store.createDevice(r.Context(), name)
 	if err != nil {
 		storeError(w, r, err)
 		return

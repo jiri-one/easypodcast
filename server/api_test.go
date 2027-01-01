@@ -548,7 +548,7 @@ func TestPodcastRefreshInterrupted(t *testing.T) {
 	s := integrationStore(t)
 	testExec(t, s.db, `INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'));
 		INSERT INTO podcasts (feed_url, failures, next_refresh_at) VALUES ('https://feed.invalid', 1, now() + interval '1 hour')`)
-	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
+	token, _, err := s.createDevice(t.Context(), "Reader")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,7 +740,7 @@ func TestLoginGlobalLimitAtAPI(t *testing.T) {
 	if err := s.setPassword(t.Context(), "listener", "fixture password"); err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := s.createDevice(t.Context(), "listener", "Existing reader")
+	token, _, err := s.createDevice(t.Context(), "Existing reader")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +786,7 @@ func newTestClient(t *testing.T) testClient {
 	t.Setenv("EASYPODCAST_ALLOW_PRIVATE_FEEDS", "true")
 	s := integrationStore(t)
 	testExec(t, s.db, "INSERT INTO users (username, password_hash) VALUES ('listener', decode('00', 'hex'))")
-	token, _, err := s.createDevice(t.Context(), "listener", "Reader")
+	token, _, err := s.createDevice(t.Context(), "Reader")
 	if err != nil {
 		t.Fatal(err)
 	}

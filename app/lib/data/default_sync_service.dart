@@ -186,17 +186,17 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   @override
   String get deviceName => _store.meta(MetaKey.deviceName) ?? '';
 
-  bool _watchFound = false;
-
   @override
-  bool get hasWatch => _watchFound && !isLocal && isLoggedIn;
+  bool hasWatch = false;
 
   @override
   Future<void> lookForWatch() async {
     try {
-      _watchFound = await watchChannel.invokeMethod<bool>('hasWatch') ?? false;
+      hasWatch =
+          await watchChannel.invokeMapMethod<String, String>('pairedWatch') !=
+          null;
     } on Object {
-      _watchFound = false;
+      hasWatch = false;
     }
   }
 

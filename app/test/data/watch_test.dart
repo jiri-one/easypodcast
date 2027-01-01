@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/sync.dart';
 import 'package:easypodcast/data/local_store.dart';
+import 'package:easypodcast/platform/android_platform.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -13,7 +14,6 @@ import 'fake_server.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
-  const channel = MethodChannel('one.jiri.easypodcast/watch');
   const watch = {'id': 'w1', 'name': 'Hodinky Žofie'};
   const url = 'https://podcasts.example.test';
   final messenger =
@@ -29,11 +29,10 @@ void main() {
     await phone.login('phone');
     calls = [];
     confirm = () async => true;
-    messenger.setMockMethodCallHandler(channel, (call) async {
+    messenger.setMockMethodCallHandler(watchChannel, (call) async {
       calls.add(call);
       return switch (call.method) {
-        'hasWatch' => true,
-        'reachableWatch' => watch,
+        'pairedWatch' || 'reachableWatch' => watch,
         'sendSession' => await confirm(),
         _ => throw MissingPluginException(),
       };
@@ -41,7 +40,7 @@ void main() {
   });
 
   tearDown(() async {
-    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(watchChannel, null);
     await phone.close();
   });
 
@@ -56,24 +55,16 @@ void main() {
     expectPhoneSession();
   }
 
-  test('a watch is offered only while a server is signed in', () async {
-    expect(phone.sync.hasWatch, isFalse);
+  test('only a found watch is offered', () async {
     await phone.sync.lookForWatch();
     expect(phone.sync.hasWatch, isTrue);
-    await phone.sync.logout();
-    expect(phone.sync.hasWatch, isFalse);
-    await phone.sync.useWithoutServer();
-    expect(phone.sync.isLoggedIn, isTrue);
-    expect(phone.sync.hasWatch, isFalse);
-  });
-
-  test('missing Play services or a missing channel mean no watch', () async {
     for (final handler in [
+      (MethodCall _) async => null,
       (MethodCall _) async => throw PlatformException(code: 'unavailable'),
       null,
     ]) {
-      await phone.sync.lookForWatch();
-      messenger.setMockMethodCallHandler(channel, handler);
+      phone.sync.hasWatch = true;
+      messenger.setMockMethodCallHandler(watchChannel, handler);
       await phone.sync.lookForWatch();
       expect(phone.sync.hasWatch, isFalse);
     }
@@ -96,7 +87,7 @@ void main() {
   });
 
   test('no reachable watch means no new device', () async {
-    messenger.setMockMethodCallHandler(channel, (call) async {
+    messenger.setMockMethodCallHandler(watchChannel, (call) async {
       calls.add(call);
       return null;
     });

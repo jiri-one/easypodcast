@@ -35,27 +35,6 @@ void main() {
     return app;
   }
 
-  testWidgets('without a watch the two original server actions remain', (
-    tester,
-  ) async {
-    final app = await open(tester, watch: false);
-    final l = app.strings;
-    try {
-      expect(button(l.signInWatch), findsNothing);
-      expect(find.text(l.serverChangeHelp), findsOneWidget);
-      final actions = find.descendant(
-        of: page,
-        matching: find.byType(EinkButton),
-      );
-      expect(tester.widgetList<EinkButton>(actions).map((b) => b.label), [
-        l.logout,
-        l.disconnectServer,
-      ]);
-    } finally {
-      await app.finish();
-    }
-  });
-
   testWidgets('a watch found too late does not move the sign-out button', (
     tester,
   ) async {

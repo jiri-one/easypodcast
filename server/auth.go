@@ -62,20 +62,14 @@ func (s store) verifyPassword(ctx context.Context, username, password string) (b
 	return match == 1 && !missing, nil
 }
 
-func (s store) createDevice(ctx context.Context, username, name string) (string, int64, error) {
+func (s store) createDevice(ctx context.Context, name string) (string, int64, error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	hash := sha256.Sum256(raw)
 	var id int64
-	err := s.db.QueryRow(ctx, "INSERT INTO devices (username, name, token_hash) VALUES ($1,$2,$3) RETURNING id",
-		username, name, hash[:]).Scan(&id)
+	err := s.db.QueryRow(ctx, "INSERT INTO devices (username, name, token_hash) SELECT username, $1, $2 FROM users RETURNING id",
+		name, hash[:]).Scan(&id)
 	return base64.RawURLEncoding.EncodeToString(raw), id, err
-}
-
-func (s store) deviceUsername(ctx context.Context, id int64) (string, error) {
-	var username string
-	err := s.db.QueryRow(ctx, "SELECT username FROM devices WHERE id = $1", id).Scan(&username)
-	return username, err
 }
 
 func (s store) deviceID(ctx context.Context, token string) (int64, error) {
