@@ -1,7 +1,7 @@
 package one.jiri.easypodcast.ui
 
 import android.content.Context
-import android.text.format.DateFormat
+import android.text.format.Formatter
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -18,11 +18,9 @@ import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.LocalTextStyle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
-import java.util.Date
 import one.jiri.easypodcast.Episode
 import one.jiri.easypodcast.Library
 import one.jiri.easypodcast.R
-import one.jiri.easypodcast.Waiting
 
 /** Room for the curved clock at the top, which grows with the font. */
 @Composable
@@ -80,38 +78,26 @@ fun Context.remaining(episode: Episode): String? {
     }
 }
 
-fun Context.timeAndSize(episode: Episode): String {
-    val size = getString(R.string.megabytes, (episode.bytes ?: 0) / 1_000_000)
-    return remaining(episode)?.let { getString(R.string.separator, it, size) } ?: size
-}
-
-fun Context.clockTime(epochMs: Long): String = DateFormat.getTimeFormat(this).format(Date(epochMs))
+fun Context.timeAndSize(episode: Episode) =
+    listOfNotNull(remaining(episode), Formatter.formatShortFileSize(this, episode.bytes ?: 0)).joinToString(" · ")
 
 /** Why something the watch should have is not there. */
-fun Context.note(library: Library, downloading: Int?): String? =
+fun Context.note(library: Library, downloading: Int? = null): String? =
     when {
         !library.signedIn -> getString(R.string.sign_in)
         downloading != null -> getString(R.string.downloading, downloading)
-        library.etag != null && library.wanted.isEmpty() -> getString(R.string.queue_empty)
-        library.etag != null && library.missing.isEmpty() -> null
-        else ->
-            getString(
-                when (library.waiting) {
-                    Waiting.CHARGER -> R.string.waiting_charger
-                    Waiting.WIFI -> R.string.waiting_wifi
-                    Waiting.SPACE -> R.string.waiting_space
-                    Waiting.RETRY -> R.string.waiting_retry
-                }
-            )
+        library.etag == null || library.missing.isNotEmpty() -> getString(library.waiting.note)
+        library.wanted.isEmpty() -> getString(R.string.queue_empty)
+        else -> null
     }
 
 private fun wholeMinutes(ms: Long) = (ms + 59_999) / 60_000
 
-private fun Context.length(minutes: Long): String {
+private fun length(minutes: Long): String {
     val hours = minutes / 60
     return when {
-        hours == 0L -> getString(R.string.minutes, minutes)
-        minutes % 60 == 0L -> getString(R.string.hours, hours)
-        else -> getString(R.string.hours_minutes, hours, minutes % 60)
+        hours == 0L -> "$minutes min"
+        minutes % 60 == 0L -> "$hours h"
+        else -> "$hours h ${minutes % 60} min"
     }
 }

@@ -44,7 +44,7 @@ fun MaterialScope.tileLayout(library: Library): LayoutElement {
             mainSlot = {
                 column(
                     line(context.getString(R.string.empty), Typography.TITLE_MEDIUM),
-                    line(context.note(library, downloading = null).orEmpty(), Typography.BODY_MEDIUM, muted = true, lines = 3),
+                    line(context.note(library).orEmpty(), Typography.BODY_MEDIUM, muted = true, lines = 3),
                     width = expand(),
                 )
             },

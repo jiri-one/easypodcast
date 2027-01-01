@@ -40,14 +40,15 @@ data class Receipt(val episodes: List<EpisodeState>, val future: List<Long>)
 @Serializable
 private data class Identity(val serverId: String)
 
-class ServerChanged(val id: String) : IOException()
-
 class Api(val session: Session, val network: Network? = null) {
+    /** Another sign-in meanwhile makes the answer worthless. */
+    fun update(change: (Library) -> Library) = Store.update { if (it.session == session) change(it) else it }
+
     /** The state with its ETag, or null when the given one is still valid. */
     suspend fun state(etag: String?): Pair<Snapshot, String?>? {
         val (body, newEtag) = request("state", etag = etag) ?: return null
         val snapshot = json.decodeFromString<Snapshot>(body)
-        if (snapshot.serverId != session.serverId) throw ServerChanged(snapshot.serverId)
+        if (snapshot.serverId != session.serverId) startOver(snapshot.serverId)
         return snapshot to newEtag
     }
 
@@ -62,6 +63,12 @@ class Api(val session: Session, val network: Network? = null) {
 
     suspend fun logout() {
         read("logout", "")
+    }
+
+    /** Episodes, positions and files belong to one server. */
+    private fun startOver(serverId: String): Nothing {
+        update { Library(session.copy(serverId = serverId)) }
+        throw IOException("Another server")
     }
 
     private suspend fun read(path: String, body: String? = null) = request(path, body)!!.first
@@ -80,10 +87,10 @@ class Api(val session: Session, val network: Network? = null) {
                 200, 204 -> inputStream.reader().readText() to getHeaderField("ETag")
                 304 -> null
                 401 -> {
-                    Store.update { if (it.session == session) it.copy(session = session.copy(token = null)) else it }
+                    update { it.copy(session = session.copy(token = null)) }
                     throw IOException("HTTP 401")
                 }
-                409 -> throw ServerChanged(json.decodeFromString<Identity>(errorStream.reader().readText()).serverId)
+                409 -> startOver(json.decodeFromString<Identity>(errorStream.reader().readText()).serverId)
                 else -> throw IOException("HTTP $responseCode")
             }
         }
@@ -112,7 +119,6 @@ suspend fun <T> http(network: Network?, url: URL, talk: HttpURLConnection.() -> 
         }
     }
 
-/** Null instead of a failure. Cancellation still gets through. */
 inline fun <T> attempt(action: () -> T): T? =
     try {
         action()

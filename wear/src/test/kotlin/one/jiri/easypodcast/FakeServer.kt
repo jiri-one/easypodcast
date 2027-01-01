@@ -42,11 +42,10 @@ class FakeServer : ExternalResource() {
         """{"id":$id,"podcast_id":9,"title":"Test $id","enclosure_url":"$url/audio/$id","duration_s":60}"""
 }
 
-fun HttpExchange.reply(body: String, status: Int = 200) = reply(body.encodeToByteArray(), status)
-
-fun HttpExchange.reply(body: ByteArray, status: Int = 200) {
-    sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())
-    if (body.isNotEmpty()) responseBody.write(body)
+fun HttpExchange.reply(body: String, status: Int = 200) {
+    val bytes = body.encodeToByteArray()
+    sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+    responseBody.write(bytes)
 }
 
 fun HttpExchange.snapshot(ids: List<Long>, vararg states: EpisodeState, serverId: String = "server") {

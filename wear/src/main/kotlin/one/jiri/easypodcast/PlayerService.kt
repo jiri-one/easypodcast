@@ -19,7 +19,6 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ControllerInfo
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
@@ -43,9 +42,10 @@ class PlayerService : MediaSessionService(), Player.Listener {
     private var starting: ListenableFuture<*>? = null
     private var reports: Job? = null
     private var pausedAt: Long? = null
-    private var reportedPosition = 0L
     private val library get() = Store.library.value
     private val id get() = exo.currentMediaItem?.mediaId?.toLong()
+
+    private fun playable(id: Long?) = library.playable.find { it.id == id }
 
     override fun onCreate() {
         super.onCreate()
@@ -64,10 +64,11 @@ class PlayerService : MediaSessionService(), Player.Listener {
         val controls = Controls()
         controls.addListener(WearUnsuitableOutputPlaybackSuppressionResolverListener(this))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, controls).setCallback(Callback()).setSessionActivity(open).build()
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_easypodcast) },
-        )
+        session = MediaSession.Builder(this, controls)
+            .setCallback(Callback())
+            .setSessionActivity(open)
+            .setPeriodicPositionUpdateEnabled(false)
+            .build()
         scope.launch {
             Store.library.collect { library ->
                 val loaded = library.episodes.find { it.id == id }
@@ -96,7 +97,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
             mediaItems: List<MediaItem>,
             startIndex: Int,
             startPositionMs: Long,
-        ) = load(library.playable.find { "${it.id}" == mediaItems.firstOrNull()?.mediaId })
+        ) = load(playable(mediaItems.firstOrNull()?.mediaId?.toLongOrNull()))
 
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: ControllerInfo, isForPlayback: Boolean) =
             load(library.playable.firstOrNull())
@@ -128,34 +129,31 @@ class PlayerService : MediaSessionService(), Player.Listener {
         }
 
         override fun handleSetMediaItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
-            starting?.cancel(false)
-            exo.pause()
+            handleStop()
             return super.handleSetMediaItems(items, startIndex, startPositionMs)
         }
 
         override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-            if (!playWhenReady) {
-                starting?.cancel(false)
-                exo.pause()
-            } else if (!exo.isPlaying && starting?.isDone != false) {
-                val loaded = library.episodes.find { it.id == id }
+            if (!playWhenReady) return handleStop()
+            if (!exo.isPlaying && starting?.isDone != false) {
+                val loaded = playable(id)
                 val shortPause = pausedAt?.let { SystemClock.elapsedRealtime() - it <= 30_000 } ?: false
-                if (loaded == null || loaded.finished || !shortPause) {
-                    return start(listOfNotNull(id) + library.playable.map { it.id })
-                }
+                if (loaded == null || !shortPause) return start(listOfNotNull(loaded) + library.playable)
                 play(loaded)
             }
             return Futures.immediateVoidFuture()
         }
 
-        override fun handleStop() = handleSetPlayWhenReady(false)
+        override fun handleStop(): ListenableFuture<*> {
+            starting?.cancel(false)
+            exo.pause()
+            return Futures.immediateVoidFuture()
+        }
 
         override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
             val position = when (seekCommand) {
-                COMMAND_SEEK_BACK, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ->
-                    exo.currentPosition - exo.seekBackIncrement
-                COMMAND_SEEK_FORWARD, COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ->
-                    exo.currentPosition + exo.seekForwardIncrement
+                COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> exo.currentPosition - exo.seekBackIncrement
+                COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> exo.currentPosition + exo.seekForwardIncrement
                 else -> positionMs
             }
             if (exo.duration > 0) {
@@ -167,17 +165,15 @@ class PlayerService : MediaSessionService(), Player.Listener {
         }
     }
 
-    /** Plays the first of the episodes that is not finished, not even on another device. */
-    private fun start(candidates: List<Long>): ListenableFuture<*> =
+    /** Plays the first of the episodes that another device has not finished. */
+    private fun start(candidates: List<Episode>): ListenableFuture<*> =
         scope.future {
-            val episode = candidates.distinct().firstNotNullOfOrNull { unfinished(it) }
+            val episode = candidates.distinct().firstNotNullOfOrNull {
+                Sync.freshState(it.id)
+                playable(it.id)
+            }
             if (episode == null) clear() else play(episode)
         }.also { starting = it }
-
-    private suspend fun unfinished(candidate: Long): Episode? {
-        Sync.freshState(candidate)
-        return library.episodes.find { it.id == candidate && !it.finished && (it.bytes != null || candidate == id) }
-    }
 
     private fun play(episode: Episode) {
         if (episode.id == id) follow(episode) else exo.setMediaItem(episode.item(), episode.state.positionMs)
@@ -188,10 +184,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
     /** Moves the loaded episode to where another device left it. */
     private fun follow(episode: Episode) {
         val position = episode.state.positionMs
-        if (abs(exo.currentPosition - position) >= 1_000) {
-            exo.seekTo(position)
-            reportedPosition = position
-        }
+        if (abs(exo.currentPosition - position) >= 1_000) exo.seekTo(position)
     }
 
     private fun clear() {
@@ -202,8 +195,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         Store.loaded = id
         pausedAt = null
-        reportedPosition = exo.currentPosition
-        Downloads.cleanup()
+        Store.update { it.cleaned() }
         if (mediaItem != null) {
             // At ten seconds the episode becomes one in progress for the other devices.
             exo.createMessage { _, _ -> report() }.setLooper(mainLooper).setPosition(10_000).send()
@@ -243,7 +235,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
         exo.pause()
         // The finished episode stays loaded until the next one starts. With an empty player the service would
         // leave the foreground, and Android silences what starts in the background.
-        start(library.queue.filter { next -> library.playable.any { it.id == next } })
+        start(library.queue.mapNotNull(::playable))
     }
 
     private fun report(ended: Boolean = false) {
@@ -252,12 +244,8 @@ class PlayerService : MediaSessionService(), Player.Listener {
         getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyPodcast:report")
             .acquire(10_000)
-        val position = exo.currentPosition
-        if (ended || position != reportedPosition) {
-            reportedPosition = position
-            val duration = exo.duration.takeIf { it > 0 }
-            Store.update { library -> library.change(episode) { it.record(position, duration, ended) } }
-        }
+        val duration = exo.duration.takeIf { it > 0 }
+        Store.update { library -> library.change(episode) { it.record(exo.currentPosition, duration, ended) } }
         Sync.report()
     }
 
@@ -269,20 +257,17 @@ class PlayerService : MediaSessionService(), Player.Listener {
         )
         val episode = id ?: return
         if ((error as? ExoPlaybackException)?.type == ExoPlaybackException.TYPE_SOURCE) {
-            Store.update { library -> Downloads.cleaned(library.change(episode) { it.copy(bytes = null) }) }
+            Store.update { library -> library.change(episode) { it.copy(bytes = null) } }
             Downloads.start()
         }
     }
 
     override fun onDestroy() {
-        report()
+        clear()
         scope.cancel()
         exo.removeListener(this)
         session.player.release()
         session.release()
-        Store.playing = null
-        Store.loaded = null
-        Downloads.cleanup()
         super.onDestroy()
     }
 }

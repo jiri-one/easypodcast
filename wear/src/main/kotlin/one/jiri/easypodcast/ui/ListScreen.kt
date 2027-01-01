@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.itemsIndexed
@@ -54,11 +53,11 @@ private fun EpisodeButton(episode: Episode, main: Boolean, modifier: Modifier, o
         border = if (main) null else ButtonDefaults.outlinedButtonBorder(enabled = true),
         secondaryLabel = {
             Column {
-                Text(episode.podcast, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(episode.podcast, maxLines = 1)
                 FitText(LocalContext.current.timeAndSize(episode), textAlign = TextAlign.Start)
             }
         },
-        label = { Text(episode.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        label = { Text(episode.title, maxLines = 2) },
     )
 }
 

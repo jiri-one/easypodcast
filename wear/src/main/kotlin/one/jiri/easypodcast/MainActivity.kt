@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -17,7 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
@@ -37,7 +39,6 @@ import one.jiri.easypodcast.ui.AmbientScreen
 import one.jiri.easypodcast.ui.ListScreen
 import one.jiri.easypodcast.ui.PlayerScreen
 import one.jiri.easypodcast.ui.WatchTheme
-import one.jiri.easypodcast.ui.clockTime
 import one.jiri.easypodcast.ui.note
 import one.jiri.easypodcast.ui.remaining
 
@@ -86,11 +87,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (!intent.getBooleanExtra(EXTRA_CONTINUE, false)) return
         intent.removeExtra(EXTRA_CONTINUE)
-        if (player.currentMediaItem != null) {
-            Util.handlePlayButtonAction(player)
-        } else {
-            Store.library.value.playable.firstOrNull()?.let(player::start)
-        }
+        Store.library.value.playable.firstOrNull()?.let(player::start)
     }
 }
 
@@ -117,10 +114,7 @@ fun App(ambient: Boolean, player: Player) {
     val downloading by Downloads.progress.collectAsStateWithLifecycle()
     val playback = rememberPlayback(player, ambient)
     var inList by remember { mutableStateOf(false) }
-    LifecycleStartEffect(Unit) {
-        inList = false
-        onStopOrDispose {}
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { inList = false }
     val episode = library.episodes.find { it.id == playback?.id }
     val context = LocalContext.current
     if (playback == null || episode == null || inList) {
@@ -137,8 +131,9 @@ fun App(ambient: Boolean, player: Player) {
     if (ambient) {
         val time =
             if (playback.playing && duration != null) {
-                val end = System.currentTimeMillis() + duration - playback.positionMs
-                stringResource(R.string.until, context.clockTime(end))
+                // The position grows old, because only the lit screen asks for it every second.
+                val end = remember(playback, duration) { System.currentTimeMillis() + duration - playback.positionMs }
+                stringResource(R.string.until, DateFormat.getTimeFormat(context).format(end))
             } else {
                 context.remaining(playback.positionMs, duration)
             }

@@ -3,9 +3,8 @@ package one.jiri.easypodcast
 import android.app.Application
 import androidx.wear.tiles.TileService
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import one.jiri.easypodcast.ui.note
 import one.jiri.easypodcast.ui.remaining
@@ -16,11 +15,12 @@ class EasyPodcast : Application() {
         Store.open(this)
         MainScope().launch {
             Store.library
-                .map { library ->
+                .distinctUntilChangedBy { library ->
                     val episode = library.playable.firstOrNull()
-                    Triple(episode?.id, episode?.let(::remaining), note(library, downloading = null))
+                    // What is left of the playing episode would refresh the tile every minute.
+                    val left = episode?.takeIf { it.id != Store.playing }?.let(::remaining)
+                    Triple(episode?.id, left, note(library))
                 }
-                .distinctUntilChanged()
                 .drop(1)
                 .collect { TileService.getUpdater(this@EasyPodcast).requestUpdate(ContinueTile::class.java) }
         }

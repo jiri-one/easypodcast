@@ -18,7 +18,7 @@ fun signIn(data: ByteArray): Boolean {
     val session = attempt { json.decodeFromString<Session>(data.decodeToString()) }
     if (session?.token == null) return false
     val old = Store.library.value.session
-    replaceSession(session)
+    Store.update { if (it.session?.serverId == session.serverId) it.copy(session = session) else Library(session) }
     Downloads.start()
     if (old?.token != null && old.token != session.token) {
         CoroutineScope(Dispatchers.IO).launch { attempt { Api(old).logout() } }

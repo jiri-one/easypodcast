@@ -2,8 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    // Not applied: it only raises the Kotlin version built into AGP.
-    alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.roborazzi)
@@ -78,7 +76,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.compose.ui.test.junit4)
-    testImplementation(libs.tiles.testing)
     debugImplementation(libs.compose.ui.test.manifest)
     // Only for tests, but as a test dependency its resources would be missing.
     debugImplementation(libs.tiles.renderer)

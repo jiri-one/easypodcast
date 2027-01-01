@@ -37,7 +37,6 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
 import org.robolectric.RuntimeEnvironment
 
-private const val MINUTE = 60_000L
 private const val LONG_TITLE = "Jak se staví dřevěný most přes rozvodněnou horskou řeku, druhá část"
 private const val LONG_PODCAST = "Vymyšlené rozhovory o řemeslech a krajině"
 
@@ -108,13 +107,13 @@ class ScreensTest(private val language: String, private val size: Int, private v
 
     @Test fun tileBeforeSigningIn() = checkTile("tile_sign_in", Library())
 
-    @Composable private fun note(library: Library, downloading: Int?) = LocalContext.current.note(library, downloading)
+    @Composable private fun note(library: Library, downloading: Int? = null) = LocalContext.current.note(library, downloading)
 
     private fun checkWaiting(reason: Waiting) =
         checkEmpty("waiting_${reason.name.lowercase()}", signedIn.copy(queue = listOf(1), waiting = reason))
 
     private fun checkEmpty(name: String, library: Library) =
-        check(name) { ListScreen(emptyList(), note(library, downloading = null)) {} }
+        check(name) { ListScreen(emptyList(), note(library)) {} }
 
     private fun checkPlayer(name: String, episode: Episode, playing: Boolean = true, problem: Int? = null) =
         check(name) {

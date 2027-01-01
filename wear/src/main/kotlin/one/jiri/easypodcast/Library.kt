@@ -47,13 +47,13 @@ data class Episode(
     val finished get() = state.finished
     val durationMs get() = state.durationMs ?: feedDurationMs
 
-    /** Takes a newer state from the server, but nothing from outside moves the episode that plays. */
+    /** Nothing from outside moves the episode that plays. */
     fun merge(remote: EpisodeState?) =
         if (remote == null || remote.updatedAt <= state.updatedAt || id == Store.playing) this
         else copy(state = remote, unsent = false)
 
     fun record(positionMs: Long, durationMs: Long?, ended: Boolean = false): Episode {
-        if (finished) return this
+        if (finished || !ended && positionMs == state.positionMs) return this
         val next = EpisodeState(
             id,
             positionMs = if (ended) 0 else positionMs,
@@ -73,7 +73,12 @@ fun wanted(states: Collection<EpisodeState>, queue: List<Long>): List<Long> {
     return (listOfNotNull(newest?.episodeId) + queue - finished).distinct().take(3)
 }
 
-enum class Waiting { CHARGER, WIFI, SPACE, RETRY }
+enum class Waiting(val note: Int) {
+    CHARGER(R.string.waiting_charger),
+    WIFI(R.string.waiting_wifi),
+    SPACE(R.string.waiting_space),
+    RETRY(R.string.waiting_retry),
+}
 
 @Serializable
 data class Library(
@@ -97,8 +102,33 @@ data class Library(
                 others.sortedBy { (queue + it.id).indexOf(it.id) }
         }
 
+    /** Whole episodes and the beginnings of the missing ones. */
+    val files
+        get() =
+            episodes.filter { it.bytes != null }.map { "${it.id}" } +
+                missing.flatMap { listOf("$it.part", "$it.validator") }
+
     fun change(id: Long, edit: (Episode) -> Episode) =
         copy(episodes = episodes.map { if (it.id == id) edit(it) else it })
+
+    /** Without the episodes and files nobody needs. */
+    fun cleaned(lowSpace: Boolean = false): Library {
+        val wanted = wanted
+        // An unwanted episode waits for its replacement, so there is always something to play.
+        val onlyWanted = lowSpace || missing.isEmpty()
+        val finished = episodes.filter { it.finished }.map { it.id }.toSet()
+        return copy(
+            queue = queue - finished,
+            episodes = episodes.mapNotNull {
+                when {
+                    it.id == Store.loaded -> it
+                    !it.finished && (it.id in wanted || !onlyWanted && it.bytes != null) -> it
+                    it.unsent -> it.copy(bytes = null)
+                    else -> null
+                }
+            },
+        )
+    }
 }
 
 object Store {
@@ -127,5 +157,7 @@ object Store {
         if (next == current.value) return
         current.value = next
         saved.edit().putString("library", json.encodeToString(next)).apply()
+        val files = next.files
+        directory.listFiles()?.filter { it.name !in files }?.forEach(File::delete)
     }
 }

@@ -36,22 +36,14 @@ object Sync {
     private suspend fun run(network: Network?, exchange: suspend (Api) -> Unit): Boolean = lock.withLock {
         val session = Store.library.value.session
         if (session?.token == null) return false
-        val done = attempt {
-            try {
-                exchange(Api(session, network))
-                true
-            } catch (e: ServerChanged) {
-                replaceSession(session.copy(serverId = e.id))
-                false
-            }
-        }
+        val done = attempt { exchange(Api(session, network)) } != null
         if (unsent.isNotEmpty()) {
             val job = OneTimeWorkRequestBuilder<SendWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(Constraints(NetworkType.CONNECTED))
                 .build()
             WorkManager.getInstance(Store.context).enqueueUniqueWork("send", ExistingWorkPolicy.KEEP, job)
         }
-        done == true
+        done
     }
 
     private suspend fun push(api: Api) {
@@ -59,7 +51,7 @@ object Sync {
         if (sent.isEmpty()) return
         val receipt = api.send(sent)
         val stored = receipt.episodes.associateBy { it.episodeId }
-        update(api) { library ->
+        api.update { library ->
             library.copy(
                 episodes = library.episodes.map {
                     when {
@@ -82,7 +74,7 @@ object Sync {
         val queue = snapshot.queue?.episodeIds.orEmpty().filter { states[it]?.finished != true }
         val added = (wanted(states.values, queue) - known).map { api.episode(it) }
         val podcasts = if (added.isEmpty()) emptyMap() else api.podcasts().associate { it.id to it.title }
-        update(api) { library ->
+        api.update { library ->
             val episodes = library.episodes.map { it.merge(remote[it.id]) } + added.map {
                 Episode(
                     it.id,
@@ -92,7 +84,7 @@ object Sync {
                     remote[it.id] ?: EpisodeState(it.id, 0, "", null, Instant.DISTANT_PAST),
                 )
             }
-            Downloads.cleaned(library.copy(etag = etag, queue = queue, episodes = episodes))
+            library.copy(etag = etag, queue = queue, episodes = episodes).cleaned()
         }
     }
 
@@ -102,17 +94,8 @@ object Sync {
         if (session?.token == null) return
         val api = Api(session)
         val remote = attempt { withTimeoutOrNull(2_000) { api.position(id) } } ?: return
-        update(api) { library -> Downloads.cleaned(library.change(id) { it.merge(remote) }) }
+        api.update { library -> library.change(id) { it.merge(remote) }.cleaned() }
     }
-
-    /** Another sign-in meanwhile makes the answer worthless. */
-    private fun update(api: Api, change: (Library) -> Library) =
-        Store.update { if (it.session == api.session) change(it) else it }
-}
-
-/** Episodes, positions and files belong to one server. */
-fun replaceSession(session: Session) = Store.update {
-    if (it.session?.serverId == session.serverId) it.copy(session = session) else Downloads.cleaned(Library(session))
 }
 
 class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

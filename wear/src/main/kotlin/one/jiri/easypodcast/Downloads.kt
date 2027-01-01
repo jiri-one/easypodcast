@@ -40,7 +40,7 @@ object Downloads {
             val work = WorkManager.getInstance(Store.context)
             if (work.getWorkInfosForUniqueWork("downloads").await().none { it.state == WorkInfo.State.RUNNING }) {
                 val job = PeriodicWorkRequestBuilder<DownloadWorker>(1, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiresCharging(true).build())
+                    .setConstraints(Constraints(requiresCharging = true))
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
                     .build()
                 work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, job)
@@ -76,7 +76,6 @@ object Downloads {
             return if (synced || Sync.sync(network)) downloadMissing(network) else Waiting.RETRY
         } finally {
             manager.unregisterNetworkCallback(callback)
-            cleanup()
         }
     }
 
@@ -105,19 +104,18 @@ object Downloads {
         Store.directory.mkdirs()
         progress.value = 0
         try {
-            // Addresses in some feeds expire, so the saved details are not enough.
+            // The library does not keep the address, because some feeds change it all the time.
             var next: URL? = URL(api.episode(id).enclosureUrl)
             var requests = 0
             while (next != null) {
                 check(++requests <= 10)
                 next = http(api.network, next) { save(part, validator) }
             }
-            Store.update { library ->
-                if (library.session != api.session || id !in library.missing) return@update library
+            api.update { library ->
+                if (id !in library.missing) return@update library
                 val bytes = part.length()
                 check(part.renameTo(Store.file(id)))
-                validator.delete()
-                library.change(id) { it.copy(bytes = bytes) }
+                library.change(id) { it.copy(bytes = bytes) }.cleaned()
             }
         } finally {
             progress.value = null
@@ -175,30 +173,8 @@ object Downloads {
     private fun reserve(bytes: Long) {
         fun free() = StatFs(Store.directory.path).availableBytes - RESERVE
         if (free() >= bytes) return
-        cleanup(lowSpace = true)
+        Store.update { it.cleaned(lowSpace = true) }
         if (free() < bytes) throw NoSpace()
-    }
-
-    fun cleanup(lowSpace: Boolean = false) = Store.update { cleaned(it, lowSpace) }
-
-    /** Deletes the files nobody needs and forgets their episodes. */
-    fun cleaned(library: Library, lowSpace: Boolean = false): Library {
-        val wanted = library.wanted
-        // An unwanted episode waits for its replacement, so there is always something to play.
-        val onlyWanted = lowSpace || library.missing.isEmpty()
-        val keep = wanted.flatMap { listOf("$it.part", "$it.validator") }.toMutableSet()
-        val episodes = library.episodes.mapNotNull {
-            val loaded = it.id == Store.loaded
-            val useful = loaded || !it.finished && (it.id in wanted || !onlyWanted)
-            when {
-                useful && it.bytes != null -> it.also { keep += "${it.id}" }
-                loaded || it.unsent || it.id in wanted -> it.copy(bytes = null)
-                else -> null
-            }
-        }
-        Store.directory.listFiles()?.filter { it.name !in keep }?.forEach(File::delete)
-        val finished = library.episodes.filter { it.finished }.map { it.id }
-        return library.copy(episodes = episodes, queue = library.queue - finished.toSet())
     }
 
     class NoSpace : IOException()

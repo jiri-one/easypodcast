@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">EasyPodcast</string>
-    <string name="separator" translatable="false">%1$s · %2$s</string>
-    <string name="minutes" translatable="false">%d min</string>
-    <string name="hours" translatable="false">%d h</string>
-    <string name="hours_minutes" translatable="false">%1$d h %2$d min</string>
-    <string name="megabytes" translatable="false">%d MB</string>
     <string name="remaining">%s left</string>
     <string name="elapsed">%s played</string>
     <string name="until">until %s</string>

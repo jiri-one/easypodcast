@@ -1,10 +1,11 @@
 package one.jiri.easypodcast
 
-import android.content.Intent
 import androidx.work.WorkManager
-import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -21,21 +22,14 @@ class PhoneListenerTest {
     private fun request(session: Session, path: String = "/session") =
         listener.onRequest("phone", path, json.encodeToString(session).encodeToByteArray()).result.decodeToString()
 
-    @Test fun savesBeforeAcknowledgingAndSchedulesChargingWork() {
+    @Test fun savesBeforeAcknowledgingAndSchedulesChargingWork() = runBlocking {
         assertEquals("ok", request(server.session))
         Store.open(Store.context)
         assertEquals(server.session, library.session)
-        val work = WorkManager.getInstance(Store.context)
-        for (i in 1..100) {
-            val job = work.getWorkInfosForUniqueWork("downloads").get().singleOrNull()
-            if (job != null) {
-                assertTrue(job.constraints.requiresCharging())
-                assertEquals(3_600_000L, job.periodicityInfo?.repeatIntervalMillis)
-                return
-            }
-            Thread.sleep(10)
-        }
-        fail("No download scheduled")
+        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWorkFlow("downloads")
+        val job = withTimeout(2_000) { work.first { it.isNotEmpty() } }.single()
+        assertTrue(job.constraints.requiresCharging())
+        assertEquals(3_600_000L, job.periodicityInfo?.repeatIntervalMillis)
     }
 
     @Test fun replacingATokenKeepsTheLibraryAndRevokesOnlyTheOldToken() {
@@ -72,13 +66,5 @@ class PhoneListenerTest {
         assertNotEquals("ok", listener.onRequest("phone", "/session", byteArrayOf(123)).result.decodeToString())
         assertNotEquals("ok", request(next.copy(token = null)))
         assertEquals(before, library)
-    }
-
-    @Test fun debugSignInConsumesThePrivateFile() {
-        val file = File(Store.context.filesDir, "session.json")
-        file.writeText(json.encodeToString(server.session))
-        DebugSignIn().onReceive(Store.context, Intent())
-        assertEquals(server.session, library.session)
-        assertFalse(file.exists())
     }
 }

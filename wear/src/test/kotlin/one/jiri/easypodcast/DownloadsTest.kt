@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -50,12 +51,24 @@ class DownloadsTest {
         }
     }
 
+    private fun HttpExchange.half() {
+        sendResponseHeaders(200, 8)
+        responseBody.write("abcd".toByteArray())
+        responseBody.flush()
+    }
+
+    private fun halfUntil(released: CountDownLatch) = audio {
+        half()
+        released.await(4, TimeUnit.SECONDS)
+        responseBody.write("efgh".toByteArray())
+    }
+
+    private suspend fun untilHalf() = withTimeout(2_000) { Downloads.progress.first { it == 50 } }
+
     private suspend fun interrupt(validator: String = "\"v1\"") {
         audio {
             responseHeaders.set("ETag", validator)
-            sendResponseHeaders(200, 8)
-            responseBody.write("abcd".toByteArray())
-            responseBody.flush()
+            half()
         }
         assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
         assertFalse(file.exists())
@@ -149,38 +162,30 @@ class DownloadsTest {
         for (id in 2L..5L) Store.file(id).writeText("data")
         val stale = File(Store.directory, "3.part").apply { writeText("old") }
         Store.loaded = 4
-        Downloads.cleanup()
+        Store.update { it.cleaned() }
         assertFalse(Store.file(2).exists())
         assertFalse(Store.file(5).exists())
         assertFalse(stale.exists())
         assertTrue(Store.file(3).exists())
         file.writeText("audio")
         Store.update { it.change(1) { episode -> episode.copy(bytes = 5) } }
-        Downloads.cleanup()
+        Store.update { it.cleaned() }
         assertTrue(file.exists())
         assertFalse(Store.file(3).exists())
         assertTrue(Store.file(4).exists())
         Store.loaded = null
-        Downloads.cleanup()
+        Store.update { it.cleaned() }
         assertFalse(Store.file(4).exists())
         assertEquals(listOf(1L), Store.library.value.playable.map { it.id })
     }
 
     @Test fun cancellationReturnsBeforeTheNextByteAndNeverInstallsTheFile() = runBlocking {
-        val blocked = CountDownLatch(1)
-        audio {
-            sendResponseHeaders(200, 8)
-            responseBody.write("half".toByteArray())
-            responseBody.flush()
-            blocked.await(4, TimeUnit.SECONDS)
-            responseBody.write("more".toByteArray())
-        }
+        val release = CountDownLatch(1)
+        halfUntil(release)
         val download = launch(Dispatchers.IO) { Downloads.download(api, 1) }
-        withTimeout(2_000) {
-            while (Downloads.progress.value != 50) delay(10)
-        }
+        untilHalf()
         val time = measureTime { download.cancelAndJoin() }
-        blocked.countDown()
+        release.countDown()
         assertTrue(time.inWholeMilliseconds < 1_000)
         assertNull(Downloads.progress.value)
         assertFalse(file.exists())
@@ -210,17 +215,9 @@ class DownloadsTest {
 
     @Test fun reportsProgressAndChecksSpaceAgainWhileWriting() = runBlocking {
         val release = CountDownLatch(1)
-        audio {
-            sendResponseHeaders(200, 8)
-            responseBody.write("half".toByteArray())
-            responseBody.flush()
-            release.await(3, TimeUnit.SECONDS)
-            responseBody.write("more".toByteArray())
-        }
+        halfUntil(release)
         val job = async(Dispatchers.IO) { runCatching { Downloads.download(api, 1) }.exceptionOrNull() }
-        withTimeout(2_000) {
-            while (Downloads.progress.value != 50) delay(10)
-        }
+        untilHalf()
         space(256)
         release.countDown()
         assertTrue(job.await() is Downloads.NoSpace)
@@ -259,15 +256,11 @@ class DownloadsTest {
             responseHeaders.set("ETag", "W/\"weak\"")
             if (requestHeaders.getFirst("If-Range") == date) {
                 responseHeaders.set("Content-Range", "bytes 4-7/8")
-                reply("more", 206)
-            } else {
-                sendResponseHeaders(200, 8)
-                responseBody.write("half".toByteArray())
-                responseBody.flush()
-            }
+                reply("efgh", 206)
+            } else half()
         }
         assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
         Downloads.download(api, 1)
-        assertEquals("halfmore", file.readText())
+        assertEquals("abcdefgh", file.readText())
     }
 }

@@ -34,8 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val MINUTE = 60_000L
-
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w227dp-h227dp-round-watch-xhdpi")
 class AppTest {
@@ -147,7 +145,7 @@ class AppTest {
 
         fun change(change: State.Builder.() -> Unit) =
             compose.runOnUiThread {
-                state = state.buildUpon().apply(change).build()
+                handle(change)
                 invalidateState()
             }
 

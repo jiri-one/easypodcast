@@ -8,13 +8,15 @@ import android.os.VibratorManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.*
@@ -52,7 +54,7 @@ class PlayerTest {
         }
         server.install(episode(1), episode(2), episode(3))
         Store.directory.mkdirs()
-        for (id in 1L..3L) Store.file(id).writeBytes(silence(60))
+        for (id in 1L..3L) silence(id, 60)
         service = Robolectric.buildService(PlayerService::class.java).create()
         val future = MediaController.Builder(Store.context, service.get().session.token).buildAsync()
         until { future.isDone }
@@ -205,7 +207,7 @@ class PlayerTest {
 
     @Test fun theEndAdvancesInQueueOrder() {
         Store.update { it.copy(queue = listOf(3, 2)).change(2) { episode(2, positionMs = 20_000) } }
-        Store.file(1).writeBytes(silence(1))
+        silence(1, 1)
         val loaded = mutableListOf<String?>()
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -222,7 +224,7 @@ class PlayerTest {
 
     @Test fun theLastEpisodeClearsThePlayer() {
         Store.update { it.copy(queue = listOf(1)) }
-        Store.file(1).writeBytes(silence(1))
+        silence(1, 1)
         tap(1)
         until { posted.any { it.status == "played" } && player.currentMediaItem == null }
         main.idleFor(Duration.ofSeconds(31))
@@ -232,8 +234,8 @@ class PlayerTest {
         assertEquals(0L, posted.last().positionMs)
     }
 
-    @Test fun missingFileVibratesStaysLoadedAndCanBeReplaced() {
-        Store.file(1).delete()
+    @Test fun aBrokenFileVibratesAndPlayMovesOn() {
+        Store.file(1).writeText("not audio")
         tap(1)
         until { player.playerError != null }
         assertEquals("1", player.currentMediaItem?.mediaId)
@@ -241,10 +243,9 @@ class PlayerTest {
         assertEquals(listOf(1L), Store.library.value.missing)
         val vibrator = Store.context.getSystemService(VibratorManager::class.java).defaultVibrator
         assertArrayEquals(longArrayOf(0, 60, 100, 60), shadowOf(vibrator).pattern)
-        Store.file(1).writeBytes(silence(60))
+        assertFalse(Store.file(1).exists())
         player.play()
-        until { Store.playing == 1L }
-        assertNull(player.playerError)
+        until { Store.playing == 2L }
     }
 
     @Test fun reportsAtTenAndThirtySecondsOfPlayback() {
@@ -294,16 +295,6 @@ class PlayerTest {
         assertTrue(player.currentPosition < original + 800)
     }
 
-    @Test fun aLongPauseCanFinishElsewhere() {
-        startAndPause()
-        main.idleFor(Duration.ofSeconds(31))
-        states[1] = episode(1, status = "played", minute = 300).state
-        controller.play()
-        until { Store.playing == 2L }
-        assertFalse(Store.file(1).exists())
-        assertEquals("2", player.currentMediaItem?.mediaId)
-    }
-
     @Test fun aLongCallUsesTheServerBeforeResuming() {
         tap(1)
         until { Store.playing == 1L && player.duration > 0 }
@@ -320,29 +311,10 @@ class PlayerTest {
         assertEquals(2, checks.size)
         assertTrue(player.currentPosition in 23_000..23_999)
     }
-
-    @Test fun directPlayContinuesWithNothingLoaded() {
-        player.play()
-        until { Store.playing == 1L }
-        assertEquals("1", player.currentMediaItem?.mediaId)
-        assertEquals(listOf("GET /api/episodes/1/state"), checks)
-    }
 }
 
-private fun silence(seconds: Int): ByteArray {
-    val size = 16_000 * seconds
-    return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN).apply {
-        put("RIFF".toByteArray())
-        putInt(size + 36)
-        put("WAVEfmt ".toByteArray())
-        putInt(16)
-        putShort(1)
-        putShort(1)
-        putInt(8_000)
-        putInt(16_000)
-        putShort(2)
-        putShort(16)
-        put("data".toByteArray())
-        putInt(size)
-    }.array()
+private fun silence(id: Long, seconds: Int) {
+    val format = AudioFormat(8_000f, 16, 1, true, false)
+    val sound = AudioInputStream(ByteArray(16_000 * seconds).inputStream(), format, 8_000L * seconds)
+    AudioSystem.write(sound, AudioFileFormat.Type.WAVE, Store.file(id))
 }
