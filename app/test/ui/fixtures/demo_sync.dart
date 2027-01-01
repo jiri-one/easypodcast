@@ -21,10 +21,12 @@ class DemoSyncService extends SyncService {
   ApiClient api;
   int? loginErrorCode;
   Object? disconnectError;
+  Future<void>? leavingServer;
   @override
   bool isLocal = false;
   @override
   Future<void> useWithoutServer() async {
+    await leavingServer;
     if (disconnectError case final error?) throw error;
     isLocal = true;
     _setIdle();
@@ -45,6 +47,15 @@ class DemoSyncService extends SyncService {
   final ValueNotifier<SyncStatus> _status;
   Future<void> Function(int id)? beforePlay;
   Future<void> Function(LibraryTransfer)? onTransfer;
+  Future<bool> Function()? findWatch;
+  Future<void> Function()? onSignInWatch;
+
+  @override
+  Future<bool> hasWatch() async =>
+      !isLocal && isLoggedIn && (await findWatch?.call() ?? false);
+
+  @override
+  Future<void> signInWatch() async => onSignInWatch?.call();
 
   void setOffline() {
     _status.value = SyncStatus(
@@ -81,6 +92,7 @@ class DemoSyncService extends SyncService {
 
   @override
   Future<void> logout() async {
+    await leavingServer;
     _status.value = const SyncStatus(phase: SyncPhase.loggedOut);
   }
 

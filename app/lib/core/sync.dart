@@ -36,6 +36,10 @@ class BackupTooNew implements Exception {
   const BackupTooNew();
 }
 
+class WatchNotNearby implements Exception {
+  const WatchNotNearby();
+}
+
 typedef ConfirmRestore = Future<bool> Function(DateTime created, int podcasts);
 
 enum SyncPhase { loggedOut, idle, offline, error }
@@ -92,6 +96,10 @@ abstract class SyncService {
   });
 
   Future<void> logout();
+
+  Future<bool> hasWatch();
+
+  Future<void> signInWatch();
 
   Future<void> start();
 

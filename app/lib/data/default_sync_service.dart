@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:ui' show AppExitResponse;
 
@@ -9,6 +10,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/sync.dart';
+import '../platform/android_platform.dart';
 import 'http_api_client.dart';
 import 'library_backup.dart';
 import 'library_transfer.dart';
@@ -183,6 +185,66 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   @override
   String get deviceName => _store.meta(MetaKey.deviceName) ?? '';
+
+  static const _discoveryTimeout = Duration(seconds: 3);
+
+  bool get _canSignInWatch =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      !isLocal &&
+      isLoggedIn &&
+      !_loggingOut &&
+      !_disconnecting;
+
+  @override
+  Future<bool> hasWatch() async {
+    if (!_canSignInWatch) return false;
+    try {
+      final found = await watchChannel
+          .invokeMethod<bool>('hasWatch')
+          .timeout(_discoveryTimeout);
+      return found == true && _canSignInWatch;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> signInWatch() async {
+    final session = _session;
+    void checkSession() {
+      if (session != _session || !_canSignInWatch) {
+        throw StateError('No active phone session');
+      }
+    }
+
+    final watch = await watchChannel
+        .invokeMapMethod<String, String>('reachableWatch')
+        .timeout(_discoveryTimeout);
+    if (watch == null) throw const WatchNotNearby();
+    checkSession();
+    final id = watch['id']!;
+    final url = _api.serverUrl;
+    final login = await _api.addDevice(watch['name']!);
+    try {
+      checkSession();
+      final bytes = utf8.encode(
+        jsonEncode({
+          'server_url': url,
+          'token': login.token,
+          'server_id': login.serverId,
+        }),
+      );
+      final confirmed = await watchChannel
+          .invokeMethod<bool>('sendSession', {'id': id, 'session': bytes})
+          .timeout(const Duration(seconds: 15));
+      if (confirmed != true) throw StateError('Watch did not confirm sign-in');
+    } on Object {
+      await _api
+          .revokeDevice(url, login.token, timeout: logoutSendTimeout)
+          .onError((_, _) {});
+      rethrow;
+    }
+  }
 
   @visibleForTesting
   Duration? get currentBackoff => _send.backoff ?? _catalogue.backoff;
