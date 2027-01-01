@@ -4,7 +4,6 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Looper
-import android.os.SystemClock
 import android.os.VibratorManager
 import android.view.KeyEvent
 import androidx.media3.common.MediaItem
@@ -85,6 +84,12 @@ class PlayerTest {
         fail("Timed out at ${player.currentMediaItem?.mediaId}, state ${player.playbackState}, " +
             "ready ${player.playWhenReady}, suppression ${player.playbackSuppressionReason}, " +
             "position ${player.currentPosition}, error ${player.playerError}, calls ${server.calls}")
+    }
+
+    /** In small steps, so that the player's own thread keeps up. */
+    private fun pass(seconds: Int) = repeat(seconds * 10) {
+        main.idleFor(Duration.ofMillis(100))
+        Thread.sleep(3)
     }
 
     private fun tap(id: Long) {
@@ -206,14 +211,15 @@ class PlayerTest {
 
     @Test fun nothingMovesTheEpisodeThatPlays() {
         tap(1)
-        until { Store.playing == 1L && player.currentPosition > 2_000 }
+        until { Store.playing == 1L }
+        pass(35)
         Store.update { it.copy(queue = listOf(2)) }
         player.play()
         main.idle()
-        assertTrue(player.currentPosition > 2_000)
-        player.seekForward()
+        assertTrue(player.currentPosition > 34_000)
+        player.seekBack()
         main.idle()
-        assertTrue(player.currentPosition > 32_000)
+        assertTrue("Skipped to ${saved(1).positionMs}", saved(1).positionMs in 19_000..22_000)
         assertEquals(1, checks.size)
     }
 
@@ -370,11 +376,14 @@ class PlayerTest {
         assertEquals("played", saved(1).status)
         assertFalse(Store.file(1).exists())
         until { Store.library.value.reported == setOf(2L, 3L) }
+        pass(1)
+        assertFalse("The next episode started by itself", player.playWhenReady)
         player.play()
         until { Store.playing == 2L }
     }
 
     @Test fun aBrokenFileVibratesAndPlayMovesOn() {
+        Store.update { it.change(2) { episode(2, positionMs = 20_000) } }
         Store.file(1).writeText("not audio")
         tap(1)
         until { player.playerError != null }
@@ -392,30 +401,25 @@ class PlayerTest {
                 failures++
             }
         })
-        answerSlowly()
+        controller.prepare()
+        pass(5)
+        assertEquals(0, failures)
         Util.handlePlayButtonAction(controller)
         until { Store.playing == 2L }
-        assertEquals(0, failures)
+        assertTrue(player.currentPosition in 20_000..20_999)
     }
 
     @Test fun reportsAtTenAndThirtySecondsOfPlayback() {
         tap(1)
         until { Store.playing == 1L }
-        val started = SystemClock.elapsedRealtime()
-        fun playUntil(seconds: Int) {
-            while (SystemClock.elapsedRealtime() - started < seconds * 1_000L) {
-                main.idleFor(Duration.ofMillis(100))
-                Thread.sleep(3)
-            }
-        }
-        playUntil(8)
+        pass(8)
         assertTrue(posted.isEmpty())
-        playUntil(12)
+        pass(4)
         assertEquals(1, posted.size)
         assertTrue("Threshold at ${posted.first().positionMs}", posted.first().positionMs in 10_000..11_999)
-        playUntil(29)
+        pass(17)
         assertEquals(1, posted.size)
-        playUntil(31)
+        pass(2)
         assertEquals(2, posted.size)
         assertTrue("Periodic at ${posted.last().positionMs}", posted.last().positionMs in 28_000..31_999)
         assertTrue(posted.last().updatedAt > posted.first().updatedAt)
