@@ -254,7 +254,7 @@ cd wear
 
 It is signed with the key from `app/android/key.properties`, or with the Android debug key when that file is missing. The phone can sign in only a watch app signed with the same key as its own. Install the APK from `wear/build/outputs/apk/release/` with `adb install` over the watch's wireless debugging, then open **Settings → Server** in the phone app.
 
-Android runs no background work for an app that was never opened, not even on the charger, and only a few runs a day for one you rarely open. To never have to open the app on the watch, run `adb shell cmd deviceidle whitelist +one.jiri.easypodcast` on the watch over wireless debugging.
+Android runs no background work for an app that was never opened, not even on the charger. Off the charger it also holds the work back while the display is off. To let the watch download episodes without being touched, run `adb shell cmd deviceidle whitelist +one.jiri.easypodcast` on the watch over wireless debugging.
 
 #### Linux
 
