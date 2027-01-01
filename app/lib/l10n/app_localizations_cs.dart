@@ -745,7 +745,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get watchSignedIn =>
-      'Hodinky jsou přihlášené. Díly si stáhnou na nabíječce.';
+      'Hodinky jsou přihlášené. Otevři na nich jednou EasyPodcast, pak si díly stáhnou na nabíječce.';
 
   @override
   String get watchNotNearby =>

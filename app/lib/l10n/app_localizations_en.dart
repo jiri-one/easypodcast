@@ -747,7 +747,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watchSignedIn =>
-      'The watch is signed in. It downloads episodes on its charger.';
+      'The watch is signed in. Open EasyPodcast on it once, then it downloads episodes on its charger.';
 
   @override
   String get watchNotNearby =>

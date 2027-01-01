@@ -623,6 +623,8 @@ The listener picks an episode in the app on the phone or the computer and does n
 - A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it
   until all wanted episodes are there, so there is always something to play.
 - The list says what missing episodes wait for: the charger, Wi-Fi, free space or another attempt.
+- Android runs no jobs for an app that was never opened, not even on the charger. After the sign-in
+  the phone therefore asks to open the watch app once.
 
 ### Playback and positions
 

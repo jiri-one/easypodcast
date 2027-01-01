@@ -1449,7 +1449,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchSignedIn.
   ///
   /// In en, this message translates to:
-  /// **'The watch is signed in. It downloads episodes on its charger.'**
+  /// **'The watch is signed in. Open EasyPodcast on it once, then it downloads episodes on its charger.'**
   String get watchSignedIn;
 
   /// No description provided for @watchNotNearby.

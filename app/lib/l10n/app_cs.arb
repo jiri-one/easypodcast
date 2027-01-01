@@ -225,7 +225,7 @@
   "loggingOut": "Odhlašuji…",
   "signInWatch": "Přihlásit hodinky",
   "signingInWatch": "Přihlašuji hodinky…",
-  "watchSignedIn": "Hodinky jsou přihlášené. Díly si stáhnou na nabíječce.",
+  "watchSignedIn": "Hodinky jsou přihlášené. Otevři na nich jednou EasyPodcast, pak si díly stáhnou na nabíječce.",
   "watchNotNearby": "Telefon hodinky nevidí. Dej je k sobě a zkus to znovu.",
   "watchSignInFailed": "Hodinky se nepodařilo přihlásit. Zkus to znovu.",
   "continueQueue": "Pokračovat frontou",
