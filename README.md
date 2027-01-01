@@ -42,10 +42,11 @@ See [server/README.md](server/README.md) for the full configuration, command, AP
 
 A small player for listening to headphones without the phone. It needs a server and Wear OS 6 or newer.
 
-- **Looks after its own episodes**: keeps three of them on the watch, the newest one in progress and then the start of the queue. It downloads new ones on the charger over Wi-Fi and deletes finished ones.
-- **Player**: play and pause, 15 seconds back, 30 seconds forward, volume by the bezel or crown, and the time left. It continues with the next queued episode on the watch. Without headphones it opens the watch's choice of Bluetooth devices.
+- **Pick episodes on your phone or computer** and the watch downloads them over Wi-Fi, even on your wrist. The app shows when they are ready. Press play on your headphones to start listening.
+- **On the charger** the watch also downloads up to three episodes, the newest one in progress and then the start of the queue. It deletes finished episodes.
+- **The player** shows the time left and offers play and pause, 15 seconds back, 30 seconds forward, and volume by the bezel or crown. It continues with the next pick, then the queue. Without headphones it opens the watch's choice of Bluetooth devices.
 - **Shared positions**: starts where you stopped on another device and sends its own position back. Without a network it waits with both until there is one.
-- **System integration**: a tile that continues the last episode, media controls, headset buttons, and a dimmed screen that shows when the episode ends.
+- **System integration** includes a tile that plays the first episode in the list, media controls, headset buttons, and a dimmed screen that shows when the episode ends.
 - **Sign-in from the phone**: the phone app offers it in **Settings → Server** when it finds a watch with EasyPodcast. The watch gets its own revocable token, so you type nothing on it.
 
 ### Linux app
@@ -252,6 +253,8 @@ cd wear
 ```
 
 It is signed with the key from `app/android/key.properties`, or with the Android debug key when that file is missing. The phone can sign in only a watch app signed with the same key as its own. Install the APK from `wear/build/outputs/apk/release/` with `adb install` over the watch's wireless debugging, then open **Settings → Server** in the phone app.
+
+Android may let an app you never open work in the background only a few times a day. To let the watch check for picks on your wrist, run `adb shell cmd deviceidle whitelist +one.jiri.easypodcast` on the watch over wireless debugging.
 
 #### Linux
 
