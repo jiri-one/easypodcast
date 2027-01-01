@@ -346,6 +346,7 @@ class DownloadsTest {
         val release = CountDownLatch(1)
         serve(listOf(1, 2)) { id -> if (id == 1L) halfUntil(release) else reply("test") }
         val listener = Robolectric.buildService(PhoneListener::class.java).get()
+        listener.onMessageReceived(message())
         val first = async(Dispatchers.IO) { Downloads.run() }
         untilHalf()
         picks = listOf(3)
@@ -353,7 +354,7 @@ class DownloadsTest {
         val next = async { Downloads.run() }
         withTimeout(2_000) { Store.library.first { it.picked == picks } }
         assertFalse(next.isCompleted)
-        assertEquals(1, jobs("refreshOnCharger").size)
+        assertEquals(2, jobs("refreshOnCharger").size)
         release.countDown()
         assertEquals(Waiting.CHARGER, first.await())
         assertEquals(Waiting.CHARGER, next.await())

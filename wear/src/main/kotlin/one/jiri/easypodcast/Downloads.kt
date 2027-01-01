@@ -64,6 +64,8 @@ object Downloads {
 
     fun start() {
         if (!Store.library.value.signedIn) return
+        // Android does not tell a force-stopped app about its update.
+        schedule()
         // The job can wait for an unmetered network for hours.
         CoroutineScope(Dispatchers.IO).launch { Sync.sync() }
         val job = OneTimeWorkRequestBuilder<DownloadWorker>()

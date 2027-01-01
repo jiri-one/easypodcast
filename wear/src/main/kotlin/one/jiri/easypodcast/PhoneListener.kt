@@ -27,7 +27,6 @@ fun signIn(data: ByteArray): Boolean {
         if (it.session?.serverId == session.serverId) it.copy(session = session, reported = null)
         else Library(session)
     }
-    Downloads.schedule()
     Downloads.start()
     if (old?.token != null && old.token != session.token) {
         CoroutineScope(Dispatchers.IO).launch { attempt { Api(old).logout() } }

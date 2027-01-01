@@ -51,19 +51,31 @@ class PhoneListenerTest {
         assertNull(jobs("refresh").single().periodicityInfo)
     }
 
-    @Test fun anUpdateShortensTheHourlyJobInPlaceAndAddsOneOnTheWrist() {
+    private fun announceUpdate() {
+        Store.context.sendBroadcast(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(Store.context.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun updateFromTheHourlyVersion(wake: () -> Unit) {
         server.install()
         val hourly = PeriodicWorkRequestBuilder<DownloadWorker>(1, TimeUnit.HOURS)
             .setConstraints(Constraints(requiresCharging = true)).build()
         work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.KEEP, hourly).result.get()
-        repeat(2) {
-            Store.context.sendBroadcast(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(Store.context.packageName))
-            shadowOf(Looper.getMainLooper()).idle()
-        }
+        repeat(2) { wake() }
         val charger = jobs("downloads").single()
         assertEquals(hourly.id, charger.id)
         assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
         assertEquals(15 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
+    }
+
+    @Test fun anUpdateShortensTheHourlyJobInPlaceAndAddsOneOnTheWrist() = updateFromTheHourlyVersion(::announceUpdate)
+
+    @Test fun aMessageMakesUpForAnUpdateTheAppWasNotToldAbout() =
+        updateFromTheHourlyVersion { listener.onMessageReceived(message()) }
+
+    @Test fun anUpdateOfASignedOutWatchSchedulesNothing() {
+        announceUpdate()
+        assertTrue(jobs("downloads").isEmpty())
     }
 
     @Test fun aRefreshOnlyWakesASignedInWatchAndSynchronisesBeforeUnmeteredAccess() = runBlocking {
