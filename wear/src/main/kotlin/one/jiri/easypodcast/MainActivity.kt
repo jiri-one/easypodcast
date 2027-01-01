@@ -20,8 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -197,10 +199,13 @@ private fun rememberPlayback(player: Player, ambient: Boolean): Playback? {
         onDispose { player.removeListener(listener) }
     }
     if (!ambient && playback?.playing == true) {
+        val lifecycle = LocalLifecycleOwner.current
         LaunchedEffect(Unit) {
-            while (true) {
-                delay(1000)
-                playback = player.playback()
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    playback = player.playback()
+                    delay(1000)
+                }
             }
         }
     }

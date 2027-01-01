@@ -15,11 +15,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
-import androidx.media3.common.C
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.Util
 import androidx.wear.compose.material3.AppScaffold
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -139,6 +140,21 @@ class AppTest {
         assertShown("Playback failed")
     }
 
+    @Test
+    fun aHiddenScreenDoesNotAskForThePosition() {
+        tap("Díl 1")
+        var asked = 0
+        player.change { setContentPositionMs { 11 * MINUTE.also { asked++ } } }
+        fun askedIn(state: Lifecycle.State): Int {
+            compose.activityRule.scenario.moveToState(state)
+            asked = 0
+            compose.mainClock.advanceTimeBy(3000)
+            return asked
+        }
+        assertEquals(0, askedIn(Lifecycle.State.CREATED))
+        assertTrue(askedIn(Lifecycle.State.RESUMED) > 0)
+    }
+
     private inner class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         var timesLoaded = 0
         private var state = State.Builder().setAvailableCommands(Player.Commands.Builder().addAllCommands().build()).build()
@@ -158,7 +174,7 @@ class AppTest {
 
         override fun handleSetMediaItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long) = handle {
             timesLoaded++
-            setPlaylist(items.map { MediaItemData.Builder(it.mediaId).setMediaItem(it).setDurationUs(C.msToUs(45 * MINUTE)).build() })
+            setPlaylist(items.map { MediaItemData.Builder(it.mediaId).setMediaItem(it).setDurationUs(Util.msToUs(45 * MINUTE)).build() })
             setContentPositionMs(startPositionMs)
         }
 
