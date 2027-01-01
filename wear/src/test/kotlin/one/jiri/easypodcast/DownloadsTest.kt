@@ -259,6 +259,13 @@ class DownloadsTest {
         assertEquals(listOf("GET /api/state"), server.calls)
     }
 
+    @Test fun aRunThatCannotReachTheServerIsRepeatedEvenWithNothingToDownload() = runBlocking {
+        server.install(episode(1))
+        server.answer = { reply("", 503) }
+        assertEquals(Waiting.RETRY, Downloads.run())
+        assertTrue(connectivity.timeouts.isEmpty())
+    }
+
     @Test fun releasesTheNetworkRequestWhenWifiIsUnavailable() = runBlocking {
         battery.setIsCharging(true)
         server.answer = { snapshot(listOf(1)) }
@@ -362,6 +369,20 @@ class DownloadsTest {
         assertEquals(listOf("GET /audio/1", "GET /audio/3", "GET /audio/2"), server.calls.filter { "/audio/" in it })
         assertEquals(listOf(60_000), connectivity.timeouts)
         assertEquals(3, server.reports.size)
+    }
+
+    @Test fun aPickRemovedDuringItsDownloadIsNeitherInstalledNorRepeated() = runBlocking {
+        picks = listOf(1)
+        val release = CountDownLatch(1)
+        serve(emptyList()) { halfUntil(release) }
+        val run = async(Dispatchers.IO) { Downloads.run() }
+        untilHalf()
+        picks = emptyList()
+        assertTrue(Sync.sync())
+        release.countDown()
+        assertEquals(Waiting.CHARGER, run.await())
+        assertFalse(file.exists())
+        assertTrue(library.episodes.isEmpty())
     }
 
     private fun worker(attempt: Int): DownloadWorker {
