@@ -555,6 +555,7 @@ void main() {
       await tester.tapAt(const Offset(180, 650));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(EinkRow, l.queue), findsNothing);
+      (app.services.library as DemoLibrary).showWatch();
       for (final section in LibrarySection.values.skip(1)) {
         await app.section(section);
         final title = section.label(tester.element(find.byType(EinkHeader)));

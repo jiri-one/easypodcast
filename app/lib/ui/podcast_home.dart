@@ -126,9 +126,32 @@ class _LibraryHomeState extends State<_LibraryHome> {
       _pages.where((page) => page.screen == _Screen.settings).firstOrNull;
 
   List<LibrarySection> get _sections => [
-    for (final section in LibrarySection.values)
-      if (downloadsAvailable || section != LibrarySection.downloads) section,
+    ..._tabs,
+    LibrarySection.search,
+    if (downloadsAvailable) LibrarySection.downloads,
+    if (widget.services.library.watch != null) LibrarySection.watch,
+    LibrarySection.settings,
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.services.library.addListener(_checkWatch);
+  }
+
+  void _checkWatch() {
+    if (widget.services.library.watch != null) return;
+    if (_searchOrigin == LibrarySection.watch) {
+      _searchOrigin = LibrarySection.inProgress;
+    }
+    if (_section == LibrarySection.watch) {
+      setState(() {
+        _section = LibrarySection.inProgress;
+        _menuOpen = false;
+        _clearCursors();
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -139,6 +162,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   @override
   void dispose() {
+    widget.services.library.removeListener(_checkWatch);
     _podcastSearch.dispose();
     _globalSearch.dispose();
     _playback.dispose();
@@ -208,6 +232,9 @@ class _LibraryHomeState extends State<_LibraryHome> {
 
   void _stepList(int step) {
     final list = _section == LibrarySection.search ? _searchOrigin : _section;
+    if (list == LibrarySection.watch) {
+      return _keyToList(step > 0 ? _tabs.first : _tabs.last);
+    }
     _keyToList(_tabs[(_tabs.indexOf(list) + step) % _tabs.length]);
   }
 
@@ -365,6 +392,10 @@ class _LibraryHomeState extends State<_LibraryHome> {
       LibrarySection.inProgress => library.inProgress,
       LibrarySection.queue => library.projectedQueue,
       LibrarySection.newEpisodes => _recentNewEpisodes(),
+      LibrarySection.watch => [
+        for (final id in library.watch?.episodeIds ?? const <int>{})
+          if (!library.stateOf(id).isFinished) ?library.episode(id),
+      ],
       LibrarySection.search => _globalEpisodes().episodes,
       _ => const [],
     };
@@ -870,6 +901,13 @@ class _LibraryHomeState extends State<_LibraryHome> {
   }
 
   List<DesktopMenuItem> _menuItems(AppLocalizations strings) => [
+    if (widget.services.library.watch != null)
+      (
+        label: strings.watch,
+        icon: Icons.watch_outlined,
+        shortcut: null,
+        onPressed: () => _switchList(LibrarySection.watch),
+      ),
     (
       label: strings.addPodcast,
       icon: Icons.add,
@@ -1056,6 +1094,7 @@ class _LibraryHomeState extends State<_LibraryHome> {
       LibrarySection.inProgress => EpisodeListKind.inProgress,
       LibrarySection.queue => EpisodeListKind.queue,
       LibrarySection.newEpisodes => EpisodeListKind.newEpisodes,
+      LibrarySection.watch => EpisodeListKind.watch,
       _ => null,
     };
     if (kind != null) {
@@ -1070,6 +1109,8 @@ class _LibraryHomeState extends State<_LibraryHome> {
         desktop: linuxDesktop,
         selectedId: _listSelection,
         actions: [
+          if (kind == EpisodeListKind.watch && _wide)
+            listHeading(context.strings.watch),
           if (canRefresh && _refresh.failedFor(null))
             EinkError(context.strings.refreshFailed, inset: true),
         ],

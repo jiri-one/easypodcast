@@ -19,6 +19,7 @@ enum LibrarySection {
   podcasts,
   search,
   downloads,
+  watch,
   settings;
 
   String label(BuildContext context) => switch (this) {
@@ -28,6 +29,7 @@ enum LibrarySection {
     podcasts => context.strings.podcasts,
     search => context.strings.search,
     downloads => context.strings.downloads,
+    watch => context.strings.watch,
     settings => context.strings.settings,
   };
 }

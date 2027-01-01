@@ -1,9 +1,11 @@
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/models.dart';
+import 'package:easypodcast/ui/desktop_views.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/episode_page.dart';
 import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/theme.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,10 +14,12 @@ import 'ui_test_support.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(loadTestFonts);
+  late String font;
+  setUpAll(() async => font = await loadTestFonts());
 
   final page = find.byType(EpisodePage);
   final dialog = find.byType(EinkDialogPanel);
+  final list = find.byType(EpisodeList);
   Finder row(String title) => find.widgetWithText(EinkRow, title);
   Finder button(String label) => find.widgetWithText(EinkButton, label);
   List<String> actions(WidgetTester tester, Finder view) => [
@@ -231,4 +235,209 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Watch follows Downloads, lists picks first and always spells out the status',
+    (tester) async {
+      final library = DemoLibrary()
+        ..showWatch(
+          const WatchEpisodes(
+            picked: [204, 303, 704, 999],
+            downloaded: [101, 107, 204, 203],
+          ),
+        );
+      final app = await UiHarness.open(
+        tester,
+        size: const Size(320, 1200),
+        library: library,
+      );
+      final l = app.strings;
+      try {
+        await app.menu();
+        final labels = tester
+            .widgetList<EinkRow>(find.byType(EinkRow))
+            .map((r) => r.title)
+            .toList();
+        expect(labels[labels.indexOf(l.downloads) + 1], 'Hodinky');
+        await app.row(l.watch);
+        final shown = tester.widget<EpisodeList>(list);
+        expect(shown.kind, EpisodeListKind.watch);
+        expect(shown.episodes.map((e) => e.id), [204, 704, 101, 203]);
+        expect(
+          find.descendant(
+            of: row(app.episode(704)),
+            matching: find.text(l.stateWaitingForWatch),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: row(app.episode(204)),
+            matching: find.text(l.stateOnWatch),
+          ),
+          findsOneWidget,
+        );
+        await library.markPlayed(704);
+        await tester.pumpAndSettle();
+        expect(row(app.episode(704)), findsNothing);
+        library.showWatch(null);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<EpisodeList>(list).kind,
+          EpisodeListKind.inProgress,
+        );
+        expect(find.widgetWithText(EinkHeader, l.inProgress), findsOneWidget);
+      } finally {
+        await app.finish();
+      }
+    },
+  );
+
+  for (final (locale, message) in const [
+    (
+      Locale('cs'),
+      'V hodinkách zatím nemáš žádné díly. U dílu zvol „Stáhnout do hodinek“.',
+    ),
+    (
+      Locale('en'),
+      'No episodes on the watch yet. Choose “Download to watch” on an episode.',
+    ),
+  ]) {
+    testWidgets('an empty watch explains how to pick an episode in $locale', (
+      tester,
+    ) async {
+      final app = await phone(tester, locale: locale);
+      try {
+        (app.services.library as DemoLibrary).showWatch(
+          const WatchEpisodes(picked: [], downloaded: []),
+        );
+        await app.section(LibrarySection.watch);
+        expect(find.widgetWithText(PageMessage, message), findsOneWidget);
+      } finally {
+        await app.finish();
+      }
+    });
+  }
+
+  for (final wide in [true, false]) {
+    testWidgets(
+      'Linux ${wide ? 'wide' : 'narrow'} menu opens Watch outside the four tabs',
+      (tester) async {
+        final app = await UiHarness.open(
+          tester,
+          size: wide ? dasungSize : paperlikeSize,
+          locale: const Locale('en'),
+          desktopFont: font,
+          library: DemoLibrary()..showWatch(),
+        );
+        final l = app.strings;
+        try {
+          if (wide) {
+            expect(
+              tester.widget<DesktopHeader>(find.byType(DesktopHeader)).sections,
+              [
+                LibrarySection.inProgress,
+                LibrarySection.queue,
+                LibrarySection.newEpisodes,
+                LibrarySection.podcasts,
+              ],
+            );
+            await app.press(LogicalKeyboardKey.f10);
+            final item = find.byType(MenuItemButton).first;
+            expect(
+              find.descendant(of: item, matching: find.text('Watch')),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: item,
+                matching: find.byIcon(Icons.watch_outlined),
+              ),
+              findsOneWidget,
+            );
+            await app.tap(item);
+            expect(
+              tester.getTopRight(list).dx,
+              lessThanOrEqualTo(tester.getTopLeft(page).dx),
+            );
+          } else {
+            await app.menu();
+            final labels = tester
+                .widgetList<EinkRow>(find.byType(EinkRow))
+                .map((r) => r.title)
+                .toList();
+            expect(labels, isNot(contains(l.downloads)));
+            expect(labels[labels.indexOf(l.settings) - 1], l.watch);
+            await app.row(l.watch);
+          }
+          expect(tester.widget<EpisodeList>(list).kind, EpisodeListKind.watch);
+          await app.press(LogicalKeyboardKey.arrowDown);
+          if (!wide) await app.press(LogicalKeyboardKey.enter);
+          expect(tester.widget<EpisodePage>(page).episode.id, 204);
+          expect(button(l.download), findsNothing);
+          expect(button(l.deleteFile), findsNothing);
+          expect(button(l.removeFromWatch), findsOneWidget);
+          await app.press(LogicalKeyboardKey.pageUp, control: true);
+          expect(find.byType(PodcastList), findsOneWidget);
+          await app.section(LibrarySection.watch);
+          await app.press(LogicalKeyboardKey.pageDown, control: true);
+          expect(
+            tester.widget<EpisodeList>(list).kind,
+            EpisodeListKind.inProgress,
+          );
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+  }
+
+  for (final desktop in [false, true]) {
+    testWidgets(
+      'no watch actions, markers or list without a report on ${desktop ? 'Linux' : 'Android'}',
+      (tester) async {
+        final app = await UiHarness.open(
+          tester,
+          size: desktop ? dasungSize : palmaSize,
+          desktopFont: desktop ? font : null,
+        );
+        final l = app.strings;
+        void absent() {
+          for (final text in [
+            l.downloadToWatch,
+            l.keepOnWatch,
+            l.removeFromWatch,
+            l.watch,
+            l.stateOnWatch,
+            l.stateWaitingForWatch,
+          ]) {
+            expect(find.text(text), findsNothing);
+          }
+          expect(find.byIcon(Icons.watch), findsNothing);
+          expect(find.byIcon(Icons.watch_outlined), findsNothing);
+        }
+
+        try {
+          if (desktop) {
+            await app.press(LogicalKeyboardKey.f10);
+          } else {
+            await app.menu();
+          }
+          absent();
+          if (desktop) {
+            await app.press(LogicalKeyboardKey.f10);
+          } else {
+            await app.back();
+          }
+          await app.holdRow(app.episode(101), rightClick: desktop);
+          absent();
+          await app.dialog(l.close);
+          await app.openEpisode(101);
+          absent();
+        } finally {
+          await app.finish();
+        }
+      },
+    );
+  }
 }

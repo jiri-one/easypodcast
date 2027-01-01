@@ -247,6 +247,7 @@ class UiHarness {
     switch (section) {
       case LibrarySection.search:
         await tap(find.byTooltip(withKeys(strings.search, 'Ctrl+F')));
+      case LibrarySection.watch:
       case LibrarySection.settings:
         await tap(find.byTooltip(withKeys(strings.menu, 'F10')));
         await tap(find.widgetWithText(MenuItemButton, label));
