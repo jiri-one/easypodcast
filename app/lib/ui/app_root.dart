@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/services.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/desktop_font.dart';
+import 'dark_look.dart';
 import 'eink_widgets.dart';
 import 'podcast_home.dart';
 import 'theme.dart';
@@ -103,7 +104,7 @@ class _App extends StatelessWidget {
         ),
         child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: einkSystemOverlayStyle,
-          child: linuxDesktop ? WindowChrome(child: app) : app,
+          child: DarkLook(child: linuxDesktop ? WindowChrome(child: app) : app),
         ),
       );
     },

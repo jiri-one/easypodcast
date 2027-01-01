@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:easypodcast/core/services.dart';
 import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/ui/app_root.dart';
+import 'package:easypodcast/ui/cover_image.dart';
 import 'package:easypodcast/ui/eink_widgets.dart';
 import 'package:easypodcast/ui/library_views.dart';
 import 'package:easypodcast/ui/podcast_home.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fixtures/demo_library.dart';
 import 'fixtures/demo_services.dart';
 import 'fixtures/fake_playback_engine.dart';
 import 'ui_test_support.dart';
@@ -77,6 +79,48 @@ void main() {
     expect(tester.getRect(message).right, lessThanOrEqualTo(250));
     expect(tester.getRect(message).bottom, lessThanOrEqualTo(500));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a dark system inverts all but the covers', (tester) async {
+    const url = 'https://podcast.example/cover.png';
+    await cacheThumbnail(const CoverImage(url));
+    final app = await UiHarness.open(
+      tester,
+      library: DemoLibrary(firstPodcastCover: url),
+      size: const Size(360, 640),
+    );
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final cover = tester.getCenter(
+      find
+          .byWidgetPredicate(
+            (widget) => widget is RawImage && widget.image != null,
+          )
+          .first,
+    );
+    try {
+      for (final (system, page, icons) in [
+        (Brightness.light, 0xffffffff, Brightness.dark),
+        (Brightness.dark, 0x000000ff, Brightness.light),
+      ]) {
+        tester.platformDispatcher.platformBrightnessTestValue = system;
+        await tester.pumpAndSettle();
+        final pixels = (await tester.runAsync(() async {
+          final image = await captureImage(
+            tester.element(find.byType(EasyPodcastApp)),
+          );
+          return image.toByteData();
+        }))!;
+        expect(pixels.getUint32(0), page);
+        // The test cover is black.
+        expect(
+          pixels.getUint32((cover.dy.floor() * 360 + cover.dx.floor()) * 4),
+          0x000000ff,
+        );
+        expect(SystemChrome.latestStyle!.statusBarIconBrightness, icons);
+      }
+    } finally {
+      await app.finish();
+    }
   });
 
   testWidgets('uses GTK typography when Linux content first appears', (

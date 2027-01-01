@@ -396,7 +396,8 @@ API (náčrt, JSON):
 
 ### 8.1 E-ink
 
-- Jen černá a bílá. Šedá nanejvýš pro vedlejší text, s kontrastem aspoň 7 : 1.
+- Jen černá a bílá, v tmavém režimu systému obráceně kromě obálek. Šedá nanejvýš pro vedlejší text,
+  s kontrastem aspoň 7 : 1.
 - Žádné animace, přechody obrazovek ani vlnky po dotyku.
 - Nevybrané položky dolní lišty tmavé, ikony černé, karty a pole s obrysem místo stínu.
 - Žádné barvy z obrázků ani barevné přechody. Obrázky: O11. Seznamy, které míchají podcasty, ukazují
