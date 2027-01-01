@@ -38,7 +38,13 @@ fun signIn(data: ByteArray): Boolean {
     Downloads.start(Store.context)
     val old = previous
     if (old?.token != null && old.token != session.token) {
-        CoroutineScope(Dispatchers.IO).launch { runCatching { Api(old).logout() }.getOrNull() }
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                Api(old).logout()
+            } catch (_: Exception) {
+                // A failed logout cannot undo the new sign-in.
+            }
+        }
     }
     return true
 }

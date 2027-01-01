@@ -1,6 +1,8 @@
 package one.jiri.easypodcast
 
+import android.content.Intent
 import androidx.work.WorkManager
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -76,5 +78,13 @@ class PhoneListenerTest {
             assertNotEquals("ok", request(invalid))
             assertEquals(before, library)
         }
+    }
+
+    @Test fun debugSignInConsumesThePrivateFile() {
+        val file = File(Store.context.filesDir, "session.json")
+        file.writeText(json.encodeToString(server.session))
+        DebugSignIn().onReceive(Store.context, Intent())
+        assertEquals(server.session, library.session)
+        assertFalse(file.exists())
     }
 }
