@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:easypodcast/core/api.dart';
 import 'package:easypodcast/core/sync.dart';
 import 'package:easypodcast/data/local_store.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
