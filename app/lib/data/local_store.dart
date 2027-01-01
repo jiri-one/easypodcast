@@ -43,7 +43,8 @@ abstract final class MetaKey {
   static const serverId = 'server_id';
   static const deviceName = 'device_name';
   static const podcastsEtag = 'podcasts_etag';
-  static const stateEtag = 'state_etag';
+  // With the validator of an older app, a 304 would hide the watch it did not save.
+  static const stateEtag = 'state_etag_2';
   static const watch = 'watch';
   static const lastSync = 'last_sync';
 }

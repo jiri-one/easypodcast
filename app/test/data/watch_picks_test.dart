@@ -51,12 +51,12 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  Future<void> restartOffline() async {
+  Future<void> reopen({bool online = false}) async {
     await phone.sync.stop();
     phone.sync.dispose();
     phone.library.dispose();
     phone = await Device.open(server, db: phone.db);
-    phone.api.online = false;
+    phone.api.online = online;
     await phone.sync.start();
     await phone.sync.whenIdle();
   }
@@ -66,7 +66,7 @@ void main() {
     () async {
       server.watch = WatchEpisodes(picked: [other], downloaded: [id, other]);
       await phone.loginAndStart('phone');
-      await restartOffline();
+      await reopen();
       expect(phone.library.watch!.picked, [other]);
       phone.api.online = true;
       await phone.library.setPickedForWatch(id, true);
@@ -75,7 +75,7 @@ void main() {
       expect(server.watch!.picked, [other, id]);
       expect(phone.library.hasPending, isFalse);
       expect(phone.api.pushCalls, 0);
-      await restartOffline();
+      await reopen();
       expect(phone.library.watch!.picked, [other, id]);
       expect(phone.library.watch!.downloaded, [id, other]);
       phone.api.online = true;
@@ -99,10 +99,20 @@ void main() {
         phone.library.setPickedForWatch(id, true),
         throwsA(isA<OfflineException>()),
       );
-      await restartOffline();
+      await reopen();
       expect(phone.library.watch, isNull);
     },
   );
+
+  test('an update from an app without the watch fetches it at once', () async {
+    server.watch = WatchEpisodes(picked: [id], downloaded: []);
+    await phone.loginAndStart('phone');
+    final validator = phone.store.meta(MetaKey.stateEtag);
+    await phone.store.setWatch(null);
+    await phone.store.setMeta('state_etag', validator);
+    await reopen(online: true);
+    expect(phone.library.watch!.picked, [id]);
+  });
 
   for (final revoked in [false, true]) {
     test(
@@ -139,7 +149,7 @@ void main() {
       phone.sync.api.setPickedForWatch(id, true),
       throwsA(isA<OfflineException>()),
     );
-    await restartOffline();
+    await reopen();
     expect(phone.sync.isLocal, isTrue);
     expect(phone.library.watch, isNull);
   });
@@ -263,7 +273,7 @@ void main() {
         expect(server.states[id]!.isDismissed, isTrue);
         expect(messages, isEmpty);
         if (restart) {
-          await restartOffline();
+          await reopen();
           expect(messages, isEmpty);
           phone.api.online = true;
         } else {
