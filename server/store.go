@@ -334,6 +334,31 @@ func (s store) state(ctx context.Context) (stateSnapshot, error) {
 	return result, err
 }
 
+func (s store) withStateLock(ctx context.Context, write func(tx pgx.Tx, serverID string) (bool, error)) (bool, error) {
+	var changed bool
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		revision, err := scanStateRevision(tx.QueryRow(ctx, stateRevisionSQL+" FOR UPDATE"))
+		if err != nil {
+			return err
+		}
+		changed, err = write(tx, revision.ServerID)
+		if err != nil || !changed {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE server_metadata SET state_version = state_version + 1")
+		return err
+	})
+	return changed, err
+}
+
+func (s store) reportWatchDownloads(ctx context.Context, deviceID int64, downloaded []*int64) (bool, error) {
+	return s.withStateLock(ctx, func(tx pgx.Tx, _ string) (bool, error) {
+		tag, err := tx.Exec(ctx, `UPDATE devices SET watch_downloads = $2
+			WHERE id = $1 AND watch_downloads IS DISTINCT FROM $2`, deviceID, downloaded)
+		return tag.RowsAffected() != 0, err
+	})
+}
+
 var errInvalidState = errors.New("invalid episode or queue state")
 var errServerIDChanged = errors.New("server identity changed")
 
@@ -367,20 +392,13 @@ func (s store) updateState(ctx context.Context, change stateChange, now time.Tim
 			change.Queue = nil
 		}
 	}
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		revision, err := scanStateRevision(tx.QueryRow(ctx, stateRevisionSQL+" FOR UPDATE"))
-		if err != nil {
-			return err
+	_, err := s.withStateLock(ctx, func(tx pgx.Tx, serverID string) (bool, error) {
+		result.ServerID = serverID
+		if id := change.expectedServerID; id != nil && *id != serverID {
+			return false, errServerIDChanged
 		}
-		result.ServerID = revision.ServerID
-		if id := change.expectedServerID; id != nil && *id != result.ServerID {
-			return errServerIDChanged
-		}
-		if err := applyStates(ctx, tx, ids, latest, change.Queue, &result); err != nil {
-			return err
-		}
-		result.Queue, err = readQueue(ctx, tx)
-		return err
+		err := applyStates(ctx, tx, ids, latest, change.Queue, &result)
+		return result.changed, err
 	})
 	return result, err
 }
@@ -411,9 +429,8 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 	}
 
 	batch := &pgx.Batch{}
-	changed := false
 	noteChange := func(tag pgconn.CommandTag) error {
-		changed = changed || tag.RowsAffected() != 0
+		result.changed = result.changed || tag.RowsAffected() != 0
 		return nil
 	}
 	for _, id := range ids {
@@ -441,12 +458,6 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
 	}
-	if changed {
-		if _, err := tx.Exec(ctx, "UPDATE server_metadata SET state_version = state_version + 1"); err != nil {
-			return err
-		}
-		result.changed = true
-	}
 	rows, err = tx.Query(ctx, "SELECT "+episodeStateColumns+`
 		FROM unnest($1::bigint[]) WITH ORDINALITY AS input(id, position)
 		JOIN episode_state es ON es.episode_id = input.id ORDER BY input.position`, ids)
@@ -454,5 +465,9 @@ func applyStates(ctx context.Context, tx pgx.Tx, ids []int64, latest map[int64]e
 		return err
 	}
 	result.Episodes, err = pgx.CollectRows(rows, scanEpisodeState)
+	if err != nil {
+		return err
+	}
+	result.Queue, err = readQueue(ctx, tx)
 	return err
 }

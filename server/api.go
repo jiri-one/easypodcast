@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/episodes/{id}/thumbnail", a.authenticated(a.episodeThumbnail))
 	mux.HandleFunc("GET /api/state", a.authenticated(a.state))
 	mux.HandleFunc("POST /api/state", a.authenticated(a.updateState))
+	mux.HandleFunc("PUT /api/watch", a.authenticated(a.reportWatchDownloads))
 	mux.HandleFunc("POST /api/refresh", a.authenticated(a.refreshAll))
 	mux.HandleFunc("GET /api/refresh", a.authenticated(a.refreshStatus))
 	mux.HandleFunc("GET /api/opml", a.authenticated(a.exportOPML))
@@ -304,9 +306,17 @@ func (a *api) issueToken(w http.ResponseWriter, r *http.Request, name string, st
 
 func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 	id := r.Context().Value(deviceContextKey{}).(int64)
-	if _, err := a.store.revokeDevice(r.Context(), id); err != nil {
+	changed, err := a.store.revokeDevices(r.Context(), &id)
+	a.finishStateChange(w, r, changed, err)
+}
+
+func (a *api) finishStateChange(w http.ResponseWriter, r *http.Request, changed bool, err error) {
+	if err != nil {
 		storeError(w, r, err)
 		return
+	}
+	if changed {
+		a.notifyStateChanged()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -648,6 +658,22 @@ func (a *api) updateState(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonReply(w, r, http.StatusOK, result)
 	}
+}
+
+func (a *api) reportWatchDownloads(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Downloaded []*int64 `json:"downloaded"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if input.Downloaded == nil || slices.Contains(input.Downloaded, nil) {
+		apiError(w, http.StatusBadRequest, "downloaded must be a list of episode IDs")
+		return
+	}
+	id := r.Context().Value(deviceContextKey{}).(int64)
+	changed, err := a.store.reportWatchDownloads(r.Context(), id, input.Downloaded)
+	a.finishStateChange(w, r, changed, err)
 }
 
 func (a *api) refreshAll(w http.ResponseWriter, r *http.Request) {
