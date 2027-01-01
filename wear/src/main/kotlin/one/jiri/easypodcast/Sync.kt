@@ -39,6 +39,7 @@ object Sync {
                     val pending = library.episodes.mapNotNull { it.pending }
                     if (pending.isNotEmpty()) push(api, pending)
                     if (pull || attempt > 0) fetch(api)
+                    Downloads.cleanup()
                     return true
                 } catch (e: ServerChanged) {
                     Store.update {
@@ -138,6 +139,7 @@ object Sync {
                 if (library.session != session || Store.playing == id) library
                 else library.change(id) { it.merge(remote) }
             }
+            if (remote.status.isNotEmpty()) Downloads.cleanup()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
