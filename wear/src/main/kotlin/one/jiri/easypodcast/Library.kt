@@ -2,7 +2,6 @@ package one.jiri.easypodcast
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -123,16 +122,17 @@ object Store {
     }
 
     @Synchronized
-    fun update(change: (Library) -> Library) {
+    fun update(commit: Boolean = false, change: (Library) -> Library) {
         val old = current.value
         val next = change(old)
         if (next == old) return
+        val edit = saved.edit().putString("library", json.encodeToString(next))
+        if (commit) check(edit.commit()) else edit.apply()
         if (old.session?.serverId != next.session?.serverId) {
             loaded = null
             playing = null
             directory.listFiles()?.forEach { it.delete() }
         }
         current.value = next
-        saved.edit { putString("library", json.encodeToString(next)) }
     }
 }
