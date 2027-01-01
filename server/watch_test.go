@@ -31,6 +31,7 @@ func checkWatch(t *testing.T, w *httptest.ResponseRecorder, want string) {
 func newWatchTestClient(t *testing.T) testClient {
 	t.Helper()
 	c := newTestClient(t)
+	c.now = func() time.Time { return time.Date(2026, 11, 26, 12, 4, 0, 0, time.UTC) }
 	testExec(t, c.store.db, `INSERT INTO podcasts (feed_url, subscribed) VALUES ('https://fixture.invalid', false);
 		INSERT INTO episodes (podcast_id, guid, title, enclosure_url, description, search_text)
 		SELECT 1, n::text, 'Episode', 'https://fixture.invalid/' || n, '', 'episode ' FROM generate_series(1, 3) n`)
@@ -66,7 +67,6 @@ func TestWatchPicks(t *testing.T) {
 
 func TestWatchPicksEndWithStoredStates(t *testing.T) {
 	c := newWatchTestClient(t)
-	c.now = func() time.Time { return time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC) }
 	c.call(t, "PUT", "/api/watch", `{"downloaded":[1,2]}`, 204)
 	for id := 1; id <= 3; id++ {
 		c.call(t, "PUT", fmt.Sprintf("/api/episodes/%d/watch", id), "", 204)
@@ -155,6 +155,93 @@ func (c testClient) startStateWait(t *testing.T, prefer string) (string, <-chan 
 	case <-time.After(100 * time.Millisecond):
 	}
 	return tag, done
+}
+
+func TestWatchStateWait(t *testing.T) {
+	reader := newWatchTestClient(t)
+	watch, _ := reader.otherDevice(t, "Watch")
+	replacement, _ := reader.otherDevice(t, "Replacement")
+	other, _ := reader.otherDevice(t, "Other reader")
+	const unchanged = ""
+	var tag string
+	var done <-chan *httptest.ResponseRecorder
+	write := func(c testClient, method, path, body string, status int, want string) {
+		t.Helper()
+		if done == nil {
+			tag, done = reader.startStateWait(t, "wait=50")
+		}
+		signal := reader.stateChanges()
+		c.call(t, method, path, body, status)
+		if want == unchanged {
+			if signal != reader.stateChanges() {
+				t.Fatal("no-op write woke a waiter")
+			}
+			w := reader.request(t.Context(), "GET", "/api/state", "", tag)
+			if w.Code != 304 || w.Header().Get("ETag") != tag {
+				t.Fatal("no-op write changed the validator")
+			}
+			return
+		}
+		if signal == reader.stateChanges() {
+			t.Fatal("write did not wake a waiter")
+		}
+		w := <-done
+		done = nil
+		if w.Code != 200 || w.Header().Get("ETag") == tag || w.Header().Get("Preference-Applied") != "wait=50" {
+			t.Fatalf("expected a new state after the wait: %d %v %s", w.Code, w.Header(), w.Body)
+		}
+		checkWatch(t, w, want)
+	}
+	push := func(at, status, want string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"episodes":[{"episode_id":1,"position_ms":0,"status":%q,"updated_at":"2026-11-26T%s:00Z"}]}`, status, at)
+		write(watch, "POST", "/api/state", body, 200, want)
+	}
+
+	const pick = "/api/episodes/1/watch"
+	const empty = `{"picked":[],"downloaded":[]}`
+	const picked = `{"picked":[1],"downloaded":[]}`
+	const downloaded = `{"picked":[1],"downloaded":[1]}`
+	const finished = `{"picked":[],"downloaded":[1]}`
+	write(watch, "PUT", "/api/watch", `{}`, 400, unchanged)
+	write(reader, "PUT", "/api/episodes/99/watch", "", 404, unchanged)
+	write(reader, "DELETE", "/api/episodes/99/watch", "", 404, unchanged)
+	write(reader, "PUT", pick, "", 204, "null")
+	write(watch, "PUT", "/api/watch", `{"downloaded":[]}`, 204, picked)
+	write(watch, "PUT", "/api/watch", `{"downloaded":[]}`, 204, unchanged)
+	write(reader, "PUT", pick, "", 204, unchanged)
+	write(reader, "DELETE", pick, "", 204, empty)
+	write(reader, "DELETE", pick, "", 204, unchanged)
+	write(reader, "PUT", pick, "", 204, picked)
+	write(watch, "PUT", "/api/watch", `{"downloaded":[1]}`, 204, downloaded)
+	write(watch, "PUT", "/api/watch", `{"downloaded":[1]}`, 204, unchanged)
+	push("12:01", "", downloaded)
+	push("12:00", "played", unchanged)
+	push("12:02", "played", finished)
+	write(reader, "PUT", pick, "", 204, downloaded)
+	push("12:03", "dismissed", finished)
+	write(replacement, "PUT", "/api/watch", `{"downloaded":[]}`, 204, empty)
+	write(other, "POST", "/api/logout", "", 204, unchanged)
+	write(watch, "POST", "/api/logout", "", 204, empty)
+	write(replacement, "POST", "/api/logout", "", 204, "null")
+}
+
+func TestWatchWritesRollBack(t *testing.T) {
+	c := newWatchTestClient(t)
+	c.call(t, "PUT", "/api/watch", `{"downloaded":[]}`, 204)
+	c.call(t, "PUT", "/api/episodes/1/watch", "", 204)
+	before := c.call(t, "GET", "/api/state", "", 200)
+	signal := c.stateChanges()
+	testExec(t, c.store.db, "ALTER TABLE server_metadata ADD CHECK (false) NOT VALID")
+	c.call(t, "PUT", "/api/watch", `{"downloaded":[1]}`, 500)
+	c.call(t, "PUT", "/api/episodes/2/watch", "", 500)
+	c.call(t, "DELETE", "/api/episodes/1/watch", "", 500)
+	c.call(t, "POST", "/api/state", `{"episodes":[{"episode_id":1,"position_ms":0,"status":"played","updated_at":"2026-11-26T12:00:00Z"}]}`, 500)
+	c.call(t, "POST", "/api/logout", "", 500)
+	after := c.call(t, "GET", "/api/state", "", 200)
+	if signal != c.stateChanges() || after.Header().Get("ETag") != before.Header().Get("ETag") || after.Body.String() != before.Body.String() {
+		t.Fatalf("failed writes changed state or woke a waiter: %s", after.Body)
+	}
 }
 
 func TestRevokeWatch(t *testing.T) {
