@@ -81,7 +81,7 @@ object Sync {
                     else -> {
                         val reply = requireNotNull(replies[id])
                         require(reply.updatedAt >= change.updatedAt)
-                        val state = if (id != Store.playing && reply.updatedAt >= episode.state.updatedAt) {
+                        val state = if (id != Store.playing && reply.updatedAt > episode.state.updatedAt) {
                             reply
                         } else episode.state
                         episode.copy(state = state, unsent = false, superseded = null)
@@ -98,7 +98,9 @@ object Sync {
         val unknown = before.wanted.any { id -> before.episodes.none { it.id == id } }
         val (snapshot, etag) = api.state(if (unknown) null else before.etag) ?: return
         val remote = snapshot.episodes.associateBy { it.episodeId }
-        val queue = snapshot.queue?.episodeIds.orEmpty()
+        val saved = before.serverQueue
+        val order = snapshot.queue?.takeIf { saved == null || it.updatedAt > saved.updatedAt } ?: saved
+        val queue = order?.episodeIds.orEmpty()
         val names = before.episodes.associate { it.podcastId to it.podcast }.toMutableMap()
         val added = mutableListOf<Episode>()
         while (true) {
@@ -115,7 +117,12 @@ object Sync {
                 if (needed.isNotEmpty()) return@update current
                 val visible = queue.filter { states[it]?.status.isNullOrEmpty() }
                 val skipped = playing != null && remote[playing] != states[playing] && playing in remote
-                val next = current.copy(episodes = episodes, queue = visible, etag = if (skipped) current.etag else etag)
+                val next = current.copy(
+                    episodes = episodes,
+                    queue = visible,
+                    serverQueue = order,
+                    etag = if (skipped) current.etag else etag,
+                )
                 Downloads.cleaned(next)
             }
             if (needed.isEmpty()) return

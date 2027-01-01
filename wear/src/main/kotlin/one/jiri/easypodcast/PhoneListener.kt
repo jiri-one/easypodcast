@@ -36,6 +36,7 @@ fun signIn(data: ByteArray): Boolean {
         else Library(session = session)
     }
     Downloads.start(Store.context)
+    if (Store.library.value.episodes.any { it.unsent }) Sync.report()
     val old = previous
     if (old?.token != null && old.token != session.token) {
         CoroutineScope(Dispatchers.IO).launch {

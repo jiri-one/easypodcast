@@ -51,7 +51,8 @@ fun HttpExchange.reply(body: ByteArray, status: Int = 200) {
 
 fun HttpExchange.snapshot(ids: List<Long>, vararg states: EpisodeState, serverId: String = "server") {
     responseHeaders.set("ETag", "\"2\"")
-    reply(json.encodeToString(Snapshot(serverId, states.toList(), Queue(ids))))
+    val queue = if (ids.isEmpty()) null else Queue(ids, at(1))
+    reply(json.encodeToString(Snapshot(serverId, states.toList(), queue)))
 }
 
 fun HttpExchange.position(state: EpisodeState?) = reply("""{"state":${json.encodeToString(state)}}""")

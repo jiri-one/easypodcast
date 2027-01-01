@@ -28,6 +28,7 @@ class SyncTest {
             when {
                 requestHeaders.getFirst("Authorization") != "Bearer watch" -> reply("", 401)
                 requestHeaders.getFirst("If-None-Match") == "\"2\"" -> reply("", 304)
+                requestURI.path == "/api/state" && server.calls.size > 1 -> reply("", 400)
                 requestURI.path == "/api/state" -> snapshot(
                     listOf(4, 1, 2, 3),
                     episode(1, positionMs = 30_000, minute = 1).state,
@@ -229,5 +230,23 @@ class SyncTest {
         assertEquals(NetworkType.CONNECTED, work.constraints.requiredNetworkType)
         assertNull(work.periodicityInfo)
         assertEquals(local, saved(1))
+    }
+
+    @Test fun anOlderQueueCannotReorderEpisodesWhenAStatusChanges() = runBlocking {
+        server.install(episode(1), episode(2))
+        server.answer = { snapshot(listOf(2, 1), episode(1, status = "played", minute = 2).state) }
+        assertTrue(Sync.sync())
+        assertEquals(listOf(2L), library.queue)
+        server.answer = {
+            when (requestURI.path) {
+                "/api/state" -> reply(json.encodeToString(Snapshot(
+                    "server", listOf(episode(1, minute = 3).state), Queue(listOf(1, 2), at(0)),
+                )))
+                "/api/episodes/1" -> reply(server.details(1))
+                else -> reply("""[{"id":9,"title":"Test"}]""")
+            }
+        }
+        assertTrue(Sync.sync())
+        assertEquals(listOf(2L, 1L), library.queue)
     }
 }

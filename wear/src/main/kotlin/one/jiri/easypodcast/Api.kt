@@ -22,9 +22,6 @@ data class Details(
 data class Podcast(val id: Long, val title: String)
 
 @Serializable
-data class Queue(val episodeIds: List<Long>)
-
-@Serializable
 data class Snapshot(val serverId: String, val episodes: List<EpisodeState>, val queue: Queue?)
 
 @Serializable
@@ -91,7 +88,7 @@ class Api(val session: Session, val network: Network? = null) {
             }
             when (responseCode) {
                 200 -> inputStream.bufferedReader().use { it.readText() } to getHeaderField("ETag")
-                204 -> null
+                204 -> if (path == "logout") null else throw IOException()
                 304 -> if (etag != null) null else throw IOException()
                 401 -> {
                     Store.update {

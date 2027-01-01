@@ -78,12 +78,17 @@ fun wanted(states: Collection<EpisodeState>, queue: List<Long>): List<Long> {
 enum class Waiting { CHARGER, WIFI, SPACE, RETRY }
 
 @Serializable
+data class Queue(val episodeIds: List<Long>, val updatedAt: Instant)
+
+@Serializable
 data class Library(
     val session: Session? = null,
     val etag: String? = null,
     val queue: List<Long> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val waiting: Waiting = Waiting.CHARGER,
+    // A status change can restore a hidden episode without changing the queue.
+    val serverQueue: Queue? = null,
 ) {
     val signedIn get() = session?.token != null
 
