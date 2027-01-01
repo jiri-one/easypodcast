@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'command_queue.dart';
 
 const androidPlatform = MethodChannel('one.jiri.easypodcast/platform');
+const watchChannel = MethodChannel('one.jiri.easypodcast/watch');
 
 ValueListenable<bool> watchCarConnection() {
   final connected = ValueNotifier(false);
