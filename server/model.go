@@ -86,6 +86,11 @@ type queue struct {
 	UpdatedAt  timestamp `json:"updated_at"`
 }
 
+type watchEpisodes struct {
+	Picked     []int64 `json:"picked"`
+	Downloaded []int64 `json:"downloaded"`
+}
+
 type stateChange struct {
 	Episodes         []episodeState `json:"episodes"`
 	Queue            *queue         `json:"queue"`
@@ -100,6 +105,7 @@ type stateRevision struct {
 type stateSnapshot struct {
 	stateChange
 	stateRevision
+	Watch *watchEpisodes `json:"watch"`
 }
 
 type stateResult struct {

@@ -275,6 +275,16 @@ func readQueue(ctx context.Context, tx pgx.Tx) (*queue, error) {
 	return &q, err
 }
 
+func readWatch(ctx context.Context, tx pgx.Tx) (*watchEpisodes, error) {
+	var watch watchEpisodes
+	err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT episode_id FROM watch_picks ORDER BY pick_order), watch_downloads
+		FROM devices WHERE watch_downloads IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&watch.Picked, &watch.Downloaded)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &watch, err
+}
+
 const stateRevisionSQL = "SELECT server_id::text, state_version FROM server_metadata"
 
 func scanStateRevision(row scanner) (stateRevision, error) {
@@ -315,6 +325,10 @@ func (s store) state(ctx context.Context) (stateSnapshot, error) {
 			return err
 		}
 		result.Queue, err = readQueue(ctx, tx)
+		if err != nil {
+			return err
+		}
+		result.Watch, err = readWatch(ctx, tx)
 		return err
 	})
 	return result, err
