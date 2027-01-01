@@ -164,16 +164,40 @@ class HttpApiClient implements ApiClient {
       authenticated: false,
       serverUrl: normalized,
     );
-    final body = _object(response);
-    final result = LoginResult(
-      token: body['token'] as String,
-      deviceId: body['device_id'] as int,
-      serverId: body['server_id'] as String,
-    );
+    final result = _loginResult(response);
     _serverUrl = normalized;
     token = result.token;
     return result;
   }
+
+  static LoginResult _loginResult(http.Response response) {
+    final body = _object(response);
+    return LoginResult(
+      token: body['token'] as String,
+      deviceId: body['device_id'] as int,
+      serverId: body['server_id'] as String,
+    );
+  }
+
+  Future<LoginResult> addDevice(String name, {Duration? timeout}) async {
+    final response = await _send(
+      'POST',
+      '/api/devices',
+      json: {'device_name': name},
+      timeout: timeout,
+    );
+    return _loginResult(response);
+  }
+
+  Future<void> revokeDevice(
+    String url,
+    String deviceToken, {
+    Duration? timeout,
+  }) => HttpApiClient(
+    serverUrl: url,
+    token: deviceToken,
+    client: _client,
+  ).logout(timeout: timeout);
 
   Future<void> logout({Duration? timeout}) async {
     final requestToken = token;

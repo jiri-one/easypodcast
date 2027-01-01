@@ -600,6 +600,40 @@ void main() {
     expect(api.serverUrl, 'https://other.example.test');
   });
 
+  test('adding a device keeps the original sign-in', () async {
+    handler = (_) async => json({
+      'token': 'other',
+      'device_id': 9,
+      'server_id': serverId,
+    }, status: 201);
+    final result = await api.addDevice('Hodinky Jiřího');
+    final request = requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/devices');
+    expect(request.headers['Authorization'], 'Bearer abc');
+    expect(jsonDecode(request.body), {'device_name': 'Hodinky Jiřího'});
+    expect(result.token, 'other');
+    expect(result.deviceId, 9);
+    expect(result.serverId, serverId);
+    expect(api.token, 'abc');
+  });
+
+  test('a rejected device logout leaves the phone signed in', () async {
+    var unauthorized = false;
+    api.onUnauthorized = () => unauthorized = true;
+    handler = (_) async => json({'error': 'already revoked'}, status: 401);
+    await expectLater(
+      api.revokeDevice('https://previous.example.test', 'other'),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
+    );
+    final request = requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.toString(), 'https://previous.example.test/api/logout');
+    expect(request.headers['Authorization'], 'Bearer other');
+    expect(api.token, 'abc');
+    expect(unauthorized, isFalse);
+  });
+
   test(
     'logout forgets the token even when the server is unreachable',
     () async {

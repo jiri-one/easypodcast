@@ -213,6 +213,8 @@ class FakeApiClient implements HttpApiClient {
   StatePushResult Function(StatePushResult)? transformPushResult;
 
   int pushCalls = 0;
+  final addedDevices = <String>[];
+  final revokedDevices = <({String url, String token, Duration? timeout})>[];
   int stateCalls = 0;
   int stateNotModified = 0;
   final liveStateRequests =
@@ -260,6 +262,27 @@ class FakeApiClient implements HttpApiClient {
       deviceId: deviceName.hashCode.abs(),
       serverId: server.serverId,
     );
+  }
+
+  @override
+  Future<LoginResult> addDevice(String name, {Duration? timeout}) async {
+    _check();
+    addedDevices.add(name);
+    return LoginResult(
+      token: 'added-${addedDevices.length}',
+      deviceId: addedDevices.length,
+      serverId: server.serverId,
+    );
+  }
+
+  @override
+  Future<void> revokeDevice(
+    String url,
+    String deviceToken, {
+    Duration? timeout,
+  }) async {
+    revokedDevices.add((url: url, token: deviceToken, timeout: timeout));
+    _check(auth: false);
   }
 
   @override
