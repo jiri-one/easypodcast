@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibratorManager
+import android.view.KeyEvent
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -245,6 +246,24 @@ class PlayerTest {
         assertNull(service.get().onGetSession(button))
     }
 
+    @Test fun aHeadsetButtonStartsTheFirstPickWithTheAppClosed() {
+        Store.update { it.copy(picked = listOf(3, 2)) }
+        val play = Intent(Intent.ACTION_MEDIA_BUTTON)
+            .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+        service.get().onStartCommand(play, 0, 1)
+        until { Store.playing == 3L }
+        assertEquals(3L, Store.library.value.lastPlayed)
+        assertEquals(listOf("GET /api/episodes/3/state"), checks)
+    }
+
+    @Test fun playingHerePutsAnEpisodeInProgressAheadOfPicks() {
+        Store.update { it.copy(picked = listOf(3)).change(2) { episode(2, positionMs = 10_000) } }
+        tap(2)
+        until { Store.playing == 2L }
+        player.pause()
+        assertEquals(2L, Store.library.value.playable.first().id)
+    }
+
     @Test fun pauseCancelsTheOutstandingCheck() {
         startAndPause()
         main.idleFor(Duration.ofSeconds(31))
@@ -316,6 +335,23 @@ class PlayerTest {
         // An empty player in between would take the service out of the foreground.
         assertEquals(listOf("1", "3"), loaded)
         assertTrue(player.currentPosition >= 5_000)
+    }
+
+    @Test fun theEndContinuesWithPicksInListOrderBeforeTheQueue() {
+        Store.update { it.copy(picked = listOf(2, 3)).change(3) { episode(3, positionMs = 10_000) } }
+        silence(1, 1)
+        tap(1)
+        until { Store.playing == 3L }
+        assertEquals(3L, Store.library.value.lastPlayed)
+        assertEquals(listOf("GET /api/episodes/1/state", "GET /api/episodes/3/state"), checks)
+    }
+
+    @Test fun theEndSkipsMissingPicksAndDoesNotRestartTheFinishedOne() {
+        Store.update { it.copy(picked = listOf(1, 3)).change(3) { episode(3, bytes = null) } }
+        silence(1, 1)
+        tap(1)
+        until { Store.playing == 2L }
+        assertEquals(listOf("GET /api/episodes/1/state", "GET /api/episodes/2/state"), checks)
     }
 
     @Test fun theLastEpisodeClearsThePlayer() {

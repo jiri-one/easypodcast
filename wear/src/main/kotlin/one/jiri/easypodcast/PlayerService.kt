@@ -225,6 +225,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
         // A nested change can make the argument outdated.
         if (exo.isPlaying) {
             Store.playing = id
+            Store.update { it.copy(lastPlayed = id) }
             reports = scope.launch {
                 while (true) {
                     delay(30_000)
@@ -253,7 +254,10 @@ class PlayerService : MediaSessionService(), Player.Listener {
         exo.pause()
         // The finished episode stays loaded until the next one starts. With an empty player the service would
         // leave the foreground, and Android silences what starts in the background.
-        start(library.queue.mapNotNull(::playable))
+        val current = library
+        val ready = current.playable.associateBy { it.id }
+        val picks = ready.values.filter { it.id in current.picked }
+        start(picks + current.queue.mapNotNull(ready::get))
     }
 
     private fun report(ended: Boolean = false) {
