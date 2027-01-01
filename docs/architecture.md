@@ -565,6 +565,9 @@ Signing in again replaces the session and revokes the old token. A different `se
 what the watch keeps. After a 401 the watch asks to be signed in again and keeps its episodes and
 unsent positions.
 
+A token is revoked with a single request. When that fails, `devices list` still shows the unused
+device, and it can be revoked there.
+
 ### What the watch keeps
 
 - **Wanted episodes**: three in all, the newest one in progress and then the queue as shown. They
@@ -588,13 +591,12 @@ unsent positions.
 
 ### Playback and positions
 
-- Synchronisation rules 2 to 6 and 9 to 12 apply, with these differences:
+- Synchronisation rules 2 to 7 and 9 to 12 apply, with these differences:
   - A failed send waits for a system job that runs once a network is available, also when the app
     is closed. Rule 5's retries while playing come from the next report.
   - The watch fetches the state only when its app opens and in the download job. A newer position then
     also moves a paused episode in the player.
-  - The server check of rule 7 happens before every start and before resuming after more than 30 s.
-    A finished episode is never started again: the watch moves on to the next one it has. Queue
+  - A finished episode is never started again: the watch moves on to the next one it has. Queue
     advance uses only queued episodes that are on the watch.
 - The downloaded file is complete, so its end is the end of the episode.
 - Sound goes only to headphones or a speaker connected to the watch. Without them playback waits and

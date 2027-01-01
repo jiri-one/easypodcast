@@ -498,7 +498,7 @@ pravidlo 6).
 - Když se fronta upraví na zařízení, které nemá její aktuální verzi (třeba na Palmě bez sítě),
   platí po připojení celá jen novější z obou verzí a úpravy v té druhé se ztratí.
 - Hodinky se o změnách z ostatních zařízení dozvědí, až když se v nich aplikace otevře, před spuštěním
-  dílu, nebo na nabíječce. Nové díly si stahují jen na nabíječce.
+  nebo posunem pozastaveného dílu, nebo na nabíječce. Nové díly si stahují jen na nabíječce.
 - Bez serveru se nové díly načtou, jen když aplikace běží. Když vydavatel ve feedu drží jen pár
   posledních dílů a aplikace se dlouho neotevře, ty mezi tím se do knihovny nedostanou.
 - Po odpojení od serveru chybí popis dílům, které už nejsou ve feedu a jejichž popis si aplikace dřív

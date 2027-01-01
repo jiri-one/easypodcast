@@ -2,12 +2,17 @@ package one.jiri.easypodcast
 
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibratorManager
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession.ControllerInfo
+import androidx.media3.session.MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -28,6 +33,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowPowerManager
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -86,6 +92,14 @@ class PlayerTest {
         controller.play()
     }
 
+    private fun answerSlowly() {
+        val answer = server.answer
+        server.answer = {
+            Thread.sleep(200)
+            answer()
+        }
+    }
+
     private fun startAndPause() {
         tap(1)
         until { Store.playing == 1L && player.duration > 0 }
@@ -105,11 +119,12 @@ class PlayerTest {
     }
 
     @Test fun skipsATappedEpisodeFinishedElsewhere() {
+        startAndPause()
         states[2] = episode(2, status = "played", minute = 1).state
         tap(2)
         until { Store.playing == 1L }
         assertEquals("1", player.currentMediaItem?.mediaId)
-        assertEquals(listOf("GET /api/episodes/2/state", "GET /api/episodes/1/state"), checks)
+        assertEquals(listOf(1, 2, 1).map { "GET /api/episodes/$it/state" }, checks)
         assertFalse(Store.file(2).exists())
     }
 
@@ -149,7 +164,83 @@ class PlayerTest {
         until { player.currentPosition == 20_000L }
         assertEquals(20_000L, saved(1).positionMs)
         player.seekForward()
+        main.idle()
         assertEquals(50_000L, saved(1).positionMs)
+    }
+
+    @Test fun skipsAfterALongPauseCountFromTheNewestPosition() {
+        startAndPause()
+        main.idleFor(Duration.ofSeconds(31))
+        states[1] = episode(1, positionMs = 20_000, minute = 100).state
+        player.seekForward()
+        player.seekBack()
+        until { saved(1).positionMs == 35_000L }
+        assertEquals(35_000L, player.currentPosition)
+        assertEquals(2, checks.size)
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test fun aSkipDuringTheCheckBeforePlaybackCountsFromTheNewestPosition() {
+        startAndPause()
+        main.idleFor(Duration.ofSeconds(31))
+        states[1] = episode(1, positionMs = 20_000, minute = 100).state
+        player.play()
+        player.seekBack()
+        until { Store.playing == 1L && saved(1).positionMs < 20_000 }
+        assertTrue(player.currentPosition in 5_000..5_999)
+        assertEquals(2, checks.size)
+    }
+
+    @Test fun aSkipDoesNotReviveAnEpisodeFinishedElsewhere() {
+        startAndPause()
+        main.idleFor(Duration.ofSeconds(31))
+        val paused = player.currentPosition
+        states[1] = episode(1, status = "played", minute = 100).state
+        player.seekForward()
+        until { saved(1).finished && player.currentPosition == paused }
+        player.play()
+        until { Store.playing == 2L }
+        assertTrue(posted.none { it.updatedAt > at(100) })
+    }
+
+    @Test fun nothingMovesTheEpisodeThatPlays() {
+        tap(1)
+        until { Store.playing == 1L && player.currentPosition > 2_000 }
+        Store.update { it.copy(queue = listOf(2)) }
+        player.play()
+        main.idle()
+        assertTrue(player.currentPosition > 2_000)
+        player.seekForward()
+        main.idle()
+        assertTrue(player.currentPosition > 32_000)
+        assertEquals(1, checks.size)
+    }
+
+    @Test fun aWaitingSkipDoesNotMoveTheNextEpisode() {
+        startAndPause()
+        main.idleFor(Duration.ofSeconds(31))
+        answerSlowly()
+        player.seekForward()
+        tap(2)
+        until { Store.playing == 2L }
+        assertTrue(player.currentPosition < 1_000)
+        assertEquals(0L, saved(2).positionMs)
+    }
+
+    @Test fun anotherServerStopsTheEpisode() {
+        tap(1)
+        until { Store.playing == 1L }
+        Store.update { Library(server.session.copy(serverId = "other")) }
+        until { player.currentMediaItem == null }
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test fun aHeadsetButtonOpensTheSessionOnlyWithSomethingToPlay() {
+        val hints = Bundle().apply { putString(CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE, Intent.ACTION_MEDIA_BUTTON) }
+        val button = ControllerInfo.createTestOnlyControllerInfo("system", 1, 1, 1, 1, true, hints, true)
+        assertNotNull(service.get().onGetSession(button))
+        Store.update { it.copy(episodes = emptyList()) }
+        assertNull(service.get().onGetSession(button))
     }
 
     @Test fun pauseCancelsTheOutstandingCheck() {
@@ -177,20 +268,19 @@ class PlayerTest {
 
     @Test fun allSkipCommandsStopBeforeTheEndAndReportMeasuredDuration() {
         startAndPause()
-        player.seekBack()
-        assertEquals(0L, player.currentPosition)
-        player.seekToNext()
-        assertEquals(30_000L, player.currentPosition)
-        player.seekToNextMediaItem()
-        assertEquals(59_999L, player.currentPosition)
+        fun positionAfter(skip: Player.() -> Unit): Long {
+            player.skip()
+            main.idle()
+            return player.currentPosition
+        }
+        assertEquals(0L, positionAfter { seekBack() })
+        assertEquals(30_000L, positionAfter { seekToNext() })
+        assertEquals(59_999L, positionAfter { seekToNextMediaItem() })
         assertEquals(59_999L, saved(1).positionMs)
         assertEquals(60_000L, saved(1).durationMs)
-        player.seekToPrevious()
-        assertEquals(44_999L, player.currentPosition)
-        player.seekToPreviousMediaItem()
-        assertEquals(29_999L, player.currentPosition)
-        player.seekForward()
-        assertEquals(59_999L, player.currentPosition)
+        assertEquals(44_999L, positionAfter { seekToPrevious() })
+        assertEquals(29_999L, positionAfter { seekToPreviousMediaItem() })
+        assertEquals(59_999L, positionAfter { seekForward() })
         assertEquals("", saved(1).status)
         until { posted.any { it.positionMs == 59_999L } }
     }
@@ -203,10 +293,13 @@ class PlayerTest {
         assertNull(Store.playing)
         assertEquals(player.currentPosition, saved(1).positionMs)
         assertEquals(saved(1), posted.last())
+        assertTrue("The processor may sleep before the position is sent", ShadowPowerManager.getLatestWakeLock().isHeld)
     }
 
     @Test fun theEndAdvancesInQueueOrder() {
-        Store.update { it.copy(queue = listOf(3, 2)).change(2) { episode(2, positionMs = 20_000) } }
+        Store.update {
+            it.copy(queue = listOf(3, 2)).change(2) { episode(2, positionMs = 20_000) }.change(3) { episode(3, positionMs = 5_000) }
+        }
         silence(1, 1)
         val loaded = mutableListOf<String?>()
         player.addListener(object : Player.Listener {
@@ -220,6 +313,7 @@ class PlayerTest {
         assertEquals(0L, posted.last { it.episodeId == 1L }.positionMs)
         // An empty player in between would take the service out of the foreground.
         assertEquals(listOf("1", "3"), loaded)
+        assertTrue(player.currentPosition >= 5_000)
     }
 
     @Test fun theLastEpisodeClearsThePlayer() {
@@ -234,6 +328,14 @@ class PlayerTest {
         assertEquals(0L, posted.last().positionMs)
     }
 
+    @Test fun anEpisodePausedAtItsVeryEndIsPlayed() {
+        startAndPause()
+        service.get().onPlaybackStateChanged(Player.STATE_ENDED)
+        assertEquals("played", saved(1).status)
+        player.play()
+        until { Store.playing == 2L }
+    }
+
     @Test fun aBrokenFileVibratesAndPlayMovesOn() {
         Store.file(1).writeText("not audio")
         tap(1)
@@ -244,8 +346,17 @@ class PlayerTest {
         val vibrator = Store.context.getSystemService(VibratorManager::class.java).defaultVibrator
         assertArrayEquals(longArrayOf(0, 60, 100, 60), shadowOf(vibrator).pattern)
         assertFalse(Store.file(1).exists())
-        player.play()
+        until { "GET /api/state" in server.calls }
+        var failures = 0
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                failures++
+            }
+        })
+        answerSlowly()
+        Util.handlePlayButtonAction(controller)
         until { Store.playing == 2L }
+        assertEquals(0, failures)
     }
 
     @Test fun reportsAtTenAndThirtySecondsOfPlayback() {

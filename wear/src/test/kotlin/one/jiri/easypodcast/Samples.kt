@@ -24,6 +24,7 @@ fun episode(
         bytes = bytes,
     )
 
-fun at(minute: Int) = Instant.parse("2027-01-01T10:00:00Z") + minute.minutes
+// Later than any real clock, which the app compares these times with.
+fun at(minute: Int) = Instant.parse("2100-01-01T10:00:00Z") + minute.minutes
 
-val signedIn = Library(Session("http://127.0.0.1:18080", "token", "server"), etag = "1")
+val signedIn = Library(Session("http://127.0.0.1:9", "token", "server"), etag = "1")
