@@ -35,7 +35,8 @@ class FakeServer : ExternalResource() {
     }
 
     fun install(vararg episodes: Episode, queue: List<Long> = episodes.map { it.id }, picked: List<Long> = emptyList()) {
-        Store.update { Library(session = session, episodes = episodes.toList(), queue = queue, picked = picked) }
+        val library = Library(session = session, episodes = episodes.toList(), queue = queue, picked = picked)
+        Store.update { library.copy(reported = library.downloaded) }
     }
 
     fun details(id: Long) =

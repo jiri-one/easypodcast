@@ -111,8 +111,8 @@ object Downloads {
                 check(++requests <= 10)
                 next = http(api.network, next) { save(part, validator) }
             }
-            api.update { library ->
-                if (id !in library.missing) return@update library
+            Sync.downloaded(api) { library ->
+                if (id !in library.missing) return@downloaded library
                 val bytes = part.length()
                 check(part.renameTo(Store.file(id)))
                 library.change(id) { it.copy(bytes = bytes) }.cleaned()

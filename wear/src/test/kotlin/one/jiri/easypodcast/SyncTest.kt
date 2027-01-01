@@ -22,6 +22,45 @@ class SyncTest {
     private val library get() = Store.library.value
     private fun saved(id: Long) = library.episodes.single { it.id == id }
 
+    @Test fun reportsEvenAnEmptyWatchBeforeTheFirstPullAndOnlyChangesAfterThat() = runBlocking {
+        Store.update { Library(server.session) }
+        val reports = mutableListOf<String>()
+        server.answer = {
+            if (requestMethod == "PUT") {
+                reports += requestBody.reader().readText()
+                reply("", 204)
+            } else snapshot(emptyList())
+        }
+        assertTrue(Sync.sync())
+        assertTrue(Sync.sync())
+        assertEquals(listOf("PUT /api/watch", "GET /api/state", "GET /api/state"), server.calls)
+        Store.update { it.copy(episodes = listOf(episode(2), episode(1, bytes = null))) }
+        assertTrue(Sync.send())
+        assertTrue(Sync.send())
+        assertEquals(listOf("""{"downloaded":[]}""", """{"downloaded":[2]}"""), reports)
+        assertEquals(setOf(2L), library.reported)
+    }
+
+    @Test fun aFailedReportStillPullsAndTriesAgainNextTime() = runBlocking {
+        server.install(episode(1).copy(unsent = true))
+        Store.update { it.copy(reported = emptySet()) }
+        server.answer = {
+            when (requestMethod) {
+                "POST" -> reply(json.encodeToString(Receipt(listOf(episode(1).state), emptyList())))
+                "PUT" -> reply("", if (server.calls.count { it == "PUT /api/watch" } == 1) 503 else 204)
+                else -> snapshot(listOf(1), picked = listOf(1))
+            }
+        }
+        assertTrue(Sync.sync())
+        assertFalse(saved(1).unsent)
+        assertEquals(emptySet<Long>(), library.reported)
+        assertEquals(listOf(1L), library.picked)
+        assertTrue(Sync.sync())
+        assertEquals(setOf(1L), library.reported)
+        assertEquals(listOf("POST /api/state", "PUT /api/watch", "GET /api/state", "PUT /api/watch", "GET /api/state"),
+            server.calls)
+    }
+
     @Test fun onlyANewPickTakesPrecedenceOverTheLastEpisodePlayedHere() = runBlocking {
         server.install(episode(1, positionMs = 10_000), episode(2), episode(3), picked = listOf(2, 3))
         Store.update { it.copy(lastPlayed = 1) }
@@ -54,6 +93,17 @@ class SyncTest {
         assertTrue(library.picked.isEmpty())
         assertEquals(listOf(1L), library.wanted)
         assertEquals(1L, library.lastPlayed)
+    }
+
+    @Test fun aPullReportsFilesItRemoved() = runBlocking {
+        server.install(episode(1), episode(2))
+        server.answer = {
+            if (requestMethod == "PUT") reply("", 204)
+            else snapshot(listOf(1, 2), episode(2, status = "played", minute = 2).state)
+        }
+        assertTrue(Sync.sync())
+        assertEquals(listOf("GET /api/state", "PUT /api/watch"), server.calls)
+        assertEquals(setOf(1L), library.reported)
     }
 
     @Test fun pullsOnlyTheMissingDetailsAndUsesTheValidator() = runBlocking {
@@ -176,6 +226,7 @@ class SyncTest {
         server.answer = {
             when {
                 requestMethod == "POST" -> reply("""{"server_id":"new"}""", 409)
+                requestMethod == "PUT" -> reply("", 204)
                 requestHeaders.containsKey("If-None-Match") -> reply("", 304)
                 else -> snapshot(emptyList(), serverId = "new")
             }
@@ -184,7 +235,7 @@ class SyncTest {
         assertFalse(Sync.sync())
         assertEquals(renamed, library)
         assertTrue(Sync.sync())
-        assertEquals(renamed.copy(etag = "\"2\""), library)
+        assertEquals(renamed.copy(etag = "\"2\"", reported = emptySet<Long>()), library)
         server.answer = { snapshot(emptyList(), serverId = "again") }
         assertFalse(Sync.sync())
         assertEquals(Library(server.session.copy(serverId = "again")), library)

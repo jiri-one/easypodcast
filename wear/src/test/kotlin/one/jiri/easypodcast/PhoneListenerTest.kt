@@ -44,7 +44,7 @@ class PhoneListenerTest {
         val fresh = server.session.copy(token = "new")
         assertEquals("ok", request(fresh))
         assertTrue(revoked.await(2, TimeUnit.SECONDS))
-        assertEquals(before.copy(session = fresh), library)
+        assertEquals(before.copy(session = fresh, reported = null), library)
     }
 
     @Test fun anotherServerCannotInheritFilesQueueOrUnsentChanges() {

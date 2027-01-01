@@ -51,7 +51,9 @@ class PlayerTest {
 
     @Before fun init() {
         server.answer = {
-            if (requestMethod == "POST") {
+            if (requestMethod == "PUT") {
+                reply("", 204)
+            } else if (requestMethod == "POST") {
                 val sent = json.parseToJsonElement(requestBody.reader().readText()).jsonObject.getValue("episodes")
                 val batch = json.decodeFromString<List<EpisodeState>>(sent.toString())
                 posted.addAll(batch)
@@ -332,6 +334,8 @@ class PlayerTest {
         startAndPause()
         service.get().onPlaybackStateChanged(Player.STATE_ENDED)
         assertEquals("played", saved(1).status)
+        assertFalse(Store.file(1).exists())
+        until { Store.library.value.reported == setOf(2L, 3L) }
         player.play()
         until { Store.playing == 2L }
     }

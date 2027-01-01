@@ -25,25 +25,42 @@ object Sync {
         CoroutineScope(Dispatchers.IO).launch { send() }
     }
 
-    suspend fun send() = run(null) { push(it) }
+    suspend fun send() = run(null, pull = false)
 
-    suspend fun sync(network: Network? = null) = run(network) {
-        push(it)
-        fetch(it)
-    }
+    suspend fun sync(network: Network? = null) = run(network, pull = true)
 
-    /** Returns whether everything went through. What stays unsent waits for a network. */
-    private suspend fun run(network: Network?, exchange: suspend (Api) -> Unit): Boolean = lock.withLock {
+    private suspend fun run(network: Network?, pull: Boolean): Boolean = lock.withLock {
         val session = Store.library.value.session
         if (session?.token == null) return false
-        val done = attempt { exchange(Api(session, network)) } != null
+        val api = Api(session, network)
+        val done = attempt {
+            push(api)
+            reportFiles(api)
+            if (pull && Store.library.value.session == session) fetch(api)
+        } != null
         if (unsent.isNotEmpty()) {
             val job = OneTimeWorkRequestBuilder<SendWorker>()
                 .setConstraints(Constraints(NetworkType.CONNECTED))
                 .build()
             WorkManager.getInstance(Store.context).enqueueUniqueWork("send", ExistingWorkPolicy.KEEP, job)
         }
-        done
+        done && Store.library.value.session == session
+    }
+
+    // Otherwise a concurrent position update could report the download over Bluetooth.
+    suspend fun downloaded(api: Api, install: (Library) -> Library) = lock.withLock {
+        api.update(install)
+        reportFiles(api)
+    }
+
+    private suspend fun reportFiles(api: Api) {
+        val library = Store.library.value
+        val files = library.downloaded
+        if (library.session != api.session || library.reported == files) return
+        attempt {
+            api.report(files)
+            api.update { it.copy(reported = files) }
+        }
     }
 
     private suspend fun push(api: Api) {
@@ -93,6 +110,7 @@ object Sync {
                 episodes = episodes,
             ).cleaned()
         }
+        if (Store.library.value.downloaded != before.downloaded) reportFiles(api)
     }
 
     /** Waits two seconds at most. Without an answer the local position counts. */

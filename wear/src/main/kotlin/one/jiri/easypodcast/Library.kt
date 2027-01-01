@@ -61,7 +61,7 @@ data class Episode(
             durationMs = durationMs ?: state.durationMs,
             updatedAt = maxOf(now(), state.updatedAt + 1.milliseconds),
         )
-        return copy(state = next, unsent = true)
+        return copy(state = next, unsent = true, bytes = if (ended) null else bytes)
     }
 }
 
@@ -89,6 +89,7 @@ data class Library(
     val episodes: List<Episode> = emptyList(),
     val waiting: Waiting = Waiting.CHARGER,
     val picked: List<Long> = emptyList(),
+    val reported: Set<Long>? = null,
     val lastPlayed: Long? = null,
 ) {
     val signedIn get() = session?.token != null

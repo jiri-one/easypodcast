@@ -63,6 +63,10 @@ class Api(val session: Session, val network: Network? = null) {
     suspend fun send(states: List<EpisodeState>) =
         json.decodeFromString<Receipt>(read("state", json.encodeToString(Changes(session.serverId, states))))
 
+    suspend fun report(downloaded: Set<Long>) {
+        request("watch", json.encodeToString(mapOf("downloaded" to downloaded)), method = "PUT")
+    }
+
     suspend fun episode(id: Long) = json.decodeFromString<Details>(read("episodes/$id"))
 
     suspend fun podcasts() = json.decodeFromString<List<Podcast>>(read("podcasts"))
@@ -81,12 +85,17 @@ class Api(val session: Session, val network: Network? = null) {
 
     private suspend fun read(path: String, body: String? = null) = request(path, body)!!.first
 
-    private suspend fun request(path: String, body: String? = null, etag: String? = null): Pair<String, String?>? =
+    private suspend fun request(
+        path: String,
+        body: String? = null,
+        etag: String? = null,
+        method: String = "POST",
+    ): Pair<String, String?>? =
         http(network, URL("${session.serverUrl}/api/$path")) {
             setRequestProperty("Authorization", "Bearer ${session.token}")
             if (etag != null) setRequestProperty("If-None-Match", etag)
             if (body != null) {
-                requestMethod = "POST"
+                requestMethod = method
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 outputStream.use { it.write(body.encodeToByteArray()) }

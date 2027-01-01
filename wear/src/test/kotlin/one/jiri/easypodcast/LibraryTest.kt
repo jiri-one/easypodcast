@@ -121,6 +121,7 @@ class LibraryTest {
                 episodes = listOf(episode(1, positionMs = 20_000, minutes = null).copy(unsent = true)),
                 waiting = Waiting.SPACE,
                 picked = listOf(2),
+                reported = setOf(1),
                 lastPlayed = 1,
             )
         Store.update { library }
