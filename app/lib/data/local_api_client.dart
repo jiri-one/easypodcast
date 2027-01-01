@@ -409,11 +409,8 @@ class LocalApiClient implements ApiClient {
   }) async => null;
 
   @override
-  Future<void> setPickedForWatch(
-    int episodeId,
-    bool picked, {
-    Duration? timeout,
-  }) async => throw OfflineException();
+  Future<void> setPickedForWatch(int episodeId, bool picked) async =>
+      throw OfflineException();
 
   @override
   Future<StatePushResult> pushState({

@@ -160,19 +160,21 @@ class EpisodeMetadata extends StatelessWidget {
   const EpisodeMetadata({
     super.key,
     required this.text,
-    required this.downloaded,
     required this.watch,
+    this.downloaded = false,
     this.remaining = false,
     this.inverted = false,
     this.showWatchLabel = false,
+    this.labelStyle = metadataStyle,
   });
 
   final Text? text;
-  final bool downloaded;
   final EpisodeMarker? watch;
+  final bool downloaded;
   final bool remaining;
   final bool inverted;
   final bool showWatchLabel;
+  final TextStyle labelStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -199,7 +201,7 @@ class EpisodeMetadata extends StatelessWidget {
               color: color,
               semanticLabel: labels ? null : marker.label,
             ),
-            if (labels) Text(marker.label, style: metadataStyle),
+            if (labels) Text(marker.label, style: labelStyle),
           ],
       ],
     );
@@ -209,7 +211,7 @@ class EpisodeMetadata extends StatelessWidget {
       builder: (context, bounds) {
         final painter = TextPainter(
           text: TextSpan(
-            style: DefaultTextStyle.of(context).style.merge(metadataStyle),
+            style: DefaultTextStyle.of(context).style.merge(labelStyle),
             children: [
               if (text case final text?)
                 text.textSpan ?? TextSpan(text: text.data, style: text.style),
@@ -234,7 +236,7 @@ class EpisodeMetadata extends StatelessWidget {
                 spacing: gap,
                 children: [
                   Icon(watch!.icon, size: iconSize, color: color),
-                  Flexible(child: Text(watch!.label, style: metadataStyle)),
+                  Flexible(child: Text(watch!.label, style: labelStyle)),
                 ],
               ),
             ],

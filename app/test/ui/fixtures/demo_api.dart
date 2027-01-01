@@ -94,11 +94,8 @@ class DemoApiClient implements ApiClient {
   }) => _library.setShowInNewEpisodes(podcastId, show);
 
   @override
-  Future<void> setPickedForWatch(
-    int episodeId,
-    bool picked, {
-    Duration? timeout,
-  }) => _library.setPickedForWatch(episodeId, picked);
+  Future<void> setPickedForWatch(int episodeId, bool picked) =>
+      _library.setPickedForWatch(episodeId, picked);
 
   @override
   Future<Fetched<List<Episode>>?> episodes(

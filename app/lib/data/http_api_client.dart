@@ -467,17 +467,8 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
-  Future<void> setPickedForWatch(
-    int episodeId,
-    bool picked, {
-    Duration? timeout,
-  }) async {
-    await _send(
-      picked ? 'PUT' : 'DELETE',
-      '/api/episodes/$episodeId/watch',
-      timeout: timeout,
-    );
-  }
+  Future<void> setPickedForWatch(int episodeId, bool picked) =>
+      _send(picked ? 'PUT' : 'DELETE', '/api/episodes/$episodeId/watch');
 
   @override
   Future<RefreshStatus?> refresh({Duration? timeout}) async {

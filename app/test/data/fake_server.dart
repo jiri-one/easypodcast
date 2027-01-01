@@ -484,18 +484,14 @@ class FakeApiClient implements HttpApiClient {
   }
 
   @override
-  Future<void> setPickedForWatch(
-    int episodeId,
-    bool picked, {
-    Duration? timeout,
-  }) async {
+  Future<void> setPickedForWatch(int episodeId, bool picked) async {
     _check();
     syncCalls.add('watch:$episodeId:$picked');
     if (!server.episodeIds.contains(episodeId)) {
       throw ApiException(404, 'unknown');
     }
     server.watch = server.watch?.withPick(episodeId, picked);
-    await _wait(beforeWatchReply?.call(), timeout);
+    await beforeWatchReply?.call();
   }
 
   @override

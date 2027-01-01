@@ -140,7 +140,7 @@ void main() {
 
   for (final wide in [true, false]) {
     testWidgets(
-      'both download and watch markers fit a ${wide ? 'wide' : 'narrow'} phone row and page',
+      'download and watch markers fit a ${wide ? 'wide' : 'narrow'} phone row and page',
       (tester) async {
         final app = await UiHarness.open(
           tester,
@@ -175,7 +175,6 @@ void main() {
             marker(item, Icons.download_outlined, l.stateDownloaded);
             await app.openEpisode(id);
             marker(page, icon, label);
-            marker(page, Icons.download_outlined, l.stateDownloaded);
             await app.back();
           }
           await app.section(LibrarySection.downloads);

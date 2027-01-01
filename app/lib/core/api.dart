@@ -171,11 +171,7 @@ abstract interface class ApiClient {
 
   Future<EpisodeState?> episodeState(int episodeId, {Duration? timeout});
 
-  Future<void> setPickedForWatch(
-    int episodeId,
-    bool picked, {
-    Duration? timeout,
-  });
+  Future<void> setPickedForWatch(int episodeId, bool picked);
 
   Future<RefreshStatus?> refresh({Duration? timeout});
   Future<RefreshStatus> refreshStatus();

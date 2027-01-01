@@ -12,8 +12,8 @@ internal class WatchLink(private val context: Context) : MethodChannel.MethodCal
             "pairedWatch" -> findWatch(CapabilityClient.FILTER_ALL, result)
             "reachableWatch" -> findWatch(CapabilityClient.FILTER_REACHABLE, result)
             "refreshWatch" -> {
-                result.success(null)
                 refreshWatch()
+                result.success(null)
             }
             "sendSession" ->
                 Wearable.getMessageClient(context)
@@ -27,13 +27,9 @@ internal class WatchLink(private val context: Context) : MethodChannel.MethodCal
         Wearable.getCapabilityClient(context).getCapability("easypodcast_watch", filter)
 
     private fun refreshWatch() {
-        runCatching {
-            watches(CapabilityClient.FILTER_REACHABLE).addOnSuccessListener { capability ->
-                for (node in capability.nodes) {
-                    runCatching {
-                        Wearable.getMessageClient(context).sendMessage(node.id, "/refresh", byteArrayOf())
-                    }
-                }
+        watches(CapabilityClient.FILTER_REACHABLE).addOnSuccessListener { capability ->
+            for (node in capability.nodes) {
+                Wearable.getMessageClient(context).sendMessage(node.id, "/refresh", null)
             }
         }
     }
