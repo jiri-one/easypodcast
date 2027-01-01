@@ -262,6 +262,62 @@ void main() {
     expect(server.states[id]!.isNew, isTrue);
   });
 
+  test('an end on its way to the server does not undo the pick', () async {
+    await phone.loginAndStart('phone');
+    final started = Completer<void>();
+    final held = Completer<void>();
+    phone.api.beforePush = () {
+      started.complete();
+      return held.future;
+    };
+    await phone.library.markPlayed(id);
+    await started.future;
+    phone.api.beforePush = null;
+    Timer(const Duration(milliseconds: 100), held.complete);
+    await phone.library.setPickedForWatch(id, true);
+    await phone.sync.syncNow();
+    expect(phone.library.watch!.picked, [id]);
+    expect(server.watch!.picked, [id]);
+    expect(server.states[id]!.isNew, isTrue);
+  });
+
+  test('picking an episode restarted elsewhere keeps its position', () async {
+    void push(EpisodeStatus status, int positionMs) => server.push([
+      EpisodeState(
+        episodeId: id,
+        positionMs: positionMs,
+        status: status,
+        updatedAt: server.clock(),
+      ),
+    ], null);
+    push(EpisodeStatus.played, 0);
+    await phone.loginAndStart('phone');
+    server.clock.advance(const Duration(minutes: 10));
+    push(EpisodeStatus.none, 600000);
+    server.clock.advance(const Duration(minutes: 5));
+    expect(phone.library.stateOf(id).isPlayed, isTrue);
+    await phone.library.setPickedForWatch(id, true);
+    await phone.sync.syncNow();
+    expect(server.states[id]!.positionMs, 600000);
+    expect(phone.library.stateOf(id).positionMs, 600000);
+    expect(server.watch!.picked, [id]);
+  });
+
+  test('screens hear about a pick and about the watch going away', () async {
+    await phone.loginAndStart('phone');
+    final heard = <List<int>?>[];
+    phone.library.addListener(() => heard.add(phone.library.watch?.picked));
+    await phone.library.setPickedForWatch(id, true);
+    expect(heard, [
+      [id],
+    ]);
+    await phone.library.forgetWatch();
+    expect(heard, [
+      [id],
+      null,
+    ]);
+  });
+
   test(
     'a late pull loses to the command and its other changes are fetched again',
     () async {

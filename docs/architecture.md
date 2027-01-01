@@ -612,9 +612,9 @@ The listener picks an episode in the app on the phone or the computer and does n
 - On the charger a job runs every 15 minutes, and Android can start it some 10 minutes late. It
   synchronises and, when a wanted episode is missing, asks the system for Wi-Fi, because near the phone
   the watch uses its slow Bluetooth connection. It downloads one episode at a time.
-- Off the charger another such job downloads only picked episodes. It needs a battery that is not low
-  and an unmetered network. Near the phone that means the phone is on Wi-Fi, so the watch does not
-  look for Wi-Fi where there is none.
+- Off the charger another such job downloads only picked episodes and the rest of a file it began on
+  the charger. It needs a battery that is not low and an unmetered network. Near the phone that means
+  the phone is on Wi-Fi, so the watch does not look for Wi-Fi where there is none.
 - The message `/refresh`, signing in and opening the app synchronise at once over any network and
   start a run, which off the charger waits for an unmetered network too. Runs never overlap, and a
   pick that comes during one is downloaded right after it. A failed run is repeated once, after 30 s.
@@ -635,8 +635,8 @@ The listener picks an episode in the app on the phone or the computer and does n
 - Synchronisation rules 2 to 7 and 9 to 12 apply, with these differences:
   - A failed send waits for a system job that runs once a network is available, also when the app
     is closed. Rule 5's retries while playing come from the next report.
-  - The watch fetches the state only when its app opens and in the download jobs. A newer position then
-    also moves a paused episode in the player.
+  - The watch fetches the state only when its app opens, after signing in, on the message `/refresh`
+    and in the download jobs. A newer position then also moves a paused episode in the player.
   - A finished episode is never started again: the watch moves on to the next one it has. After the
     end comes the next picked episode in the order of the list, then queued ones, always only those
     that are on the watch.

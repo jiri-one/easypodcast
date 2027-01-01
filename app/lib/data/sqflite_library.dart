@@ -340,6 +340,9 @@ class SqfliteLibrary extends Library {
   Future<void> setPickedForWatch(int episodeId, bool picked) async {
     if (_watch == null) throw OfflineException();
     final generation = _generation;
+    // An end still on its way would undo the pick, and starting the episode
+    // again here would lose a position from another device.
+    if (picked && _isFinished(episodeId)) await refreshStatesAndQueue?.call();
     await _api.setPickedForWatch(episodeId, picked);
     final current = _watch;
     if (!_current(generation) || current == null) {

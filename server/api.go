@@ -666,7 +666,8 @@ func (a *api) setWatchPick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	changed, err := a.store.setWatchPick(r.Context(), id, r.Method == http.MethodPut, a.now())
+	now := a.now().Truncate(time.Millisecond)
+	changed, err := a.store.setWatchPick(r.Context(), id, r.Method == http.MethodPut, now)
 	a.finishStateChange(w, r, changed, err)
 }
 

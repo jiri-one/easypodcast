@@ -282,7 +282,7 @@ class LocalStore {
   }
 
   Future<void> setWatch(WatchEpisodes? value) async {
-    // A pick can change the cached state without a new validator.
+    // After a new sign-in a 304 would leave the watch unknown.
     await Future.wait([
       setMeta(MetaKey.stateEtag, null),
       setMeta(MetaKey.watch, value == null ? null : jsonEncode(value)),
