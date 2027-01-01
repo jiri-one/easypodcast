@@ -258,6 +258,8 @@
   "deviceNameHelp": "Tento název uvidíš na serveru.",
   "username": "Jméno",
   "password": "Heslo",
+  "showPassword": "Zobrazit heslo",
+  "hidePassword": "Skrýt heslo",
   "loginMissing": "Vyplň jméno, heslo a název zařízení.",
   "invalidServerUrl": "Zadej celou adresu serveru začínající http:// nebo https://.",
   "loginRejected": "Jméno nebo heslo nesouhlasí. Zkontroluj je a zkus to znovu.",

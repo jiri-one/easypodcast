@@ -582,7 +582,7 @@ void main() {
       expect(fields().first.controller!.text, isEmpty);
       expect(fields().first.decoration!.hintText, 'https://…');
       expect(
-        fields().take(3).map((field) => field.textInputAction),
+        fields().take(2).map((field) => field.textInputAction),
         everyElement(TextInputAction.next),
       );
       expect(fields().last.controller!.text, l.defaultAndroidDevice);

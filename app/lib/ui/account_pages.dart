@@ -134,6 +134,7 @@ class _LoginPageState extends State<LoginPage> {
   final _password = TextEditingController();
   final _device = TextEditingController();
   late final _connecting = widget.services.sync.isLocal;
+  bool _showPassword = false;
   bool _move = true;
   LibraryTransfer? _transfer;
   String? _progress;
@@ -263,6 +264,8 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
+    void togglePassword() => setState(() => _showPassword = !_showPassword);
+
     void back() {
       if (_transfer?.finishing ?? false) return;
       _transfer?.cancel();
@@ -327,8 +330,20 @@ class _LoginPageState extends State<LoginPage> {
                             key: const ValueKey('login-password'),
                             label: strings.password,
                             controller: _password,
-                            obscure: true,
-                            textInputAction: TextInputAction.next,
+                            obscure: !_showPassword,
+                            suffixIcon: IconButton(
+                              iconSize: 24,
+                              icon: Icon(
+                                _showPassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
+                              tooltip: _showPassword
+                                  ? strings.hidePassword
+                                  : strings.showPassword,
+                              onPressed: _busy ? null : togglePassword,
+                            ),
+                            onSubmitted: (_) => _login(),
                             enabled: !_busy,
                           ),
                           LabeledField(

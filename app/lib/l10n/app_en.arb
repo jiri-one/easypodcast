@@ -294,6 +294,8 @@
   "deviceNameHelp": "This name identifies the device on the server.",
   "username": "Username",
   "password": "Password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
   "loginMissing": "Enter your username, password, and device name.",
   "invalidServerUrl": "Enter the full server address starting with http:// or https://.",
   "loginRejected": "The username or password is incorrect. Check both and try again.",

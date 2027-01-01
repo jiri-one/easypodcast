@@ -852,6 +852,12 @@ class AppLocalizationsCs extends AppLocalizations {
   String get password => 'Heslo';
 
   @override
+  String get showPassword => 'Zobrazit heslo';
+
+  @override
+  String get hidePassword => 'Skrýt heslo';
+
+  @override
   String get loginMissing => 'Vyplň jméno, heslo a název zařízení.';
 
   @override

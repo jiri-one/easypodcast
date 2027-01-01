@@ -278,6 +278,55 @@ void main() {
     }
   });
 
+  testWidgets('the password eye keeps the caret and works with the keyboard', (
+    tester,
+  ) async {
+    final app = await UiHarness.open(
+      tester,
+      loggedIn: false,
+      size: const Size(392, 800),
+    );
+    final l = app.strings;
+    try {
+      await app.tapText(l.connectServer);
+      Finder field(String name) => find.descendant(
+        of: find.byKey(ValueKey('login-$name')),
+        matching: find.byType(EditableText),
+      );
+      final input = field('password');
+      EditableText password() => tester.widget<EditableText>(input);
+      await tester.enterText(field('address'), 'https://podcast.example');
+      await tester.enterText(field('name'), 'listener');
+      await tester.enterText(input, 'fixture');
+      const caret = TextSelection.collapsed(offset: 3);
+      password().controller.selection = caret;
+      await tester.pumpAndSettle();
+      expect(password().obscureText, isTrue);
+      final box = find.byKey(const ValueKey('login-password'));
+      final size = tester.getSize(box);
+      await app.tap(find.byTooltip(l.showPassword));
+      expect(password().obscureText, isFalse);
+      expect(password().controller.text, 'fixture');
+      expect(password().controller.selection, caret);
+      expect(password().focusNode.hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.getSize(box), size);
+      await app.tap(find.byTooltip(l.hidePassword));
+      expect(password().obscureText, isTrue);
+      await app.press(LogicalKeyboardKey.tab);
+      await app.press(LogicalKeyboardKey.enter);
+      expect(password().obscureText, isFalse);
+      await app.press(LogicalKeyboardKey.space);
+      expect(password().obscureText, isTrue);
+      await tester.showKeyboard(input);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(app.services.sync.isLoggedIn, isTrue);
+    } finally {
+      await app.finish();
+    }
+  });
+
   testWidgets('Linux Esc leaves the form, including after signing out', (
     tester,
   ) async {

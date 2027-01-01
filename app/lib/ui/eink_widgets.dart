@@ -826,6 +826,7 @@ class LabeledField extends StatelessWidget {
     required this.controller,
     this.keyboardType,
     this.obscure = false,
+    this.suffixIcon,
     this.enabled = true,
     this.lines = 1,
     this.onSubmitted,
@@ -838,6 +839,7 @@ class LabeledField extends StatelessWidget {
   final TextEditingController controller;
   final TextInputType? keyboardType;
   final bool obscure;
+  final Widget? suffixIcon;
   final bool enabled;
   final int lines;
   final ValueChanged<String>? onSubmitted;
@@ -875,6 +877,7 @@ class LabeledField extends StatelessWidget {
             decoration: InputDecoration(
               isDense: true,
               hintText: hint,
+              suffixIcon: suffixIcon,
               hintStyle: const TextStyle(color: Colors.black),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 10,
