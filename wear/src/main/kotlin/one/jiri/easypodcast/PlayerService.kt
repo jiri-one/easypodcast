@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -245,7 +246,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
 
     private fun paused() {
         if (id == null) return
-        if (pausedAt == null) pausedAt = SystemClock.elapsedRealtime()
+        if (Store.playing == id && pausedAt == null) pausedAt = SystemClock.elapsedRealtime()
         report()
         Store.playing = null
     }
@@ -306,7 +307,8 @@ class PlayerService : MediaSessionService(), Player.Listener {
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA),
         )
         val episode = id ?: return
-        if (error.errorCode in 2000..3999 || !Store.file(episode).canRead()) {
+        val sourceFailed = error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_SOURCE
+        if (sourceFailed || !Store.file(episode).canRead()) {
             Store.update { current ->
                 if (Store.loaded != episode) return@update current
                 Store.file(episode).delete()
