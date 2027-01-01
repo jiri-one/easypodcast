@@ -117,7 +117,7 @@ object Downloads {
                 keep.add("$id")
                 return@mapNotNull episode
             }
-            if (id in wanted) {
+            if (id in wanted && (progress.value != null || File(Store.directory, "$id.validator").isFile)) {
                 keep.add("$id.part")
                 keep.add("$id.validator")
             }
@@ -222,14 +222,15 @@ object Downloads {
         require(!type.startsWith("text/") && type != "application/json")
         require(contentEncoding == null || contentEncoding.equals("identity", true))
         val total = if (responseCode == 206) rangeSize(offset) else contentLengthLong
-        if (total >= 0) reserve(total - offset)
         var size = offset
         val stream = synchronized(Store) {
             checkActive()
             if (offset == 0L) {
                 part.delete()
-                if (tag != null) validator.writeText(tag) else validator.delete()
+                validator.delete()
             } else check(part.length() == offset)
+            if (total >= 0) reserve(total - offset)
+            if (offset == 0L && tag != null) validator.writeText(tag)
             FileOutputStream(part, offset > 0)
         }
         stream.use { output ->

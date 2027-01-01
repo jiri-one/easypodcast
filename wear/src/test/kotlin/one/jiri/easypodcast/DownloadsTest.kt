@@ -96,6 +96,8 @@ class DownloadsTest {
 
     @Test fun aWeakValidatorCannotResume() = runBlocking {
         interrupt("W/\"weak\"")
+        Downloads.cleanup()
+        assertFalse(part.exists())
         audio {
             if ("Range" in requestHeaders) reply("", 400) else reply("replacement")
         }
@@ -168,18 +170,18 @@ class DownloadsTest {
     }
 
     @Test fun cancellationReturnsBeforeTheNextByteAndNeverInstallsTheFile() = runBlocking {
-        val sent = CountDownLatch(1)
         val blocked = CountDownLatch(1)
         audio {
             sendResponseHeaders(200, 8)
             responseBody.write("half".toByteArray())
             responseBody.flush()
-            sent.countDown()
             blocked.await(4, TimeUnit.SECONDS)
             responseBody.write("more".toByteArray())
         }
         val download = launch(Dispatchers.IO) { Downloads.download(api, 1) }
-        assertTrue(sent.await(2, TimeUnit.SECONDS))
+        withTimeout(2_000) {
+            while (Downloads.progress.value != 50) delay(10)
+        }
         val time = measureTime { download.cancelAndJoin() }
         blocked.countDown()
         assertTrue(time.inWholeMilliseconds < 1_000)
@@ -245,8 +247,8 @@ class DownloadsTest {
     @Test fun refusesAMisalignedRange() = runBlocking {
         interrupt()
         audio {
-            responseHeaders.set("Content-Range", "bytes 5-7/8")
-            reply("fgh", 206)
+            responseHeaders.set("Content-Range", "bytes 3-7/8")
+            reply("efgh", 206)
         }
         assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
         assertFalse(file.exists())
