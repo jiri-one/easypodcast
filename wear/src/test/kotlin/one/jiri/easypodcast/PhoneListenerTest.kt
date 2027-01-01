@@ -1,35 +1,72 @@
 package one.jiri.easypodcast
 
+import android.content.Intent
+import android.os.Looper
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class PhoneListenerTest {
     @get:Rule val server = FakeServer()
     private val listener by lazy { Robolectric.buildService(PhoneListener::class.java).get() }
     private val library get() = Store.library.value
+    private val work get() = WorkManager.getInstance(Store.context)
+    private fun jobs(name: String) = work.getWorkInfosForUniqueWork(name).get()
 
     private fun request(session: Session, path: String = "/session") =
         listener.onRequest("phone", path, json.encodeToString(session).encodeToByteArray()).result.decodeToString()
 
-    @Test fun savesBeforeAcknowledgingAndSchedulesChargingWork() = runBlocking {
+    @Test fun savesBeforeAcknowledgingAndSchedulesBothPeriodicJobsAndAPull() {
         assertEquals("ok", request(server.session))
         Store.open(Store.context)
         assertEquals(server.session, library.session)
-        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWorkFlow("downloads")
-        val job = withTimeout(2_000) { work.first { it.isNotEmpty() } }.single()
-        assertTrue(job.constraints.requiresCharging())
-        assertEquals(3_600_000L, job.periodicityInfo?.repeatIntervalMillis)
+        val charger = jobs("downloads").single()
+        assertEquals(Constraints(requiresCharging = true), charger.constraints)
+        assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
+        val wrist = jobs("wrist").single()
+        assertEquals(Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true), wrist.constraints)
+        assertEquals(30 * MINUTE, wrist.periodicityInfo?.repeatIntervalMillis)
+        assertNull(jobs("refresh").single().periodicityInfo)
+    }
+
+    @Test fun anUpdateShortensTheHourlyJobInPlaceAndAddsOneOnTheWrist() {
+        server.install()
+        val hourly = PeriodicWorkRequestBuilder<DownloadWorker>(1, TimeUnit.HOURS)
+            .setConstraints(Constraints(requiresCharging = true)).build()
+        work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.KEEP, hourly).result.get()
+        repeat(2) {
+            Store.context.sendBroadcast(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(Store.context.packageName))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val charger = jobs("downloads").single()
+        assertEquals(hourly.id, charger.id)
+        assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
+        assertEquals(30 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
+    }
+
+    @Test fun signingInAgainReportsToTheSameServerBeforePulling() = runBlocking {
+        server.install(episode(1))
+        server.answer = {
+            if (requestMethod == "PUT" && requestBody.reader().readText() == """{"downloaded":[1]}""") reply("", 204)
+            else snapshot(listOf(1))
+        }
+        assertEquals("ok", request(server.session))
+        assertTrue(Sync.sync())
+        assertEquals(listOf("PUT /api/watch", "GET /api/state"), server.calls)
+        assertEquals(setOf(1L), library.reported)
     }
 
     @Test fun replacingATokenKeepsTheLibraryAndRevokesOnlyTheOldToken() {

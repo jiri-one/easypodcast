@@ -1,8 +1,15 @@
 package one.jiri.easypodcast
 
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
+import android.os.BatteryManager
+import androidx.work.NetworkType
+import androidx.work.WorkManager
 import com.sun.net.httpserver.HttpExchange
 import java.io.File
+import java.net.URL
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.measureTime
@@ -14,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import one.jiri.easypodcast.ui.note
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -21,9 +29,38 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowConnectivityManager
+import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowStatFs
 
+@Implements(Network::class)
+class Wifi : ShadowNetwork() {
+    companion object {
+        val paths = CopyOnWriteArrayList<String>()
+    }
+
+    @Implementation
+    fun openConnection(url: URL) = url.openConnection().also { paths += url.path }
+}
+
+@Implements(ConnectivityManager::class)
+class Connectivity : ShadowConnectivityManager() {
+    val timeouts = mutableListOf<Int>()
+    var available = true
+
+    @Implementation
+    override fun requestNetwork(request: NetworkRequest, callback: ConnectivityManager.NetworkCallback, timeout: Int) {
+        super.requestNetwork(request, callback, timeout)
+        timeouts += timeout
+        if (available) callback.onAvailable(ShadowNetwork.newInstance(42))
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [Wifi::class, Connectivity::class])
 class DownloadsTest {
     @get:Rule val server = FakeServer()
     @get:Rule val publisher = FakeServer()
@@ -31,9 +68,15 @@ class DownloadsTest {
     private val file get() = Store.file(1)
     private val part get() = File(Store.directory, "1.part")
     private val saved get() = Store.library.value.episodes.first()
+    private val battery get() = shadowOf(Store.context.getSystemService(BatteryManager::class.java))
+    private val connectivity get() = shadowOf(Store.context.getSystemService(ConnectivityManager::class.java)) as Connectivity
+    private val library get() = Store.library.value
+    private val reports = CopyOnWriteArrayList<String>()
+    @Volatile private var picks = emptyList<Long>()
 
     @Before fun init() {
         server.install(episode(1, bytes = null))
+        Wifi.paths.clear()
         Store.directory.mkdirs()
         space(512)
     }
@@ -48,6 +91,23 @@ class DownloadsTest {
             if (requestURI.path == "/api/episodes/1") reply(server.details(1))
             else if (requestURI.path == "/audio/1" && requestHeaders.getFirst("Accept-Encoding") == "identity") serve()
             else reply("", 404)
+        }
+    }
+
+    private fun serve(queue: List<Long>, audio: HttpExchange.(Long) -> Unit = { reply("test") }) {
+        server.answer = {
+            val path = requestURI.path
+            when {
+                path == "/api/state" -> snapshot(queue, picked = picks)
+                path == "/api/podcasts" -> reply("""[{"id":9,"title":"Test"}]""")
+                path == "/api/watch" && requestMethod == "PUT" -> {
+                    reports += requestBody.reader().readText()
+                    reply("", 204)
+                }
+                path.startsWith("/api/episodes/") -> reply(server.details(path.substringAfterLast('/').toLong()))
+                path.startsWith("/audio/") -> audio(path.substringAfterLast('/').toLong())
+                else -> reply("", 404)
+            }
         }
     }
 
@@ -202,16 +262,108 @@ class DownloadsTest {
     }
 
     @Test fun releasesTheNetworkRequestWhenWifiIsUnavailable() = runBlocking {
+        battery.setIsCharging(true)
         server.answer = { snapshot(listOf(1)) }
-        val connectivity = shadowOf(Store.context.getSystemService(ConnectivityManager::class.java))
+        connectivity.available = false
         val before = connectivity.networkCallbacks.toSet()
         val job = async { Downloads.run() }
         withTimeout(2_000) {
             while (connectivity.networkCallbacks == before) delay(10)
             (connectivity.networkCallbacks - before).single().onUnavailable()
             assertEquals(Waiting.WIFI, job.await())
+            assertEquals(listOf(60_000), connectivity.timeouts)
             assertEquals(before, connectivity.networkCallbacks)
         }
+    }
+
+    @Test fun missingQueueEntriesNeverWakeWifiOnTheWrist() = runBlocking {
+        server.install(episode(1, bytes = null), episode(2))
+        picks = listOf(2)
+        serve(listOf(1))
+        assertEquals(Waiting.CHARGER, Downloads.run())
+        assertEquals(listOf("GET /api/state"), server.calls)
+        assertTrue(connectivity.timeouts.isEmpty())
+        assertEquals(Store.context.getString(R.string.waiting_charger), Store.context.note(library))
+    }
+
+    @Test fun onTheWristOnlyPicksDownloadAndEachIsReportedOverTheSameWifi() = runBlocking {
+        picks = listOf(2, 3)
+        serve(listOf(1, 2))
+        assertEquals(Waiting.CHARGER, Downloads.run())
+        assertEquals(listOf(20_000), connectivity.timeouts)
+        assertEquals(listOf(1L), library.missing)
+        assertEquals(setOf(2L, 3L), library.reported)
+        assertEquals(listOf("""{"downloaded":[2]}""", """{"downloaded":[2,3]}"""), reports)
+        assertEquals(listOf("/api/episodes/2", "/audio/2", "/api/watch",
+            "/api/episodes/3", "/audio/3", "/api/watch"), Wifi.paths)
+    }
+
+    @Test fun theChargerDownloadsTheQueueAfterThePicks() = runBlocking {
+        battery.setIsCharging(true)
+        picks = listOf(2)
+        serve(listOf(1))
+        assertEquals(Waiting.CHARGER, Downloads.run(setOf("wrist")))
+        assertTrue(server.calls.isEmpty())
+        assertEquals(Waiting.CHARGER, Downloads.run())
+        assertEquals(listOf(60_000), connectivity.timeouts)
+        assertEquals(listOf("GET /audio/2", "GET /audio/1"), server.calls.filter { "/audio/" in it })
+        assertEquals(setOf(1L, 2L), library.reported)
+    }
+
+    @Test fun unpluggingDuringAPickLeavesTheQueueForTheCharger() = runBlocking {
+        battery.setIsCharging(true)
+        picks = listOf(2)
+        serve(listOf(1)) {
+            battery.setIsCharging(false)
+            reply("test")
+        }
+        assertEquals(Waiting.CHARGER, Downloads.run())
+        assertEquals(setOf(2L), library.downloaded)
+        assertEquals(listOf(1L), library.missing)
+        assertFalse(file.exists())
+    }
+
+    @Test fun aPickInterruptedByUnpluggingContinuesOnTheWrist() = runBlocking {
+        battery.setIsCharging(true)
+        picks = listOf(1)
+        val release = CountDownLatch(1)
+        serve(emptyList()) {
+            responseHeaders.set("ETag", "\"v1\"")
+            half()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        val job = launch(Dispatchers.IO) { Downloads.run() }
+        untilHalf()
+        battery.setIsCharging(false)
+        job.cancelAndJoin()
+        release.countDown()
+        assertNull(Downloads.progress.value)
+        assertFalse(file.exists())
+        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWork("refresh").get().single()
+        assertEquals(NetworkType.UNMETERED, work.constraints.requiredNetworkType)
+        serve(emptyList()) {
+            if (requestHeaders.getFirst("Range") == "bytes=4-") {
+                responseHeaders.set("Content-Range", "bytes 4-7/8")
+                reply("efgh", 206)
+            } else reply("", 400)
+        }
+        assertEquals(Waiting.CHARGER, Downloads.run(work.tags))
+        assertEquals("abcdefgh", file.readText())
+        assertEquals(setOf(1L), library.reported)
+    }
+
+    @Test fun aMissingPickWaitsForWifiSpaceOrARetry() = runBlocking {
+        picks = listOf(1)
+        serve(emptyList())
+        Store.update { it.copy(picked = picks) }
+        assertEquals(Store.context.getString(R.string.waiting_wifi), Store.context.note(library))
+        space(256)
+        assertEquals(Waiting.SPACE, Downloads.run())
+        assertEquals(Store.context.getString(R.string.waiting_space), Store.context.note(library))
+        space(512)
+        serve(emptyList()) { reply("", 503) }
+        assertEquals(Waiting.RETRY, Downloads.run())
+        assertEquals(Store.context.getString(R.string.waiting_retry), Store.context.note(library))
     }
 
     @Test fun reportsProgressAndChecksSpaceAgainWhileWriting() = runBlocking {

@@ -14,6 +14,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession.ControllerInfo
 import androidx.media3.session.MediaSessionService.CONNECTION_HINT_KEY_CONTROLLER_INFO_TYPE
+import androidx.work.WorkManager
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -386,7 +387,8 @@ class PlayerTest {
         val vibrator = Store.context.getSystemService(VibratorManager::class.java).defaultVibrator
         assertArrayEquals(longArrayOf(0, 60, 100, 60), shadowOf(vibrator).pattern)
         assertFalse(Store.file(1).exists())
-        until { "GET /api/state" in server.calls }
+        val work = WorkManager.getInstance(Store.context)
+        assertEquals(1, work.getWorkInfosForUniqueWork("refresh").get().size)
         var failures = 0
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {

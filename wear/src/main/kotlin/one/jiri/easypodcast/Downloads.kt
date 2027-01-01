@@ -1,17 +1,24 @@
 package one.jiri.easypodcast
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.BatteryManager
 import android.os.StatFs
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.io.File
@@ -20,40 +27,84 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.guava.await
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val RESERVE = 256L * 1024 * 1024
+private const val REFRESH = "refresh"
+private const val WRIST = "wrist"
 
 object Downloads {
     val progress = MutableStateFlow<Int?>(null)
+    private val lock = Mutex()
+    private val charging get() = Store.context.getSystemService(BatteryManager::class.java).isCharging
 
-    /** Synchronises now and downloads on the charger, at once when the watch is already there. */
+    // A job left by a previous process still needs its first pull.
+    private val refresh = AtomicBoolean(true)
+
+    fun schedule(): Operation {
+        val work = WorkManager.getInstance(Store.context)
+        val charger = PeriodicWorkRequestBuilder<DownloadWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(Constraints(requiresCharging = true))
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
+            .build()
+        val wrist = PeriodicWorkRequestBuilder<DownloadWorker>(30, TimeUnit.MINUTES)
+            .setConstraints(Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true))
+            .addTag(WRIST)
+            .build()
+        // UPDATE also shortens the old hourly job without interrupting it.
+        work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.UPDATE, charger)
+        return work.enqueueUniquePeriodicWork(WRIST, ExistingPeriodicWorkPolicy.KEEP, wrist)
+    }
+
     fun start() {
         if (!Store.library.value.signedIn) return
-        CoroutineScope(Dispatchers.IO).launch {
-            val work = WorkManager.getInstance(Store.context)
-            if (work.getWorkInfosForUniqueWork("downloads").await().none { it.state == WorkInfo.State.RUNNING }) {
-                val job = PeriodicWorkRequestBuilder<DownloadWorker>(1, TimeUnit.HOURS)
-                    .setConstraints(Constraints(requiresCharging = true))
-                    .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
-                    .build()
-                work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, job)
-            }
-            Sync.sync()
+        val job = OneTimeWorkRequestBuilder<DownloadWorker>().addTag(REFRESH)
+        val onCharger = charging
+        if (onCharger) {
+            job.setConstraints(Constraints(requiresCharging = true))
+        } else {
+            job.setConstraints(Constraints(NetworkType.UNMETERED))
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        }
+        val name = if (onCharger) "refreshOnCharger" else REFRESH
+        // KEEP alone can lose a message just as the running worker returns.
+        val policy = if (refresh.getAndSet(true)) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
+        WorkManager.getInstance(Store.context).enqueueUniqueWork(name, policy, job.build())
+    }
+
+    suspend fun run(tags: Set<String> = emptySet()): Waiting = lock.withLock {
+        val onCharger = charging
+        if (WRIST in tags && onCharger) return Waiting.CHARGER
+        if (!refresh.getAndSet(false) && REFRESH in tags) return Waiting.CHARGER
+        Store.update { it.copy(waiting = Waiting.CHARGER) }
+        try {
+            val waiting = attempt { syncAndDownload() } ?: Waiting.RETRY
+            Store.update { it.copy(waiting = waiting) }
+            waiting
+        } catch (e: CancellationException) {
+            val library = Store.library.value
+            if (onCharger && !charging && (refresh.get() || library.missing.any { it in library.picked })) start()
+            refresh.set(true)
+            throw e
         }
     }
 
-    suspend fun run(): Waiting {
+    private suspend fun syncAndDownload(): Waiting {
         val synced = Sync.sync()
         val library = Store.library.value
         if (!library.signedIn) return Waiting.CHARGER
-        if (library.missing.isEmpty()) return if (synced) Waiting.CHARGER else Waiting.RETRY
+        val onCharger = charging
+        if (library.missing.none { onCharger || it in library.picked }) {
+            return if (synced) Waiting.CHARGER else Waiting.RETRY
+        }
         val wifi = CompletableDeferred<Network?>()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -70,10 +121,16 @@ object Downloads {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             .build()
         val manager = Store.context.getSystemService(ConnectivityManager::class.java)
-        manager.requestNetwork(request, callback, 60_000)
+        manager.requestNetwork(request, callback, if (onCharger) 60_000 else 20_000)
         try {
             val network = wifi.await() ?: return Waiting.WIFI
-            return if (synced || Sync.sync(network)) downloadMissing(network) else Waiting.RETRY
+            if (!synced && !Sync.sync(network)) return Waiting.RETRY
+            var waiting = downloadMissing(network)
+            while (refresh.getAndSet(false)) {
+                if (!Sync.sync(network)) return Waiting.RETRY
+                waiting = downloadMissing(network)
+            }
+            return waiting
         } finally {
             manager.unregisterNetworkCallback(callback)
         }
@@ -84,6 +141,8 @@ object Downloads {
         val api = Api(library.session!!, network)
         var waiting = Waiting.CHARGER
         for (id in library.missing) {
+            if (refresh.get() || Store.library.value.session != api.session) break
+            if (id !in library.picked && !charging) continue
             try {
                 download(api, id)
             } catch (e: CancellationException) {
@@ -107,9 +166,10 @@ object Downloads {
             // The library does not keep the address, because some feeds change it all the time.
             var next: URL? = URL(api.episode(id).enclosureUrl)
             var requests = 0
+            val context = currentCoroutineContext()
             while (next != null) {
                 check(++requests <= 10)
-                next = http(api.network, next) { save(part, validator) }
+                next = http(api.network, next) { save(part, validator, context) }
             }
             Sync.downloaded(api) { library ->
                 if (id !in library.missing) return@downloaded library
@@ -122,8 +182,7 @@ object Downloads {
         }
     }
 
-    /** Returns the address to ask next, or null when the file is complete. */
-    private fun HttpURLConnection.save(part: File, validator: File): URL? {
+    private fun HttpURLConnection.save(part: File, validator: File, context: CoroutineContext): URL? {
         val saved = if (validator.exists()) validator.readText() else null
         val offset = if (saved == null) 0 else part.length()
         setRequestProperty("Accept-Encoding", "identity")
@@ -132,6 +191,7 @@ object Downloads {
             setRequestProperty("If-Range", saved)
         }
         val code = responseCode
+        context.ensureActive()
         if (code in listOf(301, 302, 303, 307, 308)) return URL(url, getHeaderField("Location"))
         val current = getHeaderField("ETag")?.takeIf { it.startsWith('"') } ?: getHeaderField("Last-Modified")
         if (code == 416 || code == 206 && current != null && current != saved) {
@@ -159,6 +219,7 @@ object Downloads {
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val count = inputStream.read(buffer)
+                context.ensureActive()
                 if (count < 0) break
                 reserve(count.toLong())
                 output.write(buffer, 0, count)
@@ -180,12 +241,17 @@ object Downloads {
     class NoSpace : IOException()
 }
 
+class WatchUpdate : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!Store.library.value.signedIn) return
+        val pending = goAsync()
+        Downloads.schedule().result.addListener({ pending.finish() }, context.mainExecutor)
+    }
+}
+
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // A run stopped by unplugging leaves this behind.
-        Store.update { it.copy(waiting = Waiting.CHARGER) }
-        val waiting = attempt { Downloads.run() } ?: Waiting.RETRY
-        Store.update { it.copy(waiting = waiting) }
-        return if (waiting == Waiting.RETRY) Result.retry() else Result.success()
+        val waiting = Downloads.run(tags)
+        return if (waiting == Waiting.RETRY && REFRESH !in tags) Result.retry() else Result.success()
     }
 }

@@ -19,6 +19,10 @@ class FakeServer : ExternalResource() {
 
     override fun before() {
         if (!WorkManager.isInitialized()) WorkManager.initialize(Store.context, Configuration.Builder().build())
+        // Robolectric reuses the WorkManager database between tests.
+        val work = WorkManager.getInstance(Store.context)
+        work.cancelAllWorkByTag(DownloadWorker::class.java.name).result.get()
+        work.pruneWork().result.get()
         server.executor = threads
         server.createContext("/") { exchange ->
             exchange.use {
