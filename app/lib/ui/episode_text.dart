@@ -125,6 +125,23 @@ String? downloadStateText(AppLocalizations strings, DownloadDisplay download) =>
       _ => null,
     };
 
+typedef EpisodeMarker = ({IconData icon, String label});
+
+EpisodeMarker? watchMarker(
+  AppLocalizations strings,
+  WatchEpisodes? watch,
+  EpisodeState state,
+) {
+  if (watch == null || state.isFinished) return null;
+  if (watch.downloaded.contains(state.episodeId)) {
+    return (icon: Icons.watch, label: strings.stateOnWatch);
+  }
+  if (watch.picked.contains(state.episodeId)) {
+    return (icon: Icons.watch_outlined, label: strings.stateWaitingForWatch);
+  }
+  return null;
+}
+
 Text metadataLine(String first, Iterable<String> rest, {bool bold = false}) =>
     Text.rich(
       TextSpan(
@@ -138,3 +155,93 @@ Text metadataLine(String first, Iterable<String> rest, {bool bold = false}) =>
       ),
       style: metadataStyle,
     );
+
+class EpisodeMetadata extends StatelessWidget {
+  const EpisodeMetadata({
+    super.key,
+    required this.text,
+    required this.downloaded,
+    required this.watch,
+    this.remaining = false,
+    this.inverted = false,
+    this.showWatchLabel = false,
+  });
+
+  final Text? text;
+  final bool downloaded;
+  final EpisodeMarker? watch;
+  final bool remaining;
+  final bool inverted;
+  final bool showWatchLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    const iconSize = 16.0;
+    const gap = 4.0;
+    final color = inverted ? Colors.white : Colors.black;
+    final markers = [
+      if (downloaded)
+        (icon: Icons.download_outlined, label: context.strings.stateDownloaded),
+      ?watch,
+    ];
+    Widget line(bool labels, {bool wrapWatch = false}) => Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      spacing: gap,
+      children: [
+        if (remaining) Icon(Icons.schedule, size: iconSize, color: color),
+        if (text case final text?) Flexible(child: text),
+        for (final marker in markers)
+          if (!wrapWatch || marker != watch) ...[
+            Icon(
+              marker.icon,
+              size: iconSize,
+              color: color,
+              semanticLabel: labels ? null : marker.label,
+            ),
+            if (labels) Text(marker.label, style: metadataStyle),
+          ],
+      ],
+    );
+
+    if (markers.isEmpty) return remaining ? line(false) : text!;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final painter = TextPainter(
+          text: TextSpan(
+            style: DefaultTextStyle.of(context).style.merge(metadataStyle),
+            children: [
+              if (text case final text?)
+                text.textSpan ?? TextSpan(text: text.data, style: text.style),
+              for (final marker in markers) TextSpan(text: marker.label),
+            ],
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final width =
+            painter.width +
+            markers.length * (iconSize + 2 * gap) +
+            (remaining ? iconSize + gap : 0);
+        painter.dispose();
+        if (width <= bounds.maxWidth) return line(true);
+        if (showWatchLabel && watch != null) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              line(false, wrapWatch: true),
+              Row(
+                spacing: gap,
+                children: [
+                  Icon(watch!.icon, size: iconSize, color: color),
+                  Flexible(child: Text(watch!.label, style: metadataStyle)),
+                ],
+              ),
+            ],
+          );
+        }
+        return line(false);
+      },
+    );
+  }
+}

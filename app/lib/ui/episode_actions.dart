@@ -133,6 +133,7 @@ class EpisodeActions {
       if (downloadsAvailable &&
           (!state.isDismissed || download.status != DownloadStatus.none))
         _downloadAction(context, download),
+      if (_library.watch case final watch?) _watchAction(context, watch, state),
       if (state.isNew && !queued && _dismissibleOlder().length > 1)
         EpisodeAction(strings.dismissOlder, _dismissOlder),
     ];
@@ -203,6 +204,29 @@ class EpisodeActions {
 
   Future<void> _changeQueue(Future<void> Function() change) async {
     if (!_library.queueSaving) await change();
+  }
+
+  EpisodeAction _watchAction(
+    BuildContext context,
+    WatchEpisodes watch,
+    EpisodeState state,
+  ) {
+    final strings = context.strings;
+    final picked = !state.isFinished && watch.picked.contains(episode.id);
+    final onWatch = !state.isFinished && watch.downloaded.contains(episode.id);
+    return EpisodeAction(
+      picked
+          ? strings.removeFromWatch
+          : onWatch
+          ? strings.keepOnWatch
+          : strings.downloadToWatch,
+      (_) => _library.setPickedForWatch(episode.id, !picked),
+      alternatives: [
+        strings.downloadToWatch,
+        strings.keepOnWatch,
+        strings.removeFromWatch,
+      ],
+    );
   }
 
   EpisodeAction _downloadAction(

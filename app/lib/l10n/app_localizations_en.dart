@@ -171,6 +171,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloads => 'Downloads';
 
   @override
+  String get watch => 'Watch';
+
+  @override
   String get settings => 'Settings';
 
   @override
@@ -254,6 +257,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stateDownloaded => 'downloaded';
 
   @override
+  String get stateWaitingForWatch => 'waiting for watch';
+
+  @override
+  String get stateOnWatch => 'on watch';
+
+  @override
   String get stateInQueue => 'queued';
 
   @override
@@ -297,6 +306,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsEmpty => 'There are no downloads on this phone yet.';
+
+  @override
+  String get watchEmpty =>
+      'No episodes on the watch yet. Choose “Download to watch” on an episode.';
 
   @override
   String get podcastEmpty => 'This podcast has no episodes yet.';
@@ -440,6 +453,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get download => 'Download';
+
+  @override
+  String get downloadToWatch => 'Download to watch';
+
+  @override
+  String get keepOnWatch => 'Keep on watch';
+
+  @override
+  String get removeFromWatch => 'Remove from watch';
 
   @override
   String downloadProgress(int percent) {

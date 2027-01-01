@@ -372,6 +372,12 @@ abstract class AppLocalizations {
   /// **'Downloads'**
   String get downloads;
 
+  /// No description provided for @watch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch'**
+  String get watch;
+
   /// No description provided for @settings.
   ///
   /// In en, this message translates to:
@@ -534,6 +540,18 @@ abstract class AppLocalizations {
   /// **'downloaded'**
   String get stateDownloaded;
 
+  /// No description provided for @stateWaitingForWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'waiting for watch'**
+  String get stateWaitingForWatch;
+
+  /// No description provided for @stateOnWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'on watch'**
+  String get stateOnWatch;
+
   /// No description provided for @stateInQueue.
   ///
   /// In en, this message translates to:
@@ -617,6 +635,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'There are no downloads on this phone yet.'**
   String get downloadsEmpty;
+
+  /// No description provided for @watchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No episodes on the watch yet. Choose “Download to watch” on an episode.'**
+  String get watchEmpty;
 
   /// No description provided for @podcastEmpty.
   ///
@@ -899,6 +923,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Download'**
   String get download;
+
+  /// No description provided for @downloadToWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Download to watch'**
+  String get downloadToWatch;
+
+  /// No description provided for @keepOnWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep on watch'**
+  String get keepOnWatch;
+
+  /// No description provided for @removeFromWatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from watch'**
+  String get removeFromWatch;
 
   /// No description provided for @downloadProgress.
   ///

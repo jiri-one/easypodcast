@@ -170,6 +170,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get downloads => 'Stažené';
 
   @override
+  String get watch => 'Hodinky';
+
+  @override
   String get settings => 'Nastavení';
 
   @override
@@ -253,6 +256,12 @@ class AppLocalizationsCs extends AppLocalizations {
   String get stateDownloaded => 'staženo';
 
   @override
+  String get stateWaitingForWatch => 'čeká na hodinky';
+
+  @override
+  String get stateOnWatch => 'v hodinkách';
+
+  @override
   String get stateInQueue => 've frontě';
 
   @override
@@ -296,6 +305,10 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get downloadsEmpty => 'V telefonu zatím nemáš žádné stažené díly.';
+
+  @override
+  String get watchEmpty =>
+      'V hodinkách zatím nemáš žádné díly. U dílu zvol „Stáhnout do hodinek“.';
 
   @override
   String get podcastEmpty => 'Tento podcast zatím nemá žádné díly.';
@@ -438,6 +451,15 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get download => 'Stáhnout';
+
+  @override
+  String get downloadToWatch => 'Stáhnout do hodinek';
+
+  @override
+  String get keepOnWatch => 'Nechat v hodinkách';
+
+  @override
+  String get removeFromWatch => 'Odebrat z hodinek';
 
   @override
   String downloadProgress(int percent) {

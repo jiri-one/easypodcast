@@ -39,6 +39,7 @@ enum EpisodeListKind {
   podcast,
   search,
   downloads,
+  watch,
 }
 
 String? syncProblem(BuildContext context, SyncStatus status) =>
@@ -213,6 +214,7 @@ class EpisodeList extends StatelessWidget {
                           EpisodeListKind.podcast => strings.podcastEmpty,
                           EpisodeListKind.search => strings.noMatchingEpisodes,
                           EpisodeListKind.downloads => strings.downloadsEmpty,
+                          EpisodeListKind.watch => strings.watchEmpty,
                         }),
             ),
           ),
@@ -285,6 +287,7 @@ class EpisodeList extends StatelessWidget {
     final strings = context.strings;
     final library = playback.services.library;
     final state = library.stateOf(episode.id);
+    final watch = watchMarker(strings, library.watch, state);
     final playing = playback.playing(episode.id);
     final duration = episodeDuration(episode, state);
     final length = duration == null ? null : minuteLength(strings, duration);
@@ -312,7 +315,8 @@ class EpisodeList extends StatelessWidget {
       final downloaded = download.status == DownloadStatus.done;
       final inverted = lifted || (desktop && episode.id == selectedId);
       final parts = switch (kind) {
-        EpisodeListKind.inProgress => [status, ?downloadText],
+        EpisodeListKind.inProgress ||
+        EpisodeListKind.watch => [status, ?downloadText],
         EpisodeListKind.queue => [
           status,
           if (state.isNew && !playing && length != null) length,
@@ -359,14 +363,19 @@ class EpisodeList extends StatelessWidget {
         desktop: desktop,
         onPressed: () => onOpen(episode),
         details: [
-          if (parts.isNotEmpty || downloaded)
-            _EpisodeMetadata(
-              parts: parts,
-              bold:
-                  parts.isNotEmpty &&
-                  ((playing && parts.first == status) || boldNew),
+          if (parts.isNotEmpty || downloaded || watch != null)
+            EpisodeMetadata(
+              text: parts.isEmpty
+                  ? null
+                  : metadataLine(
+                      parts.first,
+                      parts.skip(1),
+                      bold: (playing && parts.first == status) || boldNew,
+                    ),
               remaining: hasRemainingTime && parts.firstOrNull == status,
               downloaded: downloaded,
+              watch: watch,
+              showWatchLabel: kind == EpisodeListKind.watch,
               inverted: inverted,
             ),
           if (download.status == DownloadStatus.failed)
@@ -433,72 +442,6 @@ class _PullToRefreshState extends State<_PullToRefresh> {
         onNotification: _onScroll,
         child: widget.child,
       );
-}
-
-class _EpisodeMetadata extends StatelessWidget {
-  const _EpisodeMetadata({
-    required this.parts,
-    required this.bold,
-    required this.remaining,
-    required this.downloaded,
-    required this.inverted,
-  });
-
-  final List<String> parts;
-  final bool bold;
-  final bool remaining;
-  final bool downloaded;
-  final bool inverted;
-
-  @override
-  Widget build(BuildContext context) {
-    const iconSize = 16.0;
-    const gap = 4.0;
-    final first = parts.firstOrNull ?? '';
-    final rest = parts.skip(1);
-    final text = metadataLine(first, rest, bold: bold);
-    final color = inverted ? Colors.white : Colors.black;
-    final label = context.strings.stateDownloaded;
-    Widget line(bool showLabel) => Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      spacing: gap,
-      children: [
-        if (remaining) Icon(Icons.schedule, size: iconSize, color: color),
-        if (parts.isNotEmpty) Flexible(child: text),
-        if (downloaded)
-          Icon(
-            Icons.download_outlined,
-            size: iconSize,
-            color: color,
-            semanticLabel: showLabel ? null : label,
-          ),
-        if (showLabel) Text(label, style: metadataStyle),
-      ],
-    );
-
-    if (!downloaded) return remaining ? line(false) : text;
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final painter = TextPainter(
-          text: TextSpan(
-            style: DefaultTextStyle.of(context).style.merge(metadataStyle),
-            children: [
-              text.textSpan!,
-              TextSpan(text: label),
-            ],
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout();
-        final markerWidth = iconSize + gap;
-        final labelWidth =
-            painter.width + markerWidth + gap + (remaining ? markerWidth : 0);
-        painter.dispose();
-        return line(labelWidth <= bounds.maxWidth);
-      },
-    );
-  }
 }
 
 class _PodcastHeader extends StatelessWidget {

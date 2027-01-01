@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/downloads.dart';
 import '../core/library.dart';
 import '../core/models.dart';
 import 'cover_image.dart';
@@ -86,11 +87,16 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
       (context, download) => _body(
         context,
         actions.options(context, download, reserveStateSlots: true),
+        download,
       ),
     );
   }
 
-  Widget _body(BuildContext context, List<EpisodeAction> actions) {
+  Widget _body(
+    BuildContext context,
+    List<EpisodeAction> actions,
+    DownloadDisplay download,
+  ) {
     final strings = context.strings;
     final episode = _episode;
     final id = episode.id;
@@ -111,13 +117,17 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
         ),
       if (length != null) minuteLength(strings, length),
     ];
-    final subtitle = episodeStatusText(
-      strings,
-      episode,
-      state,
-      length,
-      playing: playing,
-      showTotal: true,
+    final watch = watchMarker(strings, _library.watch, state);
+    final subtitle = Text(
+      episodeStatusText(
+        strings,
+        episode,
+        state,
+        length,
+        playing: playing,
+        showTotal: true,
+      ),
+      style: detailStyle.copyWith(fontWeight: playing ? FontWeight.w700 : null),
     );
 
     final desktop = widget.desktopPanel;
@@ -154,12 +164,14 @@ class _EpisodePageState extends State<EpisodePage> with ActionTapGuard {
                   style: detailStyle,
                 ),
               ),
-            Text(
-              subtitle,
-              style: detailStyle.copyWith(
-                fontWeight: playing ? FontWeight.w700 : null,
+            if (watch == null)
+              subtitle
+            else
+              EpisodeMetadata(
+                text: subtitle,
+                downloaded: download.status == DownloadStatus.done,
+                watch: watch,
               ),
-            ),
           ],
         ),
       ],
