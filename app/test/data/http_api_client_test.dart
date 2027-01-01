@@ -618,6 +618,18 @@ void main() {
     expect(api.token, 'abc');
   });
 
+  test('an incomplete device reply revokes only a new token', () async {
+    for (final token in ['other', 'abc']) {
+      handler = (request) async => request.url.path == '/api/logout'
+          ? http.Response('', 204)
+          : json({'token': token, 'device_id': 9}, status: 201);
+      await expectLater(api.addDevice('Watch'), throwsFormatException);
+      expect(api.token, 'abc');
+    }
+    final logout = requests.where((r) => r.url.path == '/api/logout').single;
+    expect(logout.headers['Authorization'], 'Bearer other');
+  });
+
   test('a rejected device logout leaves the phone signed in', () async {
     var unauthorized = false;
     api.onUnauthorized = () => unauthorized = true;

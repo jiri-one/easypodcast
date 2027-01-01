@@ -164,29 +164,42 @@ class HttpApiClient implements ApiClient {
       authenticated: false,
       serverUrl: normalized,
     );
-    final result = _loginResult(response);
+    final result = _loginResult(_object(response));
     _serverUrl = normalized;
     token = result.token;
     return result;
   }
 
-  static LoginResult _loginResult(http.Response response) {
-    final body = _object(response);
-    return LoginResult(
-      token: body['token'] as String,
-      deviceId: body['device_id'] as int,
-      serverId: body['server_id'] as String,
-    );
-  }
+  static LoginResult _loginResult(Map<String, Object?> body) => LoginResult(
+    token: body['token'] as String,
+    deviceId: body['device_id'] as int,
+    serverId: body['server_id'] as String,
+  );
 
   Future<LoginResult> addDevice(String name, {Duration? timeout}) async {
+    final url = _serverUrl;
+    final ownToken = token;
     final response = await _send(
       'POST',
       '/api/devices',
       json: {'device_name': name},
       timeout: timeout,
     );
-    return _loginResult(response);
+    final body = _object(response);
+    final added = body['token'];
+    if (added is! String || added.isEmpty || added == ownToken) {
+      throw const FormatException('Expected a new device token');
+    }
+    try {
+      return _loginResult(body);
+    } on TypeError {
+      await revokeDevice(
+        url,
+        added,
+        timeout: const Duration(seconds: 2),
+      ).onError((_, _) {});
+      throw const FormatException('Incomplete device session');
+    }
   }
 
   Future<void> revokeDevice(
