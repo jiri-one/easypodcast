@@ -624,7 +624,8 @@ The listener picks an episode in the app on the phone or the computer and does n
   until all wanted episodes are there, so there is always something to play.
 - The list says what missing episodes wait for: the charger, Wi-Fi, free space or another attempt.
 - Android runs no jobs for an app that was never opened, not even on the charger. After the sign-in
-  the phone therefore asks to open the watch app once.
+  the phone therefore asks to open the watch app once. An exemption from battery optimisation
+  (`README.md`) makes that unnecessary.
 
 ### Playback and positions
 
