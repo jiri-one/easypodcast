@@ -389,6 +389,7 @@ class PlayerTest {
         assertFalse(Store.file(1).exists())
         val work = WorkManager.getInstance(Store.context)
         assertEquals(1, work.getWorkInfosForUniqueWork("refresh").get().size)
+        until { "GET /api/state" in server.calls }
         var failures = 0
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {

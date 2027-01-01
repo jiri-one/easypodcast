@@ -9,7 +9,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.StatFs
-import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -31,9 +30,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -53,7 +55,6 @@ object Downloads {
         val work = WorkManager.getInstance(Store.context)
         val charger = PeriodicWorkRequestBuilder<DownloadWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints(requiresCharging = true))
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
             .build()
         val wrist = PeriodicWorkRequestBuilder<DownloadWorker>(30, TimeUnit.MINUTES)
             .setConstraints(Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true))
@@ -61,11 +62,13 @@ object Downloads {
             .build()
         // UPDATE also shortens the old hourly job without interrupting it.
         work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.UPDATE, charger)
-        return work.enqueueUniquePeriodicWork(WRIST, ExistingPeriodicWorkPolicy.KEEP, wrist)
+        return work.enqueueUniquePeriodicWork(WRIST, ExistingPeriodicWorkPolicy.UPDATE, wrist)
     }
 
     fun start() {
         if (!Store.library.value.signedIn) return
+        // The job can wait for an unmetered network for hours.
+        CoroutineScope(Dispatchers.IO).launch { Sync.sync() }
         val job = OneTimeWorkRequestBuilder<DownloadWorker>().addTag(REFRESH)
         val onCharger = charging
         if (onCharger) {
@@ -87,6 +90,7 @@ object Downloads {
         Store.update { it.copy(waiting = Waiting.CHARGER) }
         try {
             val waiting = attempt { syncAndDownload() } ?: Waiting.RETRY
+            if (waiting == Waiting.RETRY) refresh.set(true)
             Store.update { it.copy(waiting = waiting) }
             waiting
         } catch (e: CancellationException) {
@@ -221,10 +225,10 @@ object Downloads {
                 val count = inputStream.read(buffer)
                 context.ensureActive()
                 if (count < 0) break
-                reserve(count.toLong())
-                output.write(buffer, 0, count)
                 size += count
                 if (total > 0) progress.value = (size * 100 / total).toInt()
+                reserve(count.toLong())
+                output.write(buffer, 0, count)
             }
         }
         if (size == 0L || total >= 0 && size != total) throw IOException("$size of $total bytes")
@@ -252,6 +256,7 @@ class WatchUpdate : BroadcastReceiver() {
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val waiting = Downloads.run(tags)
-        return if (waiting == Waiting.RETRY && REFRESH !in tags) Result.retry() else Result.success()
+        // With every further retry the delay doubles, and it would soon exceed the period.
+        return if (waiting == Waiting.RETRY && runAttemptCount == 0) Result.retry() else Result.success()
     }
 }

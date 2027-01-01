@@ -616,9 +616,9 @@ The listener picks an episode in the app on the phone or the computer and does n
 - Off the charger another job does the same every 30 minutes, but downloads only picked episodes. It
   needs a battery that is not low and an unmetered network. Near the phone that means the phone is on
   Wi-Fi, so the watch does not look for Wi-Fi where there is none.
-- The message `/refresh`, signing in and opening the app start a run at once. Off the charger it
-  waits for an unmetered network too. Runs never overlap, and a pick that comes during one is
-  downloaded right after it.
+- The message `/refresh`, signing in and opening the app synchronise at once over any network and
+  start a run, which off the charger waits for an unmetered network too. Runs never overlap, and a
+  pick that comes during one is downloaded right after it. A failed run is repeated once, after 30 s.
 - An interrupted file continues with `Range` and `If-Range`. A file that does not play is deleted and
   downloaded again. At least 256 MB stay free.
 - A finished episode loses its file at once. An unfinished one that is no longer wanted keeps it

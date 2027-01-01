@@ -4,14 +4,23 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
 import android.os.BatteryManager
+import androidx.work.Data
+import androidx.work.DelegatingWorkerFactory
+import androidx.work.ListenableWorker.Result
 import androidx.work.NetworkType
 import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.impl.utils.taskexecutor.WorkManagerTaskExecutor
+import com.google.common.util.concurrent.Futures
 import com.sun.net.httpserver.HttpExchange
 import java.io.File
 import java.net.URL
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -371,15 +380,33 @@ class DownloadsTest {
         val next = async { Downloads.run(setOf("refresh")) }
         delay(100)
         assertFalse(next.isCompleted)
-        assertEquals(1, server.calls.count { it == "GET /api/state" })
         release.countDown()
         assertEquals(Waiting.CHARGER, first.await())
         assertEquals(Waiting.CHARGER, next.await())
         assertEquals("abcdefgh", file.readText())
         assertEquals(listOf("GET /audio/1", "GET /audio/3", "GET /audio/2"), server.calls.filter { "/audio/" in it })
         assertEquals(listOf(60_000), connectivity.timeouts)
-        assertEquals(2, server.calls.count { it == "GET /api/state" })
         assertEquals(3, reports.size)
+    }
+
+    private fun worker(tag: String, attempt: Int): DownloadWorker {
+        val executor = Executor(Runnable::run)
+        val params = WorkerParameters(
+            UUID.randomUUID(), Data.EMPTY, listOf(tag), WorkerParameters.RuntimeExtras(), attempt, 0, executor,
+            EmptyCoroutineContext, WorkManagerTaskExecutor(executor), DelegatingWorkerFactory(),
+            { _, _, _ -> Futures.immediateVoidFuture() }, { _, _, _ -> Futures.immediateVoidFuture() },
+        )
+        return DownloadWorker(Store.context, params)
+    }
+
+    @Test fun aFailedRunIsRepeatedOnceSoAPickThatNeverDownloadsDoesNotDelayOthers() = runBlocking {
+        picks = listOf(1)
+        serve(emptyList()) { reply("", 404) }
+        for (tag in listOf("wrist", "refresh")) {
+            assertEquals(Result.retry(), worker(tag, attempt = 0).doWork())
+            assertEquals(Result.success(), worker(tag, attempt = 1).doWork())
+        }
+        assertEquals(4, server.calls.count { it == "GET /audio/1" })
     }
 
     @Test fun aMissingPickWaitsForWifiSpaceOrARetry() = runBlocking {

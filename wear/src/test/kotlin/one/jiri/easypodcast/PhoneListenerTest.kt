@@ -12,7 +12,9 @@ import androidx.work.WorkManager
 import com.google.android.gms.wearable.MessageEvent
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -67,7 +69,7 @@ class PhoneListenerTest {
         assertEquals(30 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
     }
 
-    @Test fun aRefreshOnlyWakesASignedInWatchAndWaitsForUnmeteredAccess() {
+    @Test fun aRefreshOnlyWakesASignedInWatchAndSynchronisesBeforeUnmeteredAccess() = runBlocking {
         listener.onMessageReceived(message())
         assertTrue(jobs("refresh").isEmpty())
         server.install()
@@ -78,6 +80,8 @@ class PhoneListenerTest {
         assertNull(job.periodicityInfo)
         assertEquals(Constraints(NetworkType.UNMETERED), job.constraints)
         assertEquals(0L, job.initialDelayMillis)
+        withTimeout(2_000) { while ("GET /api/state" !in server.calls) delay(10) }
+        assertFalse(jobs("refresh").single().state.isFinished)
     }
 
     @Test fun onTheChargerARefreshCanAskForWifiItself() {
@@ -104,7 +108,7 @@ class PhoneListenerTest {
         }
         assertEquals("ok", request(server.session))
         assertTrue(Sync.sync())
-        assertEquals(listOf("PUT /api/watch", "GET /api/state"), server.calls)
+        assertEquals(listOf("PUT /api/watch", "GET /api/state"), server.calls.take(2))
         assertEquals(setOf(1L), library.reported)
     }
 
