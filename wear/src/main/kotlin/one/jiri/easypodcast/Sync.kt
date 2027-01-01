@@ -36,7 +36,7 @@ object Sync {
         val done = attempt {
             push(api)
             reportFiles(api)
-            if (pull && Store.library.value.session == session) fetch(api)
+            if (pull) fetch(api)
         } != null
         if (unsent.isNotEmpty()) {
             val job = OneTimeWorkRequestBuilder<SendWorker>()
@@ -44,7 +44,7 @@ object Sync {
                 .build()
             WorkManager.getInstance(Store.context).enqueueUniqueWork("send", ExistingWorkPolicy.KEEP, job)
         }
-        done && Store.library.value.session == session
+        done
     }
 
     // Otherwise a concurrent position update could report the download over Bluetooth.
@@ -91,13 +91,12 @@ object Sync {
         val queue = snapshot.queue?.episodeIds.orEmpty().filter { states[it]?.finished != true }
         val picked = snapshot.watch?.picked.orEmpty().filter { states[it]?.finished != true }
         val added = (wanted(states.values, queue, picked) - known).map { api.episode(it) }
-        val podcasts = if (added.isEmpty()) emptyMap() else api.podcasts().associate { it.id to it.title }
         api.update { library ->
             val episodes = library.episodes.map { it.merge(remote[it.id]) } + added.map {
                 Episode(
                     it.id,
                     it.title,
-                    podcasts[it.podcastId].orEmpty(),
+                    it.podcastTitle,
                     it.durationS?.times(1000),
                     remote[it.id] ?: EpisodeState(it.id, 0, "", null, Instant.DISTANT_PAST),
                 )

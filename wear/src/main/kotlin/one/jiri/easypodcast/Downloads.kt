@@ -40,36 +40,33 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val RESERVE = 256L * 1024 * 1024
-private const val REFRESH = "refresh"
-private const val WRIST = "wrist"
 
 object Downloads {
     val progress = MutableStateFlow<Int?>(null)
     private val lock = Mutex()
     private val charging get() = Store.context.getSystemService(BatteryManager::class.java).isCharging
 
-    // A job left by a previous process still needs its first pull.
-    private val refresh = AtomicBoolean(true)
+    /** A run that has not begun yet. A previous process may have left one. */
+    private val queued = AtomicBoolean(true)
+
+    private fun due(library: Library) = library.missing.filter { charging || it in library.picked }
 
     fun schedule(): Operation {
         val work = WorkManager.getInstance(Store.context)
-        val charger = PeriodicWorkRequestBuilder<DownloadWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints(requiresCharging = true))
-            .build()
-        val wrist = PeriodicWorkRequestBuilder<DownloadWorker>(30, TimeUnit.MINUTES)
-            .setConstraints(Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true))
-            .addTag(WRIST)
-            .build()
-        // UPDATE also shortens the old hourly job without interrupting it.
-        work.enqueueUniquePeriodicWork("downloads", ExistingPeriodicWorkPolicy.UPDATE, charger)
-        return work.enqueueUniquePeriodicWork(WRIST, ExistingPeriodicWorkPolicy.UPDATE, wrist)
+        fun plan(name: String, constraints: Constraints): Operation {
+            val job = PeriodicWorkRequestBuilder<DownloadWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build()
+            // UPDATE also shortens the old hourly job without interrupting it.
+            return work.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE, job)
+        }
+        plan("downloads", Constraints(requiresCharging = true))
+        return plan("wrist", Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true))
     }
 
     fun start() {
         if (!Store.library.value.signedIn) return
         // The job can wait for an unmetered network for hours.
         CoroutineScope(Dispatchers.IO).launch { Sync.sync() }
-        val job = OneTimeWorkRequestBuilder<DownloadWorker>().addTag(REFRESH)
+        val job = OneTimeWorkRequestBuilder<DownloadWorker>()
         val onCharger = charging
         if (onCharger) {
             job.setConstraints(Constraints(requiresCharging = true))
@@ -77,26 +74,22 @@ object Downloads {
             job.setConstraints(Constraints(NetworkType.UNMETERED))
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         }
-        val name = if (onCharger) "refreshOnCharger" else REFRESH
+        val name = if (onCharger) "refreshOnCharger" else "refresh"
         // KEEP alone can lose a message just as the running worker returns.
-        val policy = if (refresh.getAndSet(true)) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
+        val policy = if (queued.getAndSet(true)) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
         WorkManager.getInstance(Store.context).enqueueUniqueWork(name, policy, job.build())
     }
 
-    suspend fun run(tags: Set<String> = emptySet()): Waiting = lock.withLock {
+    suspend fun run(): Waiting = lock.withLock {
+        queued.set(false)
         val onCharger = charging
-        if (WRIST in tags && onCharger) return Waiting.CHARGER
-        if (!refresh.getAndSet(false) && REFRESH in tags) return Waiting.CHARGER
         Store.update { it.copy(waiting = Waiting.CHARGER) }
         try {
             val waiting = attempt { syncAndDownload() } ?: Waiting.RETRY
-            if (waiting == Waiting.RETRY) refresh.set(true)
             Store.update { it.copy(waiting = waiting) }
             waiting
         } catch (e: CancellationException) {
-            val library = Store.library.value
-            if (onCharger && !charging && (refresh.get() || library.missing.any { it in library.picked })) start()
-            refresh.set(true)
+            if (onCharger && !charging) start()
             throw e
         }
     }
@@ -105,10 +98,7 @@ object Downloads {
         val synced = Sync.sync()
         val library = Store.library.value
         if (!library.signedIn) return Waiting.CHARGER
-        val onCharger = charging
-        if (library.missing.none { onCharger || it in library.picked }) {
-            return if (synced) Waiting.CHARGER else Waiting.RETRY
-        }
+        if (due(library).isEmpty()) return if (synced) Waiting.CHARGER else Waiting.RETRY
         val wifi = CompletableDeferred<Network?>()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -125,30 +115,25 @@ object Downloads {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             .build()
         val manager = Store.context.getSystemService(ConnectivityManager::class.java)
-        manager.requestNetwork(request, callback, if (onCharger) 60_000 else 20_000)
+        manager.requestNetwork(request, callback, if (charging) 60_000 else 20_000)
         try {
             val network = wifi.await() ?: return Waiting.WIFI
-            if (!synced && !Sync.sync(network)) return Waiting.RETRY
-            var waiting = downloadMissing(network)
-            while (refresh.getAndSet(false)) {
-                if (!Sync.sync(network)) return Waiting.RETRY
-                waiting = downloadMissing(network)
-            }
-            return waiting
+            return if (synced || Sync.sync(network)) downloadMissing(network) else Waiting.RETRY
         } finally {
             manager.unregisterNetworkCallback(callback)
         }
     }
 
     private suspend fun downloadMissing(network: Network): Waiting {
-        val library = Store.library.value
-        val api = Api(library.session!!, network)
         var waiting = Waiting.CHARGER
-        for (id in library.missing) {
-            if (refresh.get() || Store.library.value.session != api.session) break
-            if (id !in library.picked && !charging) continue
+        val tried = mutableSetOf<Long>()
+        while (true) {
+            // A new pick can come during a download and goes first.
+            val library = Store.library.value
+            val id = (due(library) - tried).firstOrNull() ?: return waiting
+            tried += id
             try {
-                download(api, id)
+                download(Api(library.session!!, network), id)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: NoSpace) {
@@ -158,7 +143,6 @@ object Downloads {
                 waiting = Waiting.RETRY
             }
         }
-        return waiting
     }
 
     suspend fun download(api: Api, id: Long) {
@@ -255,7 +239,7 @@ class WatchUpdate : BroadcastReceiver() {
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val waiting = Downloads.run(tags)
+        val waiting = Downloads.run()
         // With every further retry the delay doubles, and it would soon exceed the period.
         return if (waiting == Waiting.RETRY && runAttemptCount == 0) Result.retry() else Result.success()
     }

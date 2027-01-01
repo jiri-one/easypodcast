@@ -13,14 +13,11 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Details(
     val id: Long,
-    val podcastId: Long,
+    val podcastTitle: String = "",
     val title: String,
     val enclosureUrl: String,
     val durationS: Long? = null,
 )
-
-@Serializable
-data class Podcast(val id: Long, val title: String)
 
 @Serializable
 data class Queue(val episodeIds: List<Long>)
@@ -68,8 +65,6 @@ class Api(val session: Session, val network: Network? = null) {
     }
 
     suspend fun episode(id: Long) = json.decodeFromString<Details>(read("episodes/$id"))
-
-    suspend fun podcasts() = json.decodeFromString<List<Podcast>>(read("podcasts"))
 
     suspend fun position(id: Long) = json.decodeFromString<Position>(read("episodes/$id/state")).state
 

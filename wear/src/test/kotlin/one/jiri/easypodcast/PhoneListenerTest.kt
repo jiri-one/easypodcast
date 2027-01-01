@@ -8,7 +8,6 @@ import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.google.android.gms.wearable.MessageEvent
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,8 +34,6 @@ class PhoneListenerTest {
     @get:Rule val server = FakeServer()
     private val listener by lazy { Robolectric.buildService(PhoneListener::class.java).get() }
     private val library get() = Store.library.value
-    private val work get() = WorkManager.getInstance(Store.context)
-    private fun jobs(name: String) = work.getWorkInfosForUniqueWork(name).get()
 
     private fun request(session: Session, path: String = "/session") =
         listener.onRequest("phone", path, json.encodeToString(session).encodeToByteArray()).result.decodeToString()
@@ -50,7 +47,7 @@ class PhoneListenerTest {
         assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
         val wrist = jobs("wrist").single()
         assertEquals(Constraints(NetworkType.UNMETERED, requiresBatteryNotLow = true), wrist.constraints)
-        assertEquals(30 * MINUTE, wrist.periodicityInfo?.repeatIntervalMillis)
+        assertEquals(15 * MINUTE, wrist.periodicityInfo?.repeatIntervalMillis)
         assertNull(jobs("refresh").single().periodicityInfo)
     }
 
@@ -66,7 +63,7 @@ class PhoneListenerTest {
         val charger = jobs("downloads").single()
         assertEquals(hourly.id, charger.id)
         assertEquals(15 * MINUTE, charger.periodicityInfo?.repeatIntervalMillis)
-        assertEquals(30 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
+        assertEquals(15 * MINUTE, jobs("wrist").single().periodicityInfo?.repeatIntervalMillis)
     }
 
     @Test fun aRefreshOnlyWakesASignedInWatchAndSynchronisesBeforeUnmeteredAccess() = runBlocking {
@@ -102,13 +99,11 @@ class PhoneListenerTest {
 
     @Test fun signingInAgainReportsToTheSameServerBeforePulling() = runBlocking {
         server.install(episode(1))
-        server.answer = {
-            if (requestMethod == "PUT" && requestBody.reader().readText() == """{"downloaded":[1]}""") reply("", 204)
-            else snapshot(listOf(1))
-        }
+        server.answer = { snapshot(listOf(1)) }
         assertEquals("ok", request(server.session))
         assertTrue(Sync.sync())
         assertEquals(listOf("PUT /api/watch", "GET /api/state"), server.calls.take(2))
+        assertEquals(listOf("""{"downloaded":[1]}"""), server.reports)
         assertEquals(setOf(1L), library.reported)
     }
 
@@ -132,6 +127,7 @@ class PhoneListenerTest {
         Store.update { it.copy(etag = "old") }
         Store.directory.mkdirs()
         Store.file(1).writeText("old server")
+        server.reportStatus = 500
         val fresh = server.session.copy(token = "new", serverId = "other")
         assertEquals("ok", request(fresh))
         assertEquals(Library(session = fresh), library)

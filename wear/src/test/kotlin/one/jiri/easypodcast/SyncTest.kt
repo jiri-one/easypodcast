@@ -1,7 +1,6 @@
 package one.jiri.easypodcast
 
 import androidx.work.NetworkType
-import androidx.work.WorkManager
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
@@ -24,20 +23,14 @@ class SyncTest {
 
     @Test fun reportsEvenAnEmptyWatchBeforeTheFirstPullAndOnlyChangesAfterThat() = runBlocking {
         Store.update { Library(server.session) }
-        val reports = mutableListOf<String>()
-        server.answer = {
-            if (requestMethod == "PUT") {
-                reports += requestBody.reader().readText()
-                reply("", 204)
-            } else snapshot(emptyList())
-        }
+        server.answer = { snapshot(emptyList()) }
         assertTrue(Sync.sync())
         assertTrue(Sync.sync())
         assertEquals(listOf("PUT /api/watch", "GET /api/state", "GET /api/state"), server.calls)
         Store.update { it.copy(episodes = listOf(episode(2), episode(1, bytes = null))) }
         assertTrue(Sync.send())
         assertTrue(Sync.send())
-        assertEquals(listOf("""{"downloaded":[]}""", """{"downloaded":[2]}"""), reports)
+        assertEquals(listOf("""{"downloaded":[]}""", """{"downloaded":[2]}"""), server.reports)
         assertEquals(setOf(2L), library.reported)
     }
 
@@ -45,16 +38,15 @@ class SyncTest {
         server.install(episode(1).copy(unsent = true))
         Store.update { it.copy(reported = emptySet()) }
         server.answer = {
-            when (requestMethod) {
-                "POST" -> reply(json.encodeToString(Receipt(listOf(episode(1).state), emptyList())))
-                "PUT" -> reply("", if (server.calls.count { it == "PUT /api/watch" } == 1) 503 else 204)
-                else -> snapshot(listOf(1), picked = listOf(1))
-            }
+            if (requestMethod == "POST") reply(json.encodeToString(Receipt(listOf(episode(1).state), emptyList())))
+            else snapshot(listOf(1), picked = listOf(1))
         }
+        server.reportStatus = 503
         assertTrue(Sync.sync())
         assertFalse(saved(1).unsent)
         assertEquals(emptySet<Long>(), library.reported)
         assertEquals(listOf(1L), library.picked)
+        server.reportStatus = 204
         assertTrue(Sync.sync())
         assertEquals(setOf(1L), library.reported)
         assertEquals(listOf("POST /api/state", "PUT /api/watch", "GET /api/state", "PUT /api/watch", "GET /api/state"),
@@ -66,11 +58,7 @@ class SyncTest {
         Store.update { it.copy(lastPlayed = 1) }
         var picks = listOf(2L, 3L)
         server.answer = {
-            when (requestURI.path) {
-                "/api/state" -> snapshot(listOf(1, 2, 3), picked = picks)
-                "/api/episodes/4" -> reply(server.details(4))
-                else -> reply("""[{"id":9,"title":"Test"}]""")
-            }
+            if (requestURI.path == "/api/state") snapshot(listOf(1, 2, 3), picked = picks) else reply(server.details(4))
         }
         assertTrue(Sync.sync())
         assertEquals(1L, library.lastPlayed)
@@ -97,10 +85,7 @@ class SyncTest {
 
     @Test fun aPullReportsFilesItRemoved() = runBlocking {
         server.install(episode(1), episode(2))
-        server.answer = {
-            if (requestMethod == "PUT") reply("", 204)
-            else snapshot(listOf(1, 2), episode(2, status = "played", minute = 2).state)
-        }
+        server.answer = { snapshot(listOf(1, 2), episode(2, status = "played", minute = 2).state) }
         assertTrue(Sync.sync())
         assertEquals(listOf("GET /api/state", "PUT /api/watch"), server.calls)
         assertEquals(setOf(1L), library.reported)
@@ -119,7 +104,6 @@ class SyncTest {
                     episode(4, status = "played").state,
                     episode(8, positionMs = 15_000, minute = 3).state,
                 )
-                requestURI.path == "/api/podcasts" -> reply("""[{"id":9,"title":"News"}]""")
                 else -> reply(server.details(requestURI.path.substringAfterLast('/').toLong()))
             }
         }
@@ -134,8 +118,7 @@ class SyncTest {
         val first = library
         assertTrue(Sync.sync())
         assertEquals(first, library)
-        assertEquals(listOf("GET /api/state", "GET /api/episodes/8", "GET /api/episodes/2",
-            "GET /api/podcasts", "GET /api/state"), server.calls)
+        assertEquals(listOf("GET /api/state", "GET /api/episodes/8", "GET /api/episodes/2", "GET /api/state"), server.calls)
     }
 
     @Test fun failedDetailLeavesTheOldLibraryAndEtag() = runBlocking {
@@ -157,17 +140,15 @@ class SyncTest {
     @Test fun aPositionRecordedDuringAPullYieldsOnlyToANewerOne() = runBlocking {
         server.install(episode(1), episode(2))
         server.answer = {
-            when (requestURI.path) {
-                "/api/state" -> snapshot(listOf(1, 2, 3),
+            if (requestURI.path == "/api/state") {
+                snapshot(listOf(1, 2, 3),
                     episode(1, minute = 1, positionMs = 1_000).state,
                     episode(2, minute = 3, positionMs = 9_000).state)
-                "/api/episodes/3" -> {
-                    for (id in 1L..2L) Store.update {
-                        it.change(id) { episode(id, minute = 2, positionMs = 5_000).copy(unsent = true) }
-                    }
-                    reply(server.details(3))
+            } else {
+                for (id in 1L..2L) Store.update {
+                    it.change(id) { episode(id, minute = 2, positionMs = 5_000).copy(unsent = true) }
                 }
-                else -> reply("""[{"id":9,"title":"Test"}]""")
+                reply(server.details(3))
             }
         }
         assertTrue(Sync.sync())
@@ -226,7 +207,6 @@ class SyncTest {
         server.answer = {
             when {
                 requestMethod == "POST" -> reply("""{"server_id":"new"}""", 409)
-                requestMethod == "PUT" -> reply("", 204)
                 requestHeaders.containsKey("If-None-Match") -> reply("", 304)
                 else -> snapshot(emptyList(), serverId = "new")
             }
@@ -283,8 +263,7 @@ class SyncTest {
             when {
                 requestHeaders.getFirst("If-None-Match") == "\"2\"" -> reply("", 304)
                 requestURI.path == "/api/state" -> snapshot(listOf(1, 2, 3, 4))
-                requestURI.path == "/api/episodes/4" -> reply(server.details(4))
-                else -> reply("""[{"id":9,"title":"Test"}]""")
+                else -> reply(server.details(4))
             }
         }
         assertTrue(Sync.sync())
@@ -311,9 +290,9 @@ class SyncTest {
         server.answer = { reply("", 503) }
         assertFalse(Sync.send())
         assertFalse(Sync.send())
-        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWork("send").get().single()
-        assertEquals(NetworkType.CONNECTED, work.constraints.requiredNetworkType)
-        assertNull(work.periodicityInfo)
+        val job = jobs("send").single()
+        assertEquals(NetworkType.CONNECTED, job.constraints.requiredNetworkType)
+        assertNull(job.periodicityInfo)
         assertEquals(local, saved(1))
     }
 }

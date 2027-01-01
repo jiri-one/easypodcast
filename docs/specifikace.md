@@ -232,12 +232,12 @@ u serveru další zařízení a telefon jim přehrávání nezprostředkuje.
 - **Přihlášení**: v telefonu Nastavení → Server → „Přihlásit hodinky“. Telefon si pro ně vyžádá vlastní
   token a předá jim ho. Na hodinkách se nic nepíše.
 - **Výběr odjinud**: na počítači i v telefonu má díl akci „Stáhnout do hodinek“. Hodinky si ho stáhnou
-  samy přes Wi-Fi a nic se na nich nedělá: na nabíječce do 15 minut, na ruce do půl hodiny, pokud je
-  telefon na Wi-Fi, a po výběru v telefonu, který je u nich, hned. U dílu je vidět „čeká na hodinky“,
-  potom „v hodinkách“, a všechny takové díly ukazuje v nabídce seznam „Hodinky“. Vybraných dílů může
-  být víc, jsou navíc ke třem z dalšího bodu a hrají před nimi, v pořadí výběru. Výběr končí, když se
-  díl doposlouchá nebo vyřadí, nebo akcí „Odebrat z hodinek“. Díl, který si hodinky stáhly samy, v nich
-  podrží akce „Nechat v hodinkách“.
+  samy přes Wi-Fi a nic se na nich nedělá: do půl hodiny, na ruce jen když je telefon na Wi-Fi, a po
+  výběru v telefonu, který je u nich, hned. U dílu je vidět „čeká na hodinky“, potom „v hodinkách“,
+  a všechny takové díly ukazuje v nabídce seznam „Hodinky“. Vybraných dílů může být víc, jsou navíc ke
+  třem z dalšího bodu a hrají před nimi, v pořadí výběru. Výběr končí, když se díl doposlouchá nebo
+  vyřadí, nebo akcí „Odebrat z hodinek“. Díl, který si hodinky stáhly samy, v nich podrží akce
+  „Nechat v hodinkách“.
 - **Stahování**: na nabíječce si hodinky přes Wi-Fi samy stáhnou tři díly: naposledy rozposlouchaný
   a další podle fronty. Přehrané a vyřazené díly smažou hned, ostatní přebytečné až po stažení těch
   nových, aby bylo pořád co poslouchat. Aspoň 256 MB nechají volných.

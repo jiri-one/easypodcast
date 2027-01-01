@@ -8,7 +8,6 @@ import androidx.work.Data
 import androidx.work.DelegatingWorkerFactory
 import androidx.work.ListenableWorker.Result
 import androidx.work.NetworkType
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.impl.utils.taskexecutor.WorkManagerTaskExecutor
 import com.google.common.util.concurrent.Futures
@@ -65,7 +64,7 @@ class Connectivity : ShadowConnectivityManager() {
     override fun requestNetwork(request: NetworkRequest, callback: ConnectivityManager.NetworkCallback, timeout: Int) {
         super.requestNetwork(request, callback, timeout)
         timeouts += timeout
-        if (available) callback.onAvailable(ShadowNetwork.newInstance(42))
+        if (available) callback.onAvailable(ShadowNetwork.newInstance(42)) else callback.onUnavailable()
     }
 }
 
@@ -81,7 +80,6 @@ class DownloadsTest {
     private val battery get() = shadowOf(Store.context.getSystemService(BatteryManager::class.java))
     private val connectivity get() = shadowOf(Store.context.getSystemService(ConnectivityManager::class.java)) as Connectivity
     private val library get() = Store.library.value
-    private val reports = CopyOnWriteArrayList<String>()
     @Volatile private var picks = emptyList<Long>()
 
     @Before fun init() {
@@ -96,26 +94,16 @@ class DownloadsTest {
         ShadowStatFs.registerStats(Store.directory, blocks, blocks, blocks)
     }
 
-    private fun audio(serve: HttpExchange.() -> Unit) {
-        server.answer = {
-            if (requestURI.path == "/api/episodes/1") reply(server.details(1))
-            else if (requestURI.path == "/audio/1" && requestHeaders.getFirst("Accept-Encoding") == "identity") serve()
-            else reply("", 404)
-        }
-    }
+    private fun audio(answer: HttpExchange.() -> Unit) = serve(listOf(1)) { answer() }
 
     private fun serve(queue: List<Long>, audio: HttpExchange.(Long) -> Unit = { reply("test") }) {
         server.answer = {
             val path = requestURI.path
             when {
                 path == "/api/state" -> snapshot(queue, picked = picks)
-                path == "/api/podcasts" -> reply("""[{"id":9,"title":"Test"}]""")
-                path == "/api/watch" && requestMethod == "PUT" -> {
-                    reports += requestBody.reader().readText()
-                    reply("", 204)
-                }
                 path.startsWith("/api/episodes/") -> reply(server.details(path.substringAfterLast('/').toLong()))
-                path.startsWith("/audio/") -> audio(path.substringAfterLast('/').toLong())
+                path.startsWith("/audio/") && requestHeaders.getFirst("Accept-Encoding") == "identity" ->
+                    audio(path.substringAfterLast('/').toLong())
                 else -> reply("", 404)
             }
         }
@@ -127,7 +115,7 @@ class DownloadsTest {
         responseBody.flush()
     }
 
-    private fun halfUntil(released: CountDownLatch) = audio {
+    private fun HttpExchange.halfUntil(released: CountDownLatch) {
         half()
         released.await(4, TimeUnit.SECONDS)
         responseBody.write("efgh".toByteArray())
@@ -252,7 +240,7 @@ class DownloadsTest {
 
     @Test fun cancellationReturnsBeforeTheNextByteAndNeverInstallsTheFile() = runBlocking {
         val release = CountDownLatch(1)
-        halfUntil(release)
+        audio { halfUntil(release) }
         val download = launch(Dispatchers.IO) { Downloads.download(api, 1) }
         untilHalf()
         val time = measureTime { download.cancelAndJoin() }
@@ -276,14 +264,9 @@ class DownloadsTest {
         server.answer = { snapshot(listOf(1)) }
         connectivity.available = false
         val before = connectivity.networkCallbacks.toSet()
-        val job = async { Downloads.run() }
-        withTimeout(2_000) {
-            while (connectivity.networkCallbacks == before) delay(10)
-            (connectivity.networkCallbacks - before).single().onUnavailable()
-            assertEquals(Waiting.WIFI, job.await())
-            assertEquals(listOf(60_000), connectivity.timeouts)
-            assertEquals(before, connectivity.networkCallbacks)
-        }
+        assertEquals(Waiting.WIFI, Downloads.run())
+        assertEquals(listOf(60_000), connectivity.timeouts)
+        assertEquals(before, connectivity.networkCallbacks)
     }
 
     @Test fun missingQueueEntriesNeverWakeWifiOnTheWrist() = runBlocking {
@@ -303,7 +286,7 @@ class DownloadsTest {
         assertEquals(listOf(20_000), connectivity.timeouts)
         assertEquals(listOf(1L), library.missing)
         assertEquals(setOf(2L, 3L), library.reported)
-        assertEquals(listOf("""{"downloaded":[2]}""", """{"downloaded":[2,3]}"""), reports)
+        assertEquals(listOf("""{"downloaded":[2]}""", """{"downloaded":[2,3]}"""), server.reports)
         assertEquals(listOf("/api/episodes/2", "/audio/2", "/api/watch",
             "/api/episodes/3", "/audio/3", "/api/watch"), Wifi.paths)
     }
@@ -312,8 +295,6 @@ class DownloadsTest {
         battery.setIsCharging(true)
         picks = listOf(2)
         serve(listOf(1))
-        assertEquals(Waiting.CHARGER, Downloads.run(setOf("wrist")))
-        assertTrue(server.calls.isEmpty())
         assertEquals(Waiting.CHARGER, Downloads.run())
         assertEquals(listOf(60_000), connectivity.timeouts)
         assertEquals(listOf("GET /audio/2", "GET /audio/1"), server.calls.filter { "/audio/" in it })
@@ -339,8 +320,7 @@ class DownloadsTest {
         val release = CountDownLatch(1)
         serve(emptyList()) {
             responseHeaders.set("ETag", "\"v1\"")
-            half()
-            release.await(5, TimeUnit.SECONDS)
+            halfUntil(release)
         }
         val job = launch(Dispatchers.IO) { Downloads.run() }
         untilHalf()
@@ -349,15 +329,14 @@ class DownloadsTest {
         release.countDown()
         assertNull(Downloads.progress.value)
         assertFalse(file.exists())
-        val work = WorkManager.getInstance(Store.context).getWorkInfosForUniqueWork("refresh").get().single()
-        assertEquals(NetworkType.UNMETERED, work.constraints.requiredNetworkType)
+        assertEquals(NetworkType.UNMETERED, jobs("refresh").single().constraints.requiredNetworkType)
         serve(emptyList()) {
             if (requestHeaders.getFirst("Range") == "bytes=4-") {
                 responseHeaders.set("Content-Range", "bytes 4-7/8")
                 reply("efgh", 206)
             } else reply("", 400)
         }
-        assertEquals(Waiting.CHARGER, Downloads.run(work.tags))
+        assertEquals(Waiting.CHARGER, Downloads.run())
         assertEquals("abcdefgh", file.readText())
         assertEquals(setOf(1L), library.reported)
     }
@@ -365,34 +344,29 @@ class DownloadsTest {
     @Test fun refreshesDuringADownloadBringTheNewPickNextWithoutInterruptingTheFile() = runBlocking {
         battery.setIsCharging(true)
         val release = CountDownLatch(1)
-        serve(listOf(1, 2)) { id ->
-            if (id == 1L) {
-                half()
-                release.await(5, TimeUnit.SECONDS)
-                responseBody.write("efgh".toByteArray())
-            } else reply("test")
-        }
+        serve(listOf(1, 2)) { id -> if (id == 1L) halfUntil(release) else reply("test") }
         val listener = Robolectric.buildService(PhoneListener::class.java).get()
         val first = async(Dispatchers.IO) { Downloads.run() }
         untilHalf()
         picks = listOf(3)
         repeat(3) { listener.onMessageReceived(message()) }
-        val next = async { Downloads.run(setOf("refresh")) }
-        delay(100)
+        val next = async { Downloads.run() }
+        withTimeout(2_000) { Store.library.first { it.picked == picks } }
         assertFalse(next.isCompleted)
+        assertEquals(1, jobs("refreshOnCharger").size)
         release.countDown()
         assertEquals(Waiting.CHARGER, first.await())
         assertEquals(Waiting.CHARGER, next.await())
         assertEquals("abcdefgh", file.readText())
         assertEquals(listOf("GET /audio/1", "GET /audio/3", "GET /audio/2"), server.calls.filter { "/audio/" in it })
         assertEquals(listOf(60_000), connectivity.timeouts)
-        assertEquals(3, reports.size)
+        assertEquals(3, server.reports.size)
     }
 
-    private fun worker(tag: String, attempt: Int): DownloadWorker {
+    private fun worker(attempt: Int): DownloadWorker {
         val executor = Executor(Runnable::run)
         val params = WorkerParameters(
-            UUID.randomUUID(), Data.EMPTY, listOf(tag), WorkerParameters.RuntimeExtras(), attempt, 0, executor,
+            UUID.randomUUID(), Data.EMPTY, emptyList(), WorkerParameters.RuntimeExtras(), attempt, 0, executor,
             EmptyCoroutineContext, WorkManagerTaskExecutor(executor), DelegatingWorkerFactory(),
             { _, _, _ -> Futures.immediateVoidFuture() }, { _, _, _ -> Futures.immediateVoidFuture() },
         )
@@ -400,13 +374,12 @@ class DownloadsTest {
     }
 
     @Test fun aFailedRunIsRepeatedOnceSoAPickThatNeverDownloadsDoesNotDelayOthers() = runBlocking {
-        picks = listOf(1)
-        serve(emptyList()) { reply("", 404) }
-        for (tag in listOf("wrist", "refresh")) {
-            assertEquals(Result.retry(), worker(tag, attempt = 0).doWork())
-            assertEquals(Result.success(), worker(tag, attempt = 1).doWork())
-        }
-        assertEquals(4, server.calls.count { it == "GET /audio/1" })
+        picks = listOf(1, 2)
+        serve(emptyList()) { id -> if (id == 1L) reply("", 404) else reply("test") }
+        assertEquals(Result.retry(), worker(attempt = 0).doWork())
+        assertEquals(setOf(2L), library.downloaded)
+        assertEquals(Result.success(), worker(attempt = 1).doWork())
+        assertEquals(listOf("GET /audio/1", "GET /audio/2", "GET /audio/1"), server.calls.filter { "/audio/" in it })
     }
 
     @Test fun aMissingPickWaitsForWifiSpaceOrARetry() = runBlocking {
@@ -425,7 +398,7 @@ class DownloadsTest {
 
     @Test fun reportsProgressAndChecksSpaceAgainWhileWriting() = runBlocking {
         val release = CountDownLatch(1)
-        halfUntil(release)
+        audio { halfUntil(release) }
         val job = async(Dispatchers.IO) { runCatching { Downloads.download(api, 1) }.exceptionOrNull() }
         untilHalf()
         space(256)

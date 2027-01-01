@@ -609,12 +609,12 @@ The listener picks an episode in the app on the phone or the computer and does n
 
 ### Downloads
 
-- On the charger a job runs every 15 minutes. It synchronises and, when a wanted episode is missing,
-  asks the system for Wi-Fi, because near the phone the watch uses its slow Bluetooth connection. It
-  downloads one episode at a time.
-- Off the charger another job does the same every 30 minutes, but downloads only picked episodes. It
-  needs a battery that is not low and an unmetered network. Near the phone that means the phone is on
-  Wi-Fi, so the watch does not look for Wi-Fi where there is none.
+- On the charger a job runs every 15 minutes, and Android can start it some 10 minutes late. It
+  synchronises and, when a wanted episode is missing, asks the system for Wi-Fi, because near the phone
+  the watch uses its slow Bluetooth connection. It downloads one episode at a time.
+- Off the charger another such job downloads only picked episodes. It needs a battery that is not low
+  and an unmetered network. Near the phone that means the phone is on Wi-Fi, so the watch does not
+  look for Wi-Fi where there is none.
 - The message `/refresh`, signing in and opening the app synchronise at once over any network and
   start a run, which off the charger waits for an unmetered network too. Runs never overlap, and a
   pick that comes during one is downloaded right after it. A failed run is repeated once, after 30 s.

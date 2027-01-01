@@ -254,10 +254,7 @@ class PlayerService : MediaSessionService(), Player.Listener {
         exo.pause()
         // The finished episode stays loaded until the next one starts. With an empty player the service would
         // leave the foreground, and Android silences what starts in the background.
-        val current = library
-        val ready = current.playable.associateBy { it.id }
-        val picks = ready.values.filter { it.id in current.picked }
-        start(picks + current.queue.mapNotNull(ready::get))
+        start(library.playable.filter { it.id in library.picked } + library.queue.mapNotNull(::playable))
     }
 
     private fun report(ended: Boolean = false) {

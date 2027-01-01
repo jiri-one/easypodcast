@@ -103,23 +103,15 @@ data class Library(
     val playable: List<Episode>
         get() {
             val ready = episodes.filter { it.bytes != null && !it.finished }.associateBy { it.id }
-            val started = ready.values.filter { it.state.inProgress }.sortedByDescending { it.state.updatedAt }
-            val last = started.find { it.id == lastPlayed }
-            val picks = started.filter { it.id in picked } + picked.mapNotNull(ready::get)
-            return (listOfNotNull(last) + picks + started + queue.mapNotNull(ready::get) + ready.values).distinct()
+            val started = ready.values.filter { it.state.inProgress }.sortedByDescending { it.state.updatedAt }.map { it.id }
+            val order = started.filter { it == lastPlayed } + started.filter { it in picked } + picked + started + queue
+            return (order + ready.keys).distinct().mapNotNull(ready::get)
         }
 
-    val listed: List<Episode>
-        get() {
-            var left = 3
-            return playable.filter { it.id in picked || left-- > 0 }
-        }
+    val listed get() = playable - playable.filter { it.id !in picked }.drop(3).toSet()
 
     /** Whole episodes and the beginnings of the missing ones. */
-    val files
-        get() =
-            episodes.filter { it.bytes != null }.map { "${it.id}" } +
-                missing.flatMap { listOf("$it.part", "$it.validator") }
+    val files get() = downloaded.map { "$it" } + missing.flatMap { listOf("$it.part", "$it.validator") }
 
     fun change(id: Long, edit: (Episode) -> Episode) =
         copy(episodes = episodes.map { if (it.id == id) edit(it) else it })
@@ -155,7 +147,7 @@ object Store {
     val directory get() = File(context.filesDir, "episodes")
     fun file(id: Long) = File(directory, "$id")
 
-    /** The episode in the player; its file must stay. */
+    /** The episode in the player, which must stay in the library. */
     @Volatile var loaded: Long? = null
     @Volatile var playing: Long? = null
 
