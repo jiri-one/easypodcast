@@ -97,6 +97,7 @@ class SyncTest {
         val batch = (1L..4L).map { episode(it, positionMs = 4_000, minute = 100).copy(unsent = true) }
         server.install(*batch.toTypedArray(), queue = listOf(2, 3, 4))
         val changed = episode(3, positionMs = 8_000, minute = 101).copy(unsent = true)
+        val newer = episode(4, positionMs = 9_000, minute = 200).state
         val before = now()
         server.answer = {
             val request = json.parseToJsonElement(requestBody.reader().readText()).jsonObject
@@ -105,7 +106,7 @@ class SyncTest {
                 reply("", 400)
             } else {
                 Store.update { it.change(3) { changed } }
-                val stored = json.encodeToString(batch.takeLast(2).map { it.state })
+                val stored = json.encodeToString(listOf(batch[2].state, newer))
                 reply("""{"server_id":"server","episodes":$stored,"unknown":[2],"future":[1]}""")
             }
         }
@@ -114,6 +115,7 @@ class SyncTest {
         assertTrue(saved(1).state.updatedAt in before..now())
         assertFalse(saved(2).unsent)
         assertEquals(changed, saved(3))
+        assertEquals(newer, saved(4).state)
         assertFalse(saved(4).unsent)
     }
 
@@ -123,6 +125,7 @@ class SyncTest {
         server.answer = { reply("", 401) }
         assertFalse(Sync.send())
         assertEquals(first.copy(session = server.session.copy(token = null)), library)
+        assertFalse(library.signedIn)
         Store.update { first }
         val next = server.session.copy(token = "replacement")
         server.answer = {

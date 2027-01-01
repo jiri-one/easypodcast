@@ -29,7 +29,7 @@ void main() {
       textScale: palmaTextScale,
       locale: locale,
     );
-    (app.services.sync as DemoSyncService).hasWatch = watch;
+    (app.services.sync as DemoSyncService).pairedWatch = watch;
     await app.section(LibrarySection.settings);
     await app.row(app.strings.server);
     return app;

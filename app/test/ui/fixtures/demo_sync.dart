@@ -49,11 +49,15 @@ class DemoSyncService extends SyncService {
   Future<void> Function(LibraryTransfer)? onTransfer;
   Future<void> Function()? onSignInWatch;
 
+  bool pairedWatch = false;
+
   @override
   bool hasWatch = false;
 
   @override
-  Future<void> lookForWatch() async {}
+  Future<void> lookForWatch() async {
+    hasWatch = pairedWatch;
+  }
 
   @override
   Future<void> signInWatch() async => onSignInWatch?.call();

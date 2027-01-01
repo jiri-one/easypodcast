@@ -38,6 +38,16 @@ class LibraryTest {
     }
 
     @Test
+    fun aFinishedEpisodeLeavesOnlyAfterItIsSent() {
+        val finished = episode(1, status = "played").copy(unsent = true)
+        val library = signedIn.copy(queue = listOf(1, 2), episodes = listOf(finished, episode(2))).cleaned()
+        assertEquals(listOf(finished.copy(bytes = null), episode(2)), library.episodes)
+        val sent = library.change(1) { it.copy(unsent = false) }.cleaned()
+        assertEquals(listOf(episode(2)), sent.episodes)
+        assertEquals(listOf(2L), sent.wanted)
+    }
+
+    @Test
     fun theListStartsWithTheNewestInProgressAndEndsWithWhatIsNoLongerQueued() {
         val library =
             signedIn.copy(

@@ -71,6 +71,7 @@ class DownloadsTest {
             half()
         }
         assertTrue(runCatching { Downloads.download(api, 1) }.isFailure)
+        Store.update { it.copy(waiting = Waiting.RETRY) }
         assertFalse(file.exists())
         assertNull(saved.bytes)
         assertEquals("abcd", part.readText())

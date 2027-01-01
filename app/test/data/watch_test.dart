@@ -58,6 +58,7 @@ void main() {
   test('only a found watch is offered', () async {
     await phone.sync.lookForWatch();
     expect(phone.sync.hasWatch, isTrue);
+    expect(calls.single.method, 'pairedWatch');
     for (final handler in [
       (MethodCall _) async => null,
       (MethodCall _) async => throw PlatformException(code: 'unavailable'),
