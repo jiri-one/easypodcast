@@ -69,6 +69,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     );
     _library.onPendingSend = _request;
     _library.refreshStatesAndQueue = _refreshStatesAndQueue;
+    _library.onWatchPicksChanged = _refreshWatch;
   }
 
   final HttpApiClient _api;
@@ -188,6 +189,12 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
 
   @override
   bool hasWatch = false;
+
+  void _refreshWatch() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      watchChannel.invokeMethod<void>('refreshWatch').ignore();
+    }
+  }
 
   @override
   Future<void> lookForWatch() async {
@@ -417,7 +424,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     } on Object {
       // The local session ends even if the server cannot be told.
     } finally {
-      await _store.setMeta(MetaKey.token, null);
+      await _forgetSession();
       _loggingOut = false;
       _updateStatus();
     }
@@ -427,9 +434,14 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
   void handleUnauthorized() {
     if (!isLoggedIn || isLocal || _disconnecting) return;
     _endSessionWork();
-    unawaited(_store.setMeta(MetaKey.token, null));
+    unawaited(_forgetSession());
     _updateStatus();
   }
+
+  Future<void> _forgetSession() => Future.wait([
+    _store.setMeta(MetaKey.token, null),
+    _library.forgetWatch(),
+  ]);
 
   @override
   Future<void> start() async {
@@ -675,7 +687,13 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
         now,
       );
       if (!_inSession(session)) return;
-      if (!sendOnly && (_send.error != null || missing || newClockWarning)) {
+      final endedPick = result.episodes.any(
+        (s) =>
+            s.isFinished &&
+            (_library.watch?.picked.contains(s.episodeId) ?? false),
+      );
+      if (!sendOnly &&
+          (_send.error != null || missing || newClockWarning || endedPick)) {
         _pullWanted = true;
       }
       includeRejected = false;
@@ -772,16 +790,18 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     int session, {
     Duration? timeout,
   }) async {
+    final watch = _library.watch;
     final fetched = await api.fetchState(
       ifNoneMatch: _store.meta(MetaKey.stateEtag),
       timeout: timeout,
     );
-    return _applyState(session, fetched, () => _inSession(session));
+    return _applyState(session, fetched, watch, () => _inSession(session));
   }
 
   Future<({List<EpisodeState> episodes, bool missing})?> _applyState(
     int session,
     Fetched<StateSnapshot>? fetched,
+    WatchEpisodes? previousWatch,
     bool Function() isCurrent, {
     bool live = false,
   }) async {
@@ -797,14 +817,23 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     final snapshot = fetched.value;
     _checkClock(snapshot.serverTime);
     final playing = _library.playingEpisodeId;
-    final missing = await _library.applyRemote(
+    var missing = await _library.applyRemote(
       snapshot.episodes,
       snapshot.queue,
       deferPositionNotifications: live,
     );
+    if (!isCurrent()) return null;
+    final watch = snapshot.watch;
+    final currentWatch = await _library.applyWatch(previousWatch, watch);
+    if (!isCurrent()) return null;
+    if (!currentWatch) {
+      _request(pull: true);
+      return (episodes: snapshot.episodes, missing: missing);
+    }
+    missing |=
+        watch?.episodeIds.any((id) => _library.episode(id) == null) ?? false;
     // A protected playing episode can still need the same snapshot later.
-    if (isCurrent() &&
-        !snapshot.episodes.any((item) => item.episodeId == playing)) {
+    if (!snapshot.episodes.any((item) => item.episodeId == playing)) {
       await _store.setMeta(MetaKey.stateEtag, fetched.etag);
     }
     return (episodes: snapshot.episodes, missing: missing);
@@ -831,13 +860,20 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     bool isCurrent() => identical(_liveRequest, request) && _inSession(session);
     final generation = _live.forceGeneration;
     try {
+      final watch = _library.watch;
       final fetched = await api.fetchState(
         ifNoneMatch: _liveEtag ?? _store.meta(MetaKey.stateEtag),
         wait: const Duration(seconds: 50),
         abort: request,
       );
       if (!isCurrent()) return;
-      final state = await _applyState(session, fetched, isCurrent, live: true);
+      final state = await _applyState(
+        session,
+        fetched,
+        watch,
+        isCurrent,
+        live: true,
+      );
       if (!isCurrent()) return;
       if (fetched != null) _liveEtag = fetched.etag;
       _live.clearBackoff();
@@ -1039,6 +1075,7 @@ class DefaultSyncService extends SyncService with WidgetsBindingObserver {
     _endSessionWork();
     _library.onPendingSend = null;
     _library.refreshStatesAndQueue = null;
+    _library.onWatchPicksChanged = null;
     if (_observing) {
       WidgetsBinding.instance.removeObserver(this);
       _observing = false;

@@ -87,7 +87,9 @@ class SqfliteLibrary extends Library {
       ..addAll(snapshot.episodeLists);
     _queue = snapshot.queue;
     _watch = _store.watch;
-    _refreshAfterSend.clear();
+    _refreshAfterSend
+      ..clear()
+      ..addAll(_watch?.picked.where(_pending.contains) ?? const []);
     if (snapshot.queuePending) _pending.add(null);
     _invalidate();
   }

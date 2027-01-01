@@ -5,6 +5,7 @@ import 'package:easypodcast/core/models.dart';
 import 'package:easypodcast/core/settings.dart';
 import 'package:easypodcast/core/sync.dart';
 import 'package:easypodcast/data/local_store.dart';
+import 'package:easypodcast/platform/android_platform.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -204,6 +205,79 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'live watch reports show immediately, even with a quiet position',
+    (tester) async {
+      final phone = await open();
+      final messages = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        watchChannel,
+        (call) async => messages.add(call.method),
+      );
+      try {
+        final [id, other, _] = episodes;
+        server.push([sample(id, 120000)], null);
+        await phone.loginAndStart('phone');
+        foreground(phone);
+        await phone.sync.whenIdle();
+        var notifications = 0;
+        phone.library.addListener(() => notifications++);
+
+        server.watch = WatchEpisodes(picked: [id], downloaded: []);
+        await tester.pump();
+        expect(phone.library.watch!.picked, [id]);
+        expect(notifications, 1);
+        expect(messages, ['refreshWatch']);
+
+        server.push([sample(id, 125000)], null);
+        server.watch = WatchEpisodes(picked: [id], downloaded: [id, other]);
+        await tester.pump();
+        expect(notifications, 2);
+        expect(phone.library.watch!.downloaded, [id, other]);
+        expect(phone.library.stateOf(id).positionMs, 125000);
+        expect(messages, ['refreshWatch']);
+        await tester.pump(const Duration(seconds: 60));
+        expect(notifications, 2);
+
+        server.watch = null;
+        await tester.pump();
+        expect(notifications, 3);
+        expect(phone.library.watch, isNull);
+
+        server.push([sample(id, 0, status: EpisodeStatus.played)], null);
+        await tester.pump();
+        server.watch = WatchEpisodes(picked: [id], downloaded: []);
+        await tester.pump();
+        messages.clear();
+        server.push([sample(id, 0)], null);
+        await tester.pump();
+        expect(messages, ['refreshWatch']);
+      } finally {
+        await phone.close();
+      }
+    },
+  );
+
+  testWidgets('a live pick brings in an episode the library has not seen yet', (
+    tester,
+  ) async {
+    final phone = await open();
+    try {
+      await phone.loginAndStart('phone');
+      foreground(phone);
+      await phone.sync.whenIdle();
+      server.addPodcast(2, 'Another show', subscribed: false);
+      final id = server.addEpisodes(2, 1).single;
+      server.watch = WatchEpisodes(picked: [id], downloaded: []);
+      await tester.pump();
+      await phone.sync.whenIdle();
+      expect(phone.library.watch!.picked, [id]);
+      expect(phone.library.episode(id), isNotNull);
+    } finally {
+      await phone.close();
+    }
+  });
 
   testWidgets('a return to the foreground shows a remote position at once', (
     tester,
