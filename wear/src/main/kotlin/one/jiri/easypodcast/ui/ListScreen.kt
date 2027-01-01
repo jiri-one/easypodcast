@@ -30,7 +30,8 @@ fun ListScreen(episodes: List<Episode>, note: String?, onPlay: (Episode) -> Unit
     val list = rememberTransformingLazyColumnState()
     ScreenScaffold(list) { padding ->
         TransformingLazyColumn(state = list, contentPadding = padding) {
-            itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
+            // With keys the list would follow the old first episode and hide a new one above it.
+            itemsIndexed(episodes) { index, episode ->
                 EpisodeButton(
                     episode,
                     main = index == 0,

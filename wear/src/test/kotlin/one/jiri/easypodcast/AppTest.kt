@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +94,14 @@ class AppTest {
         tap("Díl 1")
         compose.runOnUiThread { player.clearMediaItems() }
         assertShown("Díl 2")
+    }
+
+    @Test
+    fun aNewOrderDoesNotHideTheFirstEpisode() {
+        fun top(title: String) = compose.onNodeWithText(title).getUnclippedBoundsInRoot().top
+        val first = top("Díl 1")
+        Store.update { it.change(2) { episode(2, positionMs = 11 * MINUTE, minute = 5) } }
+        assertEquals(first, top("Díl 2"))
     }
 
     @Test
